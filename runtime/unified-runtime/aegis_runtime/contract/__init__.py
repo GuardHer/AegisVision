@@ -1,4 +1,4 @@
-"""算子接入契约与清单规范导出。"""
+"""算子接入契约与清单规范统一导出。"""
 
 from aegis_runtime.contract.manifest import (
     ALLOWED_ACCELERATORS,
@@ -20,6 +20,16 @@ from aegis_runtime.contract.manifest import (
     validate_archive,
     validate_operator_dir,
 )
+from aegis_runtime.contract.models import (
+    Detection,
+    Frame,
+    FrameContext,
+    NodeConfig,
+    OperatorLoadContext,
+    Point,
+    ROI,
+)
+from aegis_runtime.contract.operator import BaseAIOperator, BaseLogicOperator
 
 __all__ = [
     "ALLOWED_ACCELERATORS",
@@ -28,12 +38,21 @@ __all__ = [
     "ALLOWED_PARAM_TYPES",
     "ALLOWED_PORT_TYPES",
     "ALLOWED_ROLES",
+    "BaseAIOperator",
+    "BaseLogicOperator",
     "DependencySpec",
+    "Detection",
+    "Frame",
+    "FrameContext",
     "IOSpec",
+    "NodeConfig",
+    "OperatorLoadContext",
     "OperatorManifest",
     "ParamOption",
     "ParamSpec",
+    "Point",
     "PortSpec",
+    "ROI",
     "ResourceSpec",
     "load_manifest",
     "pack_operator",
