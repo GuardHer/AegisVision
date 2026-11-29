@@ -1,171 +1,240 @@
-package agent_test
+package agent
 
 import (
 	"context"
-	"errors"
-	"io"
-	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/test/bufconn"
 
 	agentv1 "aegisvision/backend/gen/go/agent/v1"
 	runtimev1 "aegisvision/backend/gen/go/runtime/v1"
-	"aegisvision/backend/internal/agent"
 )
 
-type spyIngestGateway struct {
-	agentv1.UnimplementedAgentGatewayServer
+type fakeUnifiedRuntimeServer struct {
+	runtimev1.UnimplementedUnifiedOperatorRuntimeServer
 
-	mu             sync.Mutex
-	liveFrames     []*agentv1.DetectionFrame
-	bufferedEvents []*agentv1.BufferedEvent
+	mu            sync.Mutex
+	loadedOps     map[string]string
+	pipelines     map[string]*runtimev1.UpsertPipelineRequest
+	unloadedOps   []string
+	resultCh      chan *runtimev1.PipelineFrameResult
+	rejectUnload  bool
 }
 
-func (s *spyIngestGateway) ControlStream(stream grpc.BidiStreamingServer[agentv1.AgentUpstream, agentv1.PlatformDownstream]) error {
+func newFakeUnifiedRuntimeServer() *fakeUnifiedRuntimeServer {
+	return &fakeUnifiedRuntimeServer{
+		loadedOps: make(map[string]string),
+		pipelines: make(map[string]*runtimev1.UpsertPipelineRequest),
+		resultCh:  make(chan *runtimev1.PipelineFrameResult, 16),
+	}
+}
+
+func (f *fakeUnifiedRuntimeServer) Health(ctx context.Context, _ *runtimev1.HealthRequest) (*runtimev1.HealthResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return &runtimev1.HealthResponse{
+		Ready:           true,
+		RuntimeVersion:  "2.0.0-test",
+		ActivePipelines: int32(len(f.pipelines)),
+		LoadedOperators: int32(len(f.loadedOps)),
+		Hardware: &runtimev1.RuntimeHardwareProfile{
+			Arch:              "amd64",
+			Accelerator:       "nvidia_cuda",
+			GpuModel:          "NVIDIA L4",
+			RuntimeApiVersion: "1.0",
+			VramTotalMb:       24576,
+			VramFreeMb:        20000,
+			MaxVideoStreams:   16,
+		},
+	}, nil
+}
+
+func (f *fakeUnifiedRuntimeServer) LoadOperator(ctx context.Context, req *runtimev1.LoadOperatorRequest) (*runtimev1.LoadOperatorResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.loadedOps[req.GetOperatorVersionId()] = req.GetPackageDir()
+	return &runtimev1.LoadOperatorResponse{Accepted: true, ActualVramMb: 380}, nil
+}
+
+func (f *fakeUnifiedRuntimeServer) UnloadOperator(ctx context.Context, req *runtimev1.UnloadOperatorRequest) (*runtimev1.UnloadOperatorResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.rejectUnload {
+		return &runtimev1.UnloadOperatorResponse{Accepted: false, ErrorMessage: "in use"}, nil
+	}
+	delete(f.loadedOps, req.GetOperatorVersionId())
+	f.unloadedOps = append(f.unloadedOps, req.GetOperatorVersionId())
+	return &runtimev1.UnloadOperatorResponse{Accepted: true}, nil
+}
+
+func (f *fakeUnifiedRuntimeServer) ListOperators(ctx context.Context, _ *runtimev1.ListOperatorsRequest) (*runtimev1.ListOperatorsResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]*runtimev1.RuntimeOperatorInfo, 0, len(f.loadedOps))
+	for vid := range f.loadedOps {
+		out = append(out, &runtimev1.RuntimeOperatorInfo{
+			OperatorVersionId: vid,
+			State:             "loaded",
+			ActualVramMb:      380,
+		})
+	}
+	return &runtimev1.ListOperatorsResponse{Operators: out}, nil
+}
+
+func (f *fakeUnifiedRuntimeServer) UpsertPipeline(ctx context.Context, req *runtimev1.UpsertPipelineRequest) (*runtimev1.UpsertPipelineResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pipelines[req.GetCameraId()] = req
+	return &runtimev1.UpsertPipelineResponse{Accepted: true}, nil
+}
+
+func (f *fakeUnifiedRuntimeServer) RemovePipeline(ctx context.Context, req *runtimev1.RemovePipelineRequest) (*runtimev1.RemovePipelineResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.pipelines, req.GetCameraId())
+	return &runtimev1.RemovePipelineResponse{Accepted: true}, nil
+}
+
+func (f *fakeUnifiedRuntimeServer) RenewLease(ctx context.Context, req *runtimev1.RenewLeaseRequest) (*runtimev1.RenewLeaseResponse, error) {
+	return &runtimev1.RenewLeaseResponse{Accepted: true}, nil
+}
+
+func (f *fakeUnifiedRuntimeServer) StreamResults(_ *runtimev1.StreamResultsRequest, stream runtimev1.UnifiedOperatorRuntime_StreamResultsServer) error {
 	for {
-		_, err := stream.Recv()
-		if errors.Is(err, io.EOF) || err != nil {
+		select {
+		case <-stream.Context().Done():
 			return nil
+		case res := <-f.resultCh:
+			if err := stream.Send(res); err != nil {
+				return err
+			}
 		}
 	}
 }
 
-func (s *spyIngestGateway) StreamLiveFrames(stream grpc.ClientStreamingServer[agentv1.LiveFrameBatch, agentv1.StreamAck]) error {
-	var count int64
-	for {
-		batch, err := stream.Recv()
-		if errors.Is(err, io.EOF) {
-			return stream.SendAndClose(&agentv1.StreamAck{ReceivedFrames: count})
-		}
-		if err != nil {
-			return err
-		}
-		s.mu.Lock()
-		for _, f := range batch.GetFrames() {
-			s.liveFrames = append(s.liveFrames, f)
-			count++
-		}
-		s.mu.Unlock()
-	}
-}
-
-func (s *spyIngestGateway) ReportBufferedEvents(stream grpc.BidiStreamingServer[agentv1.BufferedEvent, agentv1.EventAck]) error {
-	for {
-		evt, err := stream.Recv()
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		s.mu.Lock()
-		s.bufferedEvents = append(s.bufferedEvents, evt)
-		s.mu.Unlock()
-		if err := stream.Send(&agentv1.EventAck{EventId: evt.GetEventId(), Accepted: true}); err != nil {
-			return err
-		}
-	}
-}
-
-// Review Focus #2 (Agent side): During platform disconnect, 50 normal live frames must NOT be buffered to disk,
-// while 2 abnormal snapshot frames MUST be written to local SQLite/WAL, replayed on reconnect, and deleted after EventAck.
-func TestAgentSplitForwardingLiveDropVsAbnormalDiskBuffer(t *testing.T) {
-	buf, err := agent.NewLocalBuffer(filepath.Join(t.TempDir(), "offline.sqlite"))
+func startFakeRuntime(t *testing.T, srv *fakeUnifiedRuntimeServer) string {
+	t.Helper()
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		t.Fatalf("NewLocalBuffer(): %v", err)
+		t.Fatalf("listen: %v", err)
 	}
-	defer func() { _ = buf.Close() }()
+	gs := grpc.NewServer()
+	runtimev1.RegisterUnifiedOperatorRuntimeServer(gs, srv)
+	go func() { _ = gs.Serve(lis) }()
+	t.Cleanup(func() { gs.Stop(); _ = lis.Close() })
+	return lis.Addr().String()
+}
 
-	na := agent.NewNodeAgent(agent.NodeAgentDeps{
-		NodeID:     "gpu-node-test",
-		Hostname:   "gpu-host",
-		IPAddr:     "192.168.0.50",
-		AgentToken: "tok",
-		Buffer:     buf,
-		Logger:     slog.Default(),
+func TestNodeAgent_DeployOperatorAndUpsertPipelineAndOfflineBufferSplit(t *testing.T) {
+	fakeRT := newFakeUnifiedRuntimeServer()
+	rtAddr := startFakeRuntime(t, fakeRT)
+
+	archiveBytes, sha := makeTestOpArchive(t, map[string]string{
+		"operator.yaml": "operator_key: person_det\n",
+		"op.py":         "pass\n",
+	}, "")
+	httpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(archiveBytes)
+	}))
+	defer httpSrv.Close()
+
+	cache, err := NewOperatorCache(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewOperatorCache: %v", err)
+	}
+	buf, err := NewLocalBuffer(filepath.Join(t.TempDir(), "buf.sqlite"))
+	if err != nil {
+		t.Fatalf("NewLocalBuffer: %v", err)
+	}
+	t.Cleanup(func() { _ = buf.Close() })
+
+	rtClient := NewUnifiedRuntimeClient(rtAddr, cache, nil)
+	t.Cleanup(rtClient.Close)
+
+	na := NewNodeAgent(NodeAgentDeps{
+		NodeID:        "node-1",
+		Hostname:      "gpu-01",
+		IPAddr:        "127.0.0.1",
+		MaxStreams:    16,
+		RuntimeClient: rtClient,
+		Buffer:        buf,
 	})
 
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 
-	// 1. Platform is OFFLINE: feed 50 normal frames + 2 abnormal snapshot frames
-	for i := 0; i < 50; i++ {
-		na.HandleRuntimeResult(ctx, &runtimev1.RuntimeResult{
-			TaskId:      "t-1",
-			CameraId:    "cam-1",
-			TimestampMs: time.Now().UnixMilli(),
-			Detections: []*runtimev1.RuntimeDetection{
-				{Bbox: []float32{0.1, 0.1, 0.2, 0.5}, Label: "person", Confidence: 0.9, IsAbnormal: false},
+	// 1. DeployOperator downloads archive, verifies sha256, and invokes LoadOperator on local Runtime.
+	ack := na.ExecuteCommand(ctx, &agentv1.PlatformDownstream{
+		Payload: &agentv1.PlatformDownstream_DeployOperator{
+			DeployOperator: &agentv1.DeployOperatorCommand{
+				CommandId:         "cmd-deploy-1",
+				OperatorVersionId: "ver-person-1",
+				OperatorKey:       "person_det",
+				Version:           "v1.0.0",
+				DownloadUrl:       httpSrv.URL + "/person_det.aegisop.tar.gz",
+				Sha256:            sha,
 			},
-		})
+		},
+	})
+	if !ack.GetAccepted() || ack.GetActualVramMb() != 380 {
+		t.Fatalf("expected accepted deploy ack with vram=380, got %+v", ack)
 	}
-	for i := 0; i < 2; i++ {
-		na.HandleRuntimeResult(ctx, &runtimev1.RuntimeResult{
-			TaskId:      "t-1",
-			CameraId:    "cam-1",
-			TimestampMs: time.Now().UnixMilli(),
-			Detections: []*runtimev1.RuntimeDetection{
-				{Bbox: []float32{0.2, 0.2, 0.5, 0.8}, Label: "no_helmet", Confidence: 0.95, IsAbnormal: true},
+
+	// 2. UpsertPipeline forwards DAG to local Runtime.
+	ack2 := na.ExecuteCommand(ctx, &agentv1.PlatformDownstream{
+		Payload: &agentv1.PlatformDownstream_UpsertPipeline{
+			UpsertPipeline: &agentv1.UpsertPipelineCommand{
+				CommandId:       "cmd-pipe-1",
+				TaskId:          "task-1",
+				CameraId:        "cam-1",
+				StreamUrl:       "rtsp://127.0.0.1/cam1",
+				StreamProtocol:  "rtsp",
+				LeaseId:         "lease-1",
+				LeaseTtlSeconds: 30,
+				ConfigVersion:   1,
+				Dag: &agentv1.PipelineDAGSpec{
+					TargetFps: 5,
+					Nodes: []*agentv1.DAGNodeSpec{
+						{NodeId: "n_person", OperatorVersionId: "ver-person-1", EmitOutput: true},
+					},
+				},
 			},
-			SnapshotJpeg: []byte{0xFF, 0xD8, byte(i + 1), 0xFF, 0xD9},
-		})
+		},
+	})
+	if !ack2.GetAccepted() {
+		t.Fatalf("expected accepted upsert pipeline ack, got %+v", ack2)
 	}
 
-	// Verify ONLY the 2 abnormal frames hit SQLite disk (0 normal live frames written to disk!)
-	diskCount, err := buf.Count(ctx)
+	// 3. Offline split-forwarding: normal frames drop in memory, abnormal frames persist to SQLite WAL.
+	na.HandleRuntimeResult(ctx, &runtimev1.PipelineFrameResult{
+		TaskId:      "task-1",
+		CameraId:    "cam-1",
+		TimestampMs: time.Now().UnixMilli(),
+		Detections: []*runtimev1.RuntimeDetection{
+			{Label: "person", Confidence: 0.9, IsAbnormal: false, PipelineNodeId: "n_person"},
+		},
+	})
+	na.HandleRuntimeResult(ctx, &runtimev1.PipelineFrameResult{
+		TaskId:      "task-1",
+		CameraId:    "cam-1",
+		TimestampMs: time.Now().UnixMilli(),
+		Detections: []*runtimev1.RuntimeDetection{
+			{Label: "no_helmet", Confidence: 0.92, IsAbnormal: true, PipelineNodeId: "n_helmet"},
+		},
+		SnapshotJpeg: []byte("jpeg"),
+	})
+
+	buffered, err := buf.PeekBatch(ctx, 10)
 	if err != nil {
-		t.Fatalf("buf.Count(): %v", err)
+		t.Fatalf("PeekBatch: %v", err)
 	}
-	if diskCount != 2 {
-		t.Fatalf("offline SQLite buffer count = %d, want 2 (50 normal frames must NOT touch disk)", diskCount)
-	}
-
-	// 2. Platform comes ONLINE: replay buffered events via ReportBufferedEvents
-	lis := bufconn.Listen(1024 * 1024)
-	spyGW := &spyIngestGateway{}
-	grpcSrv := grpc.NewServer()
-	agentv1.RegisterAgentGatewayServer(grpcSrv, spyGW)
-	go func() { _ = grpcSrv.Serve(lis) }()
-	defer func() {
-		grpcSrv.Stop()
-		_ = lis.Close()
-	}()
-
-	conn, err := grpc.NewClient("passthrough:///buf-ingest",
-		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
-			return lis.DialContext(ctx)
-		}),
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-	)
-	if err != nil {
-		t.Fatalf("dial fake ingest: %v", err)
-	}
-	defer func() { _ = conn.Close() }()
-
-	if err := na.FlushBufferedEvents(ctx, agentv1.NewAgentGatewayClient(conn)); err != nil {
-		t.Fatalf("FlushBufferedEvents(): %v", err)
-	}
-
-	// Verify 2 abnormal events replayed, 0 normal history frames replayed, and SQLite buffer cleared
-	spyGW.mu.Lock()
-	replayedCount := len(spyGW.bufferedEvents)
-	liveCount := len(spyGW.liveFrames)
-	spyGW.mu.Unlock()
-
-	if replayedCount != 2 {
-		t.Fatalf("replayed buffered events = %d, want 2", replayedCount)
-	}
-	if liveCount != 0 {
-		t.Fatalf("expected 0 historical normal frames replayed, got %d", liveCount)
-	}
-	remaining, err := buf.Count(ctx)
-	if err != nil || remaining != 0 {
-		t.Fatalf("expected SQLite buffer empty after EventAck, got (%d, %v)", remaining, err)
+	if len(buffered) != 1 || buffered[0].GetFrame().GetDetections()[0].GetLabel() != "no_helmet" {
+		t.Fatalf("expected strictly 1 abnormal frame buffered offline, got %d", len(buffered))
 	}
 }

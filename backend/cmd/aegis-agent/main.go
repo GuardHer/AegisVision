@@ -15,14 +15,15 @@ import (
 )
 
 type agentFileConfig struct {
-	NodeID       string                       `yaml:"node_id"`
-	IPAddr       string                       `yaml:"ip_addr"`
-	IngestAddr   string                       `yaml:"ingest_addr"`
-	AgentToken   string                       `yaml:"agent_token"`
-	MaxTasks     int                          `yaml:"max_tasks"`
-	BufferDBPath string                       `yaml:"buffer_db_path"`
-	LogLevel     string                       `yaml:"log_level"`
-	Runtimes     map[string]agent.RuntimeSpec `yaml:"runtimes"`
+	NodeID           string `yaml:"node_id"`
+	IPAddr           string `yaml:"ip_addr"`
+	IngestAddr       string `yaml:"ingest_addr"`
+	AgentToken       string `yaml:"agent_token"`
+	RuntimeAddr      string `yaml:"runtime_addr"`
+	OperatorCacheDir string `yaml:"operator_cache_dir"`
+	MaxVideoStreams  int    `yaml:"max_video_streams"`
+	BufferDBPath     string `yaml:"buffer_db_path"`
+	LogLevel         string `yaml:"log_level"`
 }
 
 func main() {
@@ -35,13 +36,14 @@ func main() {
 	}
 
 	cfg := agentFileConfig{
-		NodeID:       hostname,
-		IPAddr:       "127.0.0.1",
-		IngestAddr:   "127.0.0.1:9090",
-		MaxTasks:     8,
-		BufferDBPath: "./data/agent-buffer.sqlite",
-		LogLevel:     "info",
-		Runtimes:     map[string]agent.RuntimeSpec{},
+		NodeID:           hostname,
+		IPAddr:           "127.0.0.1",
+		IngestAddr:       "127.0.0.1:9090",
+		RuntimeAddr:      "127.0.0.1:50051",
+		OperatorCacheDir: "./data/operators",
+		MaxVideoStreams:  16,
+		BufferDBPath:     "./data/agent-buffer.sqlite",
+		LogLevel:         "info",
 	}
 
 	if *cfgPath != "" {
@@ -65,6 +67,12 @@ func main() {
 	if v := os.Getenv("AEGIS_AGENT_TOKEN"); v != "" {
 		cfg.AgentToken = v
 	}
+	if v := os.Getenv("AEGIS_RUNTIME_ADDR"); v != "" {
+		cfg.RuntimeAddr = v
+	}
+	if v := os.Getenv("AEGIS_OPERATOR_CACHE_DIR"); v != "" {
+		cfg.OperatorCacheDir = v
+	}
 	if v := os.Getenv("AEGIS_BUFFER_DB_PATH"); v != "" {
 		cfg.BufferDBPath = v
 	}
@@ -83,11 +91,14 @@ func main() {
 	}
 	defer func() { _ = buf.Close() }()
 
-	rtMgr := agent.NewRuntimeManager(agent.RuntimeManagerDeps{
-		Specs:  cfg.Runtimes,
-		Logger: log,
-	})
-	defer rtMgr.Shutdown()
+	opCache, err := agent.NewOperatorCache(cfg.OperatorCacheDir)
+	if err != nil {
+		log.Error("init operator cache failed", "dir", cfg.OperatorCacheDir, "err", err)
+		os.Exit(1)
+	}
+
+	rtClient := agent.NewUnifiedRuntimeClient(cfg.RuntimeAddr, opCache, log)
+	defer rtClient.Close()
 
 	na := agent.NewNodeAgent(agent.NodeAgentDeps{
 		NodeID:            cfg.NodeID,
@@ -95,9 +106,9 @@ func main() {
 		IPAddr:            cfg.IPAddr,
 		IngestAddr:        cfg.IngestAddr,
 		AgentToken:        cfg.AgentToken,
-		MaxTasks:          cfg.MaxTasks,
+		MaxStreams:        cfg.MaxVideoStreams,
 		HeartbeatInterval: 5 * time.Second,
-		RuntimeMgr:        rtMgr,
+		RuntimeClient:     rtClient,
 		Buffer:            buf,
 		Logger:            log,
 	})
@@ -105,7 +116,11 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	log.Info("aegis-agent starting", "node_id", cfg.NodeID, "ingest_addr", cfg.IngestAddr)
+	log.Info("aegis-agent starting",
+		"node_id", cfg.NodeID,
+		"ingest_addr", cfg.IngestAddr,
+		"runtime_addr", cfg.RuntimeAddr,
+	)
 	if err := na.Run(ctx); err != nil {
 		log.Error("aegis-agent exited with error", "err", err)
 		os.Exit(1)

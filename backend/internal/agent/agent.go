@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,7 +20,7 @@ import (
 	runtimev1 "aegisvision/backend/gen/go/runtime/v1"
 )
 
-// NodeAgentDeps configures a compute-host NodeAgent.
+// NodeAgentDeps configures a compute-host NodeAgent talking to 1 local UnifiedOperatorRuntime.
 type NodeAgentDeps struct {
 	NodeID            string
 	Hostname          string
@@ -27,15 +28,16 @@ type NodeAgentDeps struct {
 	IngestAddr        string
 	AgentToken        string
 	AgentVersion      string
-	MaxTasks          int
+	MaxStreams        int
 	HeartbeatInterval time.Duration
-	RuntimeMgr        *RuntimeManager
+	RuntimeClient     *UnifiedRuntimeClient
 	Buffer            *LocalBuffer
 	Logger            *slog.Logger
 }
 
-// NodeAgent maintains outbound gRPC connectivity to aegis-ingest, orchestrates local Runtimes,
-// and enforces split forwarding (in-memory transient live frames vs SQLite-buffered abnormal events).
+// NodeAgent maintains outbound gRPC connectivity to aegis-ingest, delegates operator and pipeline
+// commands to the local UnifiedOperatorRuntime, and enforces split forwarding (in-memory live frames
+// vs SQLite-WAL buffered abnormal events).
 type NodeAgent struct {
 	nodeID            string
 	hostname          string
@@ -43,9 +45,9 @@ type NodeAgent struct {
 	ingestAddr        string
 	agentToken        string
 	agentVersion      string
-	maxTasks          int
+	maxStreams        int
 	heartbeatInterval time.Duration
-	runtimeMgr        *RuntimeManager
+	runtimeClient     *UnifiedRuntimeClient
 	buffer            *LocalBuffer
 	log               *slog.Logger
 
@@ -60,14 +62,14 @@ func NewNodeAgent(deps NodeAgentDeps) *NodeAgent {
 	if deps.Logger == nil {
 		deps.Logger = slog.Default()
 	}
-	if deps.MaxTasks <= 0 {
-		deps.MaxTasks = 8
+	if deps.MaxStreams <= 0 {
+		deps.MaxStreams = 16
 	}
 	if deps.HeartbeatInterval <= 0 {
 		deps.HeartbeatInterval = 5 * time.Second
 	}
 	if deps.AgentVersion == "" {
-		deps.AgentVersion = "0.1.0"
+		deps.AgentVersion = "0.2.0"
 	}
 	na := &NodeAgent{
 		nodeID:            deps.NodeID,
@@ -76,23 +78,23 @@ func NewNodeAgent(deps NodeAgentDeps) *NodeAgent {
 		ingestAddr:        deps.IngestAddr,
 		agentToken:        deps.AgentToken,
 		agentVersion:      deps.AgentVersion,
-		maxTasks:          deps.MaxTasks,
+		maxStreams:        deps.MaxStreams,
 		heartbeatInterval: deps.HeartbeatInterval,
-		runtimeMgr:        deps.RuntimeMgr,
+		runtimeClient:     deps.RuntimeClient,
 		buffer:            deps.Buffer,
 		log:               deps.Logger,
 		liveCh:            make(chan *agentv1.DetectionFrame, 64),
 	}
-	if na.runtimeMgr != nil {
-		na.runtimeMgr.SetResultHandler(na.HandleRuntimeResult)
+	if na.runtimeClient != nil {
+		na.runtimeClient.SetResultHandler(na.HandleRuntimeResult)
 	}
 	return na
 }
 
-// HandleRuntimeResult applies the strict split-forwarding rule:
+// HandleRuntimeResult applies strict split-forwarding:
 // - Normal/heartbeat frames: in-memory drop-oldest live channel ONLY (never written to disk).
 // - Abnormal/snapshot frames: sent live when connected; persisted to SQLite/WAL when offline.
-func (a *NodeAgent) HandleRuntimeResult(ctx context.Context, res *runtimev1.RuntimeResult) {
+func (a *NodeAgent) HandleRuntimeResult(ctx context.Context, res *runtimev1.PipelineFrameResult) {
 	if res == nil {
 		return
 	}
@@ -110,16 +112,13 @@ func (a *NodeAgent) HandleRuntimeResult(ctx context.Context, res *runtimev1.Runt
 				a.log.Error("enqueue offline abnormal event failed", "err", err)
 			}
 		}
-		// Normal frames while offline are intentionally dropped in-memory (no stale frame flood on reconnect).
 		return
 	}
 
-	// Online path: enqueue onto bounded drop-oldest live frame channel.
 	select {
 	case a.liveCh <- frame:
 	default:
 		if abnormal && a.buffer != nil {
-			// Never drop abnormal frames even under extreme live-stream backpressure: spill to WAL buffer.
 			_ = a.buffer.Enqueue(ctx, &agentv1.BufferedEvent{
 				EventId:    uuid.Must(uuid.NewV7()).String(),
 				Frame:      frame,
@@ -127,7 +126,6 @@ func (a *NodeAgent) HandleRuntimeResult(ctx context.Context, res *runtimev1.Runt
 			})
 			return
 		}
-		// Normal frame: evict oldest and keep latest.
 		select {
 		case <-a.liveCh:
 		default:
@@ -139,13 +137,73 @@ func (a *NodeAgent) HandleRuntimeResult(ctx context.Context, res *runtimev1.Runt
 	}
 }
 
-// FlushBufferedEvents replays all offline-buffered abnormal events over ReportBufferedEvents,
-// deleting each record from SQLite ONLY after receiving an accepted EventAck.
+// ExecuteCommand dispatches a single downstream platform command to the local UnifiedOperatorRuntime.
+func (a *NodeAgent) ExecuteCommand(ctx context.Context, msg *agentv1.PlatformDownstream) *agentv1.CommandAck {
+	a.cmdMu.Lock()
+	defer a.cmdMu.Unlock()
+
+	if a.runtimeClient == nil {
+		return &agentv1.CommandAck{Accepted: false, ErrorMessage: "unified runtime client not configured"}
+	}
+
+	switch p := msg.GetPayload().(type) {
+	case *agentv1.PlatformDownstream_DeployOperator:
+		cmd := p.DeployOperator
+		vramMB, err := a.runtimeClient.DeployOperator(ctx, cmd)
+		return &agentv1.CommandAck{
+			CommandId:    cmd.GetCommandId(),
+			TargetId:     cmd.GetOperatorVersionId(),
+			Kind:         "deploy_operator",
+			Accepted:     err == nil,
+			ErrorMessage: errString(err),
+			ActualVramMb: vramMB,
+		}
+	case *agentv1.PlatformDownstream_UnloadOperator:
+		cmd := p.UnloadOperator
+		err := a.runtimeClient.UnloadOperator(ctx, cmd)
+		return &agentv1.CommandAck{
+			CommandId:    cmd.GetCommandId(),
+			TargetId:     cmd.GetOperatorVersionId(),
+			Kind:         "unload_operator",
+			Accepted:     err == nil,
+			ErrorMessage: errString(err),
+		}
+	case *agentv1.PlatformDownstream_UpsertPipeline:
+		cmd := p.UpsertPipeline
+		err := a.runtimeClient.UpsertPipeline(ctx, cmd)
+		return &agentv1.CommandAck{
+			CommandId:    cmd.GetCommandId(),
+			TargetId:     cmd.GetTaskId(),
+			Kind:         "upsert_pipeline",
+			Accepted:     err == nil,
+			ErrorMessage: errString(err),
+		}
+	case *agentv1.PlatformDownstream_RemovePipeline:
+		cmd := p.RemovePipeline
+		err := a.runtimeClient.RemovePipeline(ctx, cmd)
+		return &agentv1.CommandAck{
+			CommandId:    cmd.GetCommandId(),
+			TargetId:     cmd.GetTaskId(),
+			Kind:         "remove_pipeline",
+			Accepted:     err == nil,
+			ErrorMessage: errString(err),
+		}
+	case *agentv1.PlatformDownstream_RenewLease:
+		cmd := p.RenewLease
+		if err := a.runtimeClient.RenewLease(ctx, cmd); err != nil {
+			a.log.Warn("renew lease failed", "camera_id", cmd.GetCameraId(), "err", err)
+		}
+		return nil
+	default:
+		return nil
+	}
+}
+
+// FlushBufferedEvents replays all offline-buffered abnormal events over ReportBufferedEvents.
 func (a *NodeAgent) FlushBufferedEvents(ctx context.Context, client agentv1.AgentGatewayClient) error {
 	if a.buffer == nil {
 		return nil
 	}
-
 	outCtx := a.outgoingContext(ctx)
 	for {
 		batch, err := a.buffer.PeekBatch(ctx, 50)
@@ -155,12 +213,10 @@ func (a *NodeAgent) FlushBufferedEvents(ctx context.Context, client agentv1.Agen
 		if len(batch) == 0 {
 			return nil
 		}
-
 		stream, err := client.ReportBufferedEvents(outCtx)
 		if err != nil {
 			return fmt.Errorf("open ReportBufferedEvents stream: %w", err)
 		}
-
 		for _, evt := range batch {
 			if err := stream.Send(evt); err != nil {
 				_ = stream.CloseSend()
@@ -175,16 +231,17 @@ func (a *NodeAgent) FlushBufferedEvents(ctx context.Context, client agentv1.Agen
 				if delErr := a.buffer.Delete(ctx, ack.GetEventId()); delErr != nil {
 					a.log.Warn("delete acked buffered event failed", "event_id", ack.GetEventId(), "err", delErr)
 				}
-			} else {
-				a.log.Warn("platform rejected buffered event", "event_id", ack.GetEventId(), "err", ack.GetErrorMessage())
 			}
 		}
 		_ = stream.CloseSend()
 	}
 }
 
-// Run maintains outbound gRPC connectivity to aegis-ingest with exponential backoff until ctx ends.
+// Run starts local runtime result pumping and maintains outbound gRPC connectivity to aegis-ingest.
 func (a *NodeAgent) Run(ctx context.Context) error {
+	if a.runtimeClient != nil {
+		a.runtimeClient.StartResultStream(ctx)
+	}
 	backoff := time.Second
 	for {
 		err := a.runSession(ctx)
@@ -204,6 +261,49 @@ func (a *NodeAgent) Run(ctx context.Context) error {
 	}
 }
 
+func (a *NodeAgent) buildHardwareAndOperators(ctx context.Context) (*agentv1.NodeHardwareProfile, []*agentv1.LoadedOperatorStatus, string) {
+	hw := &agentv1.NodeHardwareProfile{
+		Arch:              runtime.GOARCH,
+		Accelerator:       "cpu",
+		RuntimeApiVersion: "1.0",
+		MaxVideoStreams:   int32(a.maxStreams), // #nosec G115 -- stream cap
+	}
+	runtimeStatus := "offline"
+	var loaded []*agentv1.LoadedOperatorStatus
+
+	if a.runtimeClient != nil {
+		pCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		if h, err := a.runtimeClient.Health(pCtx); err == nil && h != nil {
+			if h.GetReady() {
+				runtimeStatus = "ready"
+			}
+			if rhw := h.GetHardware(); rhw != nil {
+				if rhw.GetArch() != "" {
+					hw.Arch = rhw.GetArch()
+				}
+				if rhw.GetAccelerator() != "" {
+					hw.Accelerator = rhw.GetAccelerator()
+				}
+				hw.GpuModel = rhw.GetGpuModel()
+				hw.CudaVersion = rhw.GetCudaVersion()
+				if rhw.GetRuntimeApiVersion() != "" {
+					hw.RuntimeApiVersion = rhw.GetRuntimeApiVersion()
+				}
+				hw.VramTotalMb = rhw.GetVramTotalMb()
+				hw.VramFreeMb = rhw.GetVramFreeMb()
+				if rhw.GetMaxVideoStreams() > 0 {
+					hw.MaxVideoStreams = rhw.GetMaxVideoStreams()
+				}
+			}
+		}
+		if ops, err := a.runtimeClient.ListLoadedOperators(pCtx); err == nil {
+			loaded = ops
+		}
+		cancel()
+	}
+	return hw, loaded, runtimeStatus
+}
+
 func (a *NodeAgent) runSession(ctx context.Context) error {
 	conn, err := grpc.NewClient(a.ingestAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
@@ -221,19 +321,17 @@ func (a *NodeAgent) runSession(ctx context.Context) error {
 		return fmt.Errorf("open ControlStream: %w", err)
 	}
 
-	var rtKeys []string
-	if a.runtimeMgr != nil {
-		rtKeys = a.runtimeMgr.RuntimeKeys()
-	}
+	hw, loadedOps, rtStatus := a.buildHardwareAndOperators(sessionCtx)
 	if err := ctrl.Send(&agentv1.AgentUpstream{
 		Payload: &agentv1.AgentUpstream_Register{
 			Register: &agentv1.RegisterRequest{
-				NodeId:       a.nodeID,
-				Hostname:     a.hostname,
-				IpAddr:       a.ipAddr,
-				RuntimeKeys:  rtKeys,
-				MaxTasks:     int32(a.maxTasks), // #nosec G115 -- task cap
-				AgentVersion: a.agentVersion,
+				NodeId:          a.nodeID,
+				Hostname:        a.hostname,
+				IpAddr:          a.ipAddr,
+				AgentVersion:    a.agentVersion,
+				Hardware:        hw,
+				LoadedOperators: loadedOps,
+				RuntimeStatus:   rtStatus,
 			},
 		},
 	}); err != nil {
@@ -241,19 +339,24 @@ func (a *NodeAgent) runSession(ctx context.Context) error {
 	}
 
 	a.online.Store(true)
-	a.log.Info("connected to aegis-ingest", "node_id", a.nodeID, "ingest_addr", a.ingestAddr)
+	a.log.Info("connected to aegis-ingest", "node_id", a.nodeID, "ingest_addr", a.ingestAddr, "runtime_status", rtStatus)
 
-	// Drain any offline buffered abnormal events asynchronously on reconnect.
 	go func() {
 		if flushErr := a.FlushBufferedEvents(sessionCtx, client); flushErr != nil && sessionCtx.Err() == nil {
 			a.log.Warn("flush buffered events on reconnect failed", "err", flushErr)
 		}
 	}()
 
-	// Stream transient live frames while online.
-	go a.liveFramePump(sessionCtx, client)
+	var sendMu sync.Mutex
+	sendUpstream := func(msg *agentv1.AgentUpstream) error {
+		sendMu.Lock()
+		defer sendMu.Unlock()
+		return ctrl.Send(msg)
+	}
 
-	// Periodic heartbeat loop.
+	errCh := make(chan error, 3)
+
+	// Heartbeat loop
 	go func() {
 		ticker := time.NewTicker(a.heartbeatInterval)
 		defer ticker.Stop()
@@ -262,184 +365,141 @@ func (a *NodeAgent) runSession(ctx context.Context) error {
 			case <-sessionCtx.Done():
 				return
 			case <-ticker.C:
-				var statuses []*agentv1.RunningTaskStatus
-				if a.runtimeMgr != nil {
-					for _, st := range a.runtimeMgr.ActiveTaskStatuses() {
-						statuses = append(statuses, &agentv1.RunningTaskStatus{
-							TaskId:       st.TaskID,
-							RuntimeKey:   st.RuntimeKey,
-							ActualState:  st.State,
-							ErrorMessage: st.ErrMsg,
-						})
-					}
+				metrics := CollectHostMetrics(sessionCtx)
+				hwSnap, opsSnap, statusSnap := a.buildHardwareAndOperators(sessionCtx)
+				if metrics.GetVramTotalMb() == 0 && hwSnap.GetVramTotalMb() > 0 {
+					metrics.VramTotalMb = hwSnap.GetVramTotalMb()
+					metrics.VramFreeMb = hwSnap.GetVramFreeMb()
 				}
-				a.cmdMu.Lock()
-				sendErr := ctrl.Send(&agentv1.AgentUpstream{
+				var pipes []*agentv1.RunningPipelineStatus
+				if a.runtimeClient != nil {
+					pipes = a.runtimeClient.RunningPipelinesSnapshot()
+				}
+				if err := sendUpstream(&agentv1.AgentUpstream{
 					Payload: &agentv1.AgentUpstream_Heartbeat{
 						Heartbeat: &agentv1.Heartbeat{
-							NodeId:       a.nodeID,
-							TimestampMs:  time.Now().UTC().UnixMilli(),
-							RunningTasks: statuses,
-							HostMetrics:  CollectHostMetrics(sessionCtx),
+							NodeId:           a.nodeID,
+							TimestampMs:      time.Now().UTC().UnixMilli(),
+							HostMetrics:      metrics,
+							RuntimeStatus:    statusSnap,
+							LoadedOperators:  opsSnap,
+							RunningPipelines: pipes,
 						},
 					},
-				})
-				a.cmdMu.Unlock()
-				if sendErr != nil {
-					cancel()
+				}); err != nil {
+					errCh <- fmt.Errorf("send heartbeat: %w", err)
 					return
 				}
 			}
 		}
 	}()
 
-	// Receive platform downstream commands until stream closes.
-	for {
-		down, recvErr := ctrl.Recv()
-		if errors.Is(recvErr, io.EOF) {
-			return errors.New("control stream closed by server")
-		}
-		if recvErr != nil {
-			return recvErr
-		}
-		a.handleDownstreamCommand(sessionCtx, ctrl, down)
-	}
-}
-
-func (a *NodeAgent) liveFramePump(ctx context.Context, client agentv1.AgentGatewayClient) {
-	stream, err := client.StreamLiveFrames(a.outgoingContext(ctx))
-	if err != nil {
-		return
-	}
-	defer func() { _, _ = stream.CloseAndRecv() }()
-
-	for {
-		select {
-		case <-ctx.Done():
+	// Live frame batch sender
+	go func() {
+		liveStream, err := client.StreamLiveFrames(outCtx)
+		if err != nil {
+			errCh <- fmt.Errorf("open StreamLiveFrames: %w", err)
 			return
-		case frame := <-a.liveCh:
-			if sendErr := stream.Send(&agentv1.LiveFrameBatch{
-				NodeId: a.nodeID,
-				Frames: []*agentv1.DetectionFrame{frame},
-			}); sendErr != nil {
-				// If an abnormal frame failed to send right as the network dropped, save it to SQLite WAL!
-				if isAbnormalFrame(frame) && a.buffer != nil {
-					_ = a.buffer.Enqueue(context.Background(), &agentv1.BufferedEvent{
-						EventId:    uuid.Must(uuid.NewV7()).String(),
-						Frame:      frame,
-						CachedAtMs: time.Now().UTC().UnixMilli(),
-					})
+		}
+		for {
+			select {
+			case <-sessionCtx.Done():
+				_, _ = liveStream.CloseAndRecv()
+				return
+			case first := <-a.liveCh:
+				batch := []*agentv1.DetectionFrame{first}
+				for i := 0; i < 15; i++ {
+					select {
+					case f := <-a.liveCh:
+						batch = append(batch, f)
+					default:
+						i = 15
+					}
+				}
+				if err := liveStream.Send(&agentv1.LiveFrameBatch{
+					NodeId: a.nodeID,
+					Frames: batch,
+				}); err != nil {
+					errCh <- fmt.Errorf("send LiveFrameBatch: %w", err)
+					return
+				}
+			}
+		}
+	}()
+
+	// Downstream command receiver
+	go func() {
+		for {
+			msg, err := ctrl.Recv()
+			if err != nil {
+				if errors.Is(err, io.EOF) {
+					errCh <- errors.New("control stream closed by server")
+				} else {
+					errCh <- fmt.Errorf("recv control command: %w", err)
 				}
 				return
 			}
+			if ack := a.ExecuteCommand(sessionCtx, msg); ack != nil {
+				if err := sendUpstream(&agentv1.AgentUpstream{
+					Payload: &agentv1.AgentUpstream_CommandAck{CommandAck: ack},
+				}); err != nil {
+					errCh <- fmt.Errorf("send command ack: %w", err)
+					return
+				}
+			}
 		}
-	}
-}
+	}()
 
-func (a *NodeAgent) handleDownstreamCommand(
-	ctx context.Context,
-	ctrl grpc.BidiStreamingClient[agentv1.AgentUpstream, agentv1.PlatformDownstream],
-	down *agentv1.PlatformDownstream,
-) {
-	if a.runtimeMgr == nil || down == nil {
-		return
-	}
-
-	sendAck := func(cmdID, taskID string, err error) {
-		ack := &agentv1.TaskAck{
-			CommandId: cmdID,
-			TaskId:    taskID,
-			Accepted:  err == nil,
-		}
-		if err != nil {
-			ack.ErrorMessage = err.Error()
-		}
-		a.cmdMu.Lock()
-		_ = ctrl.Send(&agentv1.AgentUpstream{
-			Payload: &agentv1.AgentUpstream_TaskAck{TaskAck: ack},
-		})
-		a.cmdMu.Unlock()
-	}
-
-	switch p := down.GetPayload().(type) {
-	case *agentv1.PlatformDownstream_AssignTask:
-		cmd := p.AssignTask
-		err := a.runtimeMgr.AssignTask(ctx, &runtimev1.RuntimeAssignTaskRequest{
-			TaskId:             cmd.GetTaskId(),
-			CameraId:           cmd.GetCameraId(),
-			AlgorithmVersionId: cmd.GetAlgorithmVersionId(),
-			StreamUrl:          cmd.GetStreamUrl(),
-			StreamProtocol:     cmd.GetStreamProtocol(),
-			Rois:               agentROIsToRuntime(cmd.GetRois()),
-			AlgoParamsJson:     cmd.GetAlgoParamsJson(),
-			LeaseId:            cmd.GetLeaseId(),
-			LeaseTtlSeconds:    cmd.GetLeaseTtlSeconds(),
-			ConfigVersion:      cmd.GetConfigVersion(),
-		}, cmd.GetRuntimeKey())
-		sendAck(cmd.GetCommandId(), cmd.GetTaskId(), err)
-
-	case *agentv1.PlatformDownstream_UpdateTask:
-		cmd := p.UpdateTask
-		err := a.runtimeMgr.UpdateTask(ctx, &runtimev1.RuntimeUpdateTaskRequest{
-			TaskId:         cmd.GetTaskId(),
-			Rois:           agentROIsToRuntime(cmd.GetRois()),
-			AlgoParamsJson: cmd.GetAlgoParamsJson(),
-			ConfigVersion:  cmd.GetConfigVersion(),
-		})
-		sendAck(cmd.GetCommandId(), cmd.GetTaskId(), err)
-
-	case *agentv1.PlatformDownstream_RevokeTask:
-		cmd := p.RevokeTask
-		err := a.runtimeMgr.RevokeTask(ctx, cmd.GetTaskId(), cmd.GetReason())
-		sendAck(cmd.GetCommandId(), cmd.GetTaskId(), err)
-
-	case *agentv1.PlatformDownstream_RenewLease:
-		cmd := p.RenewLease
-		if err := a.runtimeMgr.RenewLease(ctx, &runtimev1.RuntimeRenewLeaseRequest{
-			TaskId:             cmd.GetTaskId(),
-			LeaseId:            cmd.GetLeaseId(),
-			LeaseTtlSeconds:    cmd.GetLeaseTtlSeconds(),
-			RefreshedStreamUrl: cmd.GetRefreshedStreamUrl(),
-		}); err != nil {
-			a.log.Warn("forward RenewLease to runtime failed", "task_id", cmd.GetTaskId(), "err", err)
-		}
+	select {
+	case <-ctx.Done():
+		return nil
+	case err := <-errCh:
+		return err
 	}
 }
 
 func (a *NodeAgent) outgoingContext(ctx context.Context) context.Context {
-	pairs := []string{"x-node-id", a.nodeID}
-	if a.agentToken != "" {
-		pairs = append(pairs, "x-agent-token", a.agentToken)
+	if a.agentToken == "" {
+		return ctx
 	}
-	return metadata.NewOutgoingContext(ctx, metadata.Pairs(pairs...))
+	return metadata.NewOutgoingContext(ctx, metadata.Pairs("x-agent-token", a.agentToken))
 }
 
-func runtimeResultToAgentFrame(res *runtimev1.RuntimeResult) *agentv1.DetectionFrame {
+func runtimeResultToAgentFrame(res *runtimev1.PipelineFrameResult) *agentv1.DetectionFrame {
 	dets := make([]*agentv1.Detection, 0, len(res.GetDetections()))
 	for _, d := range res.GetDetections() {
+		attrs := make(map[string]string, len(d.GetAttributes()))
+		for k, v := range d.GetAttributes() {
+			attrs[k] = v
+		}
 		dets = append(dets, &agentv1.Detection{
-			Bbox:       d.GetBbox(),
-			Label:      d.GetLabel(),
-			Confidence: d.GetConfidence(),
-			TrackId:    d.GetTrackId(),
-			IsAbnormal: d.GetIsAbnormal(),
-			Attributes: d.GetAttributes(),
+			Bbox:              append([]float32(nil), d.GetBbox()...),
+			Label:             d.GetLabel(),
+			Confidence:        d.GetConfidence(),
+			TrackId:           d.GetTrackId(),
+			IsAbnormal:        d.GetIsAbnormal(),
+			Attributes:        attrs,
+			PipelineNodeId:    d.GetPipelineNodeId(),
+			OperatorVersionId: d.GetOperatorVersionId(),
 		})
 	}
 	return &agentv1.DetectionFrame{
-		TaskId:             res.GetTaskId(),
-		CameraId:           res.GetCameraId(),
-		AlgorithmVersionId: res.GetAlgorithmVersionId(),
-		TimestampMs:        res.GetTimestampMs(),
-		FrameWidth:         res.GetFrameWidth(),
-		FrameHeight:        res.GetFrameHeight(),
-		IsHeartbeat:        res.GetIsHeartbeat(),
-		Detections:         dets,
-		SnapshotJpeg:       res.GetSnapshotJpeg(),
+		TaskId:        res.GetTaskId(),
+		CameraId:      res.GetCameraId(),
+		TimestampMs:   res.GetTimestampMs(),
+		FrameWidth:    res.GetFrameWidth(),
+		FrameHeight:   res.GetFrameHeight(),
+		IsHeartbeat:   res.GetIsHeartbeat(),
+		Detections:    dets,
+		SnapshotJpeg:  res.GetSnapshotJpeg(),
+		ConfigVersion: res.GetConfigVersion(),
 	}
 }
 
 func isAbnormalFrame(f *agentv1.DetectionFrame) bool {
+	if f == nil || f.GetIsHeartbeat() {
+		return false
+	}
 	if len(f.GetSnapshotJpeg()) > 0 {
 		return true
 	}
@@ -451,20 +511,9 @@ func isAbnormalFrame(f *agentv1.DetectionFrame) bool {
 	return false
 }
 
-func agentROIsToRuntime(rois []*agentv1.ROI) []*runtimev1.RuntimeROI {
-	out := make([]*runtimev1.RuntimeROI, 0, len(rois))
-	for _, r := range rois {
-		pts := make([]*runtimev1.RuntimePoint, 0, len(r.GetPoints()))
-		for _, pt := range r.GetPoints() {
-			pts = append(pts, &runtimev1.RuntimePoint{X: pt.GetX(), Y: pt.GetY()})
-		}
-		out = append(out, &runtimev1.RuntimeROI{
-			RoiId:        r.GetRoiId(),
-			Name:         r.GetName(),
-			RoiType:      r.GetRoiType(),
-			Points:       pts,
-			TargetLabels: append([]string(nil), r.GetTargetLabels()...),
-		})
+func errString(err error) string {
+	if err == nil {
+		return ""
 	}
-	return out
+	return err.Error()
 }
