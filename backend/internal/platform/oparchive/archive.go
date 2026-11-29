@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -33,8 +34,10 @@ func ValidateOperatorArchive(r io.Reader, maxExtractBytes int64) (*domain.Operat
 	}
 	defer func() { _ = gz.Close() }()
 
+	const maxArchiveEntries = 10000
 	tr := tar.NewReader(gz)
 	var totalExtracted int64
+	entryCount := 0
 	files := make(map[string]struct{})
 	var manifestBytes []byte
 
@@ -46,12 +49,22 @@ func ValidateOperatorArchive(r io.Reader, maxExtractBytes int64) (*domain.Operat
 		if err != nil {
 			return nil, "", 0, fmt.Errorf("read tar entry: %w", err)
 		}
+		entryCount++
+		if entryCount > maxArchiveEntries {
+			return nil, "", 0, fmt.Errorf("archive entry count exceeds limit %d", maxArchiveEntries)
+		}
 
 		if hdr.Typeflag == tar.TypeSymlink || hdr.Typeflag == tar.TypeLink {
 			return nil, "", 0, fmt.Errorf("symlink or hardlink forbidden in archive: %q", hdr.Name)
 		}
 		if hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeDir {
 			return nil, "", 0, fmt.Errorf("unsupported tar entry type %d for %q", hdr.Typeflag, hdr.Name)
+		}
+		if hdr.Typeflag == tar.TypeDir {
+			trimmed := strings.TrimRight(strings.ReplaceAll(hdr.Name, "\\", "/"), "/")
+			if trimmed == "" || trimmed == "." {
+				continue
+			}
 		}
 
 		cleanName, err := domain.CleanArchivePath(hdr.Name)

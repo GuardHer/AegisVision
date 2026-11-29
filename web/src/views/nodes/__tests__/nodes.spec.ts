@@ -76,12 +76,12 @@ describe("Nodes & Single-Camera Pipeline Tasks View", () => {
           actual_state: "loaded",
           deploy_source: "manual",
           ref_count: 2,
-          vram_used_mb: 512,
+          actual_vram_mb: 512,
           error_message: "",
           operator_key: "person_det",
           operator_name: "基础人员检测",
-          role: "base_ai",
-          version: "1.0.0",
+          operator_role: "base_ai",
+          operator_version: "1.0.0",
           using_cameras: ["入口摄像头A", "车间2号机位"]
         }
       ]
@@ -104,7 +104,14 @@ describe("Nodes & Single-Camera Pipeline Tasks View", () => {
           actual_state: "waiting_operators",
           config_version: 3,
           error_message: "missing operator helmet_cls",
-          operator_keys: ["person_det", "helmet_cls"]
+          dag_spec: {
+            target_fps: 5,
+            nodes: [
+              { node_id: "n1", operator_version_id: "v1", operator_key: "person_det", emit_output: false },
+              { node_id: "n2", operator_version_id: "v2", operator_key: "helmet_cls", emit_output: true }
+            ],
+            edges: []
+          }
         }
       ]
     });

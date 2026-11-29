@@ -152,3 +152,41 @@ def test_stream_pool_returns_none_while_reconnecting() -> None:
         assert pool.read_latest("cam-offline") is None
     finally:
         pool.release_all()
+
+
+def test_stream_pool_reconnects_after_mid_stream_drop() -> None:
+    opens = 0
+    read_calls = 0
+
+    class FlakySource(FrameSource):
+        def open(self, stream_url: str, protocol: str = "rtsp") -> None:
+            nonlocal opens
+            opens += 1
+
+        def read(self) -> Frame | None:
+            nonlocal read_calls
+            read_calls += 1
+            if read_calls == 2:
+                return None  # simulate RTSP mid-stream drop
+            return Frame(image=None, width=640, height=360, timestamp_ms=read_calls, frame_index=read_calls)
+
+        def close(self) -> None:
+            pass
+
+    pool = StreamPool(source_factory=lambda u, p: FlakySource(), poll_interval_s=0.005)
+    try:
+        pool.acquire("cam-flaky", "rtsp://host/flaky")
+        deadline = time.monotonic() + 1.5
+        while time.monotonic() < deadline and opens < 2:
+            time.sleep(0.01)
+        assert opens >= 2, f"expected stream reconnect (opens >= 2), got {opens}"
+        deadline2 = time.monotonic() + 1.0
+        latest = None
+        while time.monotonic() < deadline2:
+            latest = pool.read_latest("cam-flaky")
+            if latest is not None and latest.frame_index >= 3:
+                break
+            time.sleep(0.01)
+        assert latest is not None and latest.frame_index >= 3
+    finally:
+        pool.release("cam-flaky")

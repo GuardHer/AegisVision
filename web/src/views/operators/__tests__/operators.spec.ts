@@ -79,23 +79,21 @@ describe("Operators & Behavior Templates View", () => {
           description: "自动串联 person_det -> helmet_cls",
           icon: "helmet",
           default_rule_mode: "anomaly_detect",
-          dag_template: {
+          dag_blueprint: {
             nodes: [
-              { node_id: "base_person", operator_key: "person_det" },
-              { node_id: "cls_helmet", operator_key: "helmet_cls" }
+              { alias: "base_person", operator_key: "person_det", emit_output: false },
+              { alias: "cls_helmet", operator_key: "helmet_cls", emit_output: true }
             ],
             edges: [
               {
-                from_node: "base_person",
+                from: "base_person",
                 from_port: "persons",
-                to_node: "cls_helmet",
+                to: "cls_helmet",
                 to_port: "persons"
               }
             ]
           },
-          alert_node_id: "cls_helmet",
-          alert_labels: ["no_helmet"],
-          default_rule_params: { min_confidence: 0.55 },
+          output_labels: ["no_helmet"],
           enabled: true,
           created_at: "2026-11-29T00:00:00Z"
         }
@@ -147,10 +145,10 @@ describe("Operators & Behavior Templates View", () => {
           vram_reserved_mb: 0,
           auto_deploy_operators: false,
           compatible: true,
-          reasons: [],
+          reason: "",
           loaded_version_ids: [],
-          missing_version_ids: ["ver-helmet-1"],
-          missing_vram_mb: 368
+          missing_operator_ids: ["ver-helmet-1"],
+          estimated_add_vram_mb: 368
         }
       ]
     });

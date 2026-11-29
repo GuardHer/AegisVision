@@ -341,25 +341,38 @@ def _clean_archive_member_name(name: str) -> str:
     return "/".join(parts)
 
 
+DEFAULT_MAX_ARCHIVE_ENTRIES = 10_000
+MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+
+
 def validate_archive(
     archive_path: Path,
     max_extract_bytes: int = DEFAULT_MAX_EXTRACT_BYTES,
+    max_entries: int = DEFAULT_MAX_ARCHIVE_ENTRIES,
 ) -> OperatorManifest:
     if not archive_path.is_file():
         raise ValueError(f"archive not found: {archive_path}")
 
     total_size = 0
+    entry_count = 0
     file_set: set[str] = set()
     manifest_bytes: bytes | None = None
 
     with tarfile.open(archive_path, "r:gz") as tf:
-        for member in tf.getmembers():
+        for member in tf:
+            entry_count += 1
+            if entry_count > max_entries:
+                raise ValueError(f"archive entry count exceeds limit {max_entries}")
             if member.issym() or member.islnk():
                 raise ValueError(f"symlink or hardlink forbidden in archive: {member.name!r}")
             if not (member.isfile() or member.isdir()):
                 raise ValueError(f"unsupported tar entry type for {member.name!r}")
+            if member.isdir() and member.name.replace("\\", "/").rstrip("/") in ("", "."):
+                continue
             clean = _clean_archive_member_name(member.name)
             if member.isfile():
+                if member.size < 0:
+                    raise ValueError(f"negative file size in archive: {member.name!r}")
                 total_size += member.size
                 if total_size > max_extract_bytes:
                     raise ValueError(
@@ -367,9 +380,15 @@ def validate_archive(
                     )
                 file_set.add(clean)
                 if clean == "operator.yaml":
+                    if member.size > MAX_MANIFEST_BYTES:
+                        raise ValueError(
+                            f"operator.yaml size {member.size} exceeds limit {MAX_MANIFEST_BYTES}"
+                        )
                     f = tf.extractfile(member)
                     if f is not None:
-                        manifest_bytes = f.read()
+                        manifest_bytes = f.read(MAX_MANIFEST_BYTES + 1)
+                        if len(manifest_bytes) > MAX_MANIFEST_BYTES:
+                            raise ValueError("operator.yaml exceeds size limit")
 
     if manifest_bytes is None:
         raise ValueError("archive must contain operator.yaml at root")

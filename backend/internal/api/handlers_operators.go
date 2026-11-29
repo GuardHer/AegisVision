@@ -448,6 +448,10 @@ func (h *OperatorsHandler) ServeArtifact(c *gin.Context) {
 		respondErr(c, err)
 		return
 	}
+	if h.storage == nil {
+		respondErr(c, domain.NewInternalError("object storage not configured", nil))
+		return
+	}
 	rc, meta, err := h.storage.GetObject(c.Request.Context(), ver.ArtifactObjectKey, "")
 	if err != nil {
 		respondErr(c, domain.NewNotFoundError("operator artifact not found", err))

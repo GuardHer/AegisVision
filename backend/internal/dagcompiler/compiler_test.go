@@ -215,3 +215,57 @@ func TestValidateDAGSpec_RejectsCycleAndPortTypeMismatch(t *testing.T) {
 		t.Fatal("expected port type mismatch error, got nil")
 	}
 }
+
+
+func TestCompileStandardPipelineSharesStandaloneBaseAIWithMultiNodeBranch(t *testing.T) {
+	vPerson := uuid.New()
+	vHelmet := uuid.New()
+	tplCount := uuid.New()
+	tplHelmet := uuid.New()
+	r1 := uuid.New()
+	r2 := uuid.New()
+
+	res, err := CompileStandardPipeline(StandardCompileInput{
+		Rules: []RuleBindingInput{
+			{RuleID: r1, BehaviorTemplateID: tplCount, MinConfidence: 0.4},
+			{RuleID: r2, BehaviorTemplateID: tplHelmet, MinConfidence: 0.55},
+		},
+		Templates: map[uuid.UUID]BehaviorTemplateSpec{
+			tplCount: {
+				ID: tplCount,
+				Blueprint: BlueprintSpec{
+					Nodes: []BlueprintNode{{Alias: "p", OperatorKey: "person_det", EmitOutput: true}},
+				},
+			},
+			tplHelmet: {
+				ID: tplHelmet,
+				Blueprint: BlueprintSpec{
+					Nodes: []BlueprintNode{
+						{Alias: "p", OperatorKey: "person_det", EmitOutput: false},
+						{Alias: "h", OperatorKey: "helmet_cls", EmitOutput: true},
+					},
+					Edges: []BlueprintEdge{{From: "p", FromPort: "persons", To: "h", ToPort: "persons"}},
+				},
+			},
+		},
+		ActiveOpsByKey: map[string]OperatorVersionMeta{
+			"person_det": {VersionID: vPerson, OperatorKey: "person_det", Role: domain.OperatorRoleBaseAI},
+			"helmet_cls": {VersionID: vHelmet, OperatorKey: "helmet_cls", Role: domain.OperatorRoleTaskAI},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CompileStandardPipeline: %v", err)
+	}
+	if len(res.DAG.Nodes) != 2 {
+		t.Fatalf("expected 2 deduplicated nodes (shared person_det + helmet_cls), got %d", len(res.DAG.Nodes))
+	}
+	var sharedPerson *DAGNode
+	for i := range res.DAG.Nodes {
+		if res.DAG.Nodes[i].OperatorKey == "person_det" {
+			sharedPerson = &res.DAG.Nodes[i]
+		}
+	}
+	if sharedPerson == nil || !sharedPerson.EmitOutput || !sharedPerson.Shared {
+		t.Fatalf("expected shared person_det node with EmitOutput=true, got %+v", sharedPerson)
+	}
+}

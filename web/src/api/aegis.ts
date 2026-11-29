@@ -11,14 +11,17 @@ export interface ApiEnvelope<T> {
 export type OperatorRole = "base_ai" | "task_ai" | "logic";
 
 export interface ParamOption {
-  value: string;
-  label: Record<string, string> | string;
+  value: string | number | boolean;
+  label: string | Record<string, string>;
+  label_en?: string;
 }
 
 export interface ParamSpec {
   key: string;
-  label: Record<string, string> | string;
-  description?: Record<string, string> | string;
+  label: string | Record<string, string>;
+  label_en?: string;
+  description?: string | Record<string, string>;
+  description_en?: string;
   type: "number" | "integer" | "boolean" | "string" | "select" | "multi_select";
   default?: any;
   min?: number;
@@ -32,7 +35,7 @@ export interface ParamSpec {
 
 export interface OperatorPortSpec {
   name: string;
-  type: "video_frame" | "detection_list" | "region_list" | string;
+  type: "image" | "detections" | "tracks" | "events" | string;
   labels?: string[];
   required?: boolean;
 }
@@ -95,32 +98,35 @@ export interface OperatorVersionItem {
   depends_on?: OperatorDependencySpec[];
 }
 
+export interface BlueprintNodeSpec {
+  alias: string;
+  operator_key: string;
+  emit_output?: boolean;
+  default_params?: Record<string, any>;
+}
+
+export interface BlueprintEdgeSpec {
+  from: string;
+  from_port: string;
+  to: string;
+  to_port: string;
+  filter_labels?: string[];
+}
+
 export interface BehaviorTemplateItem {
   id: string;
   template_key: string;
   name: string;
-  category: string;
   description: string;
   icon: string;
   default_rule_mode: "anomaly_detect" | "count_threshold" | "absence_detect" | "sop_sequence";
-  dag_template: {
+  dag_blueprint: {
     target_fps?: number;
-    nodes: Array<{
-      node_id: string;
-      operator_key: string;
-      params?: Record<string, any>;
-    }>;
-    edges: Array<{
-      from_node: string;
-      from_port: string;
-      to_node: string;
-      to_port: string;
-      filter_labels?: string[];
-    }>;
+    nodes: BlueprintNodeSpec[];
+    edges: BlueprintEdgeSpec[];
   };
-  alert_node_id: string;
-  alert_labels: string[];
-  default_rule_params: Record<string, any>;
+  exposed_params?: Array<{ node_alias: string; param_key: string; label?: string }>;
+  output_labels: string[];
   enabled: boolean;
   created_at: string;
 }
@@ -129,15 +135,22 @@ export interface DAGNodeSpec {
   node_id: string;
   operator_version_id: string;
   operator_key?: string;
+  operator_name?: string;
+  role?: OperatorRole;
   params?: Record<string, any>;
-  output_fps_limit?: number;
-  position?: { x: number; y: number };
+  roi_ids?: string[];
+  min_confidence?: number;
+  max_fps?: number;
+  emit_output: boolean;
+  shared?: boolean;
+  position_x?: number;
+  position_y?: number;
 }
 
 export interface DAGEdgeSpec {
-  from_node: string;
+  from_node_id: string;
   from_port: string;
-  to_node: string;
+  to_node_id: string;
   to_port: string;
   filter_labels?: string[];
 }
@@ -164,13 +177,8 @@ export interface CameraPipelineItem {
 export interface CompilePreviewResult {
   dag_spec: DAGSpec;
   required_operator_version_ids: string[];
-  shared_base_operators: Array<{
-    operator_key: string;
-    operator_version_id: string;
-    shared_by_count: number;
-    merged_params: Record<string, any>;
-  }>;
-  estimated_vram_mb: number;
+  dedup_saved_count: number;
+  shared_operator_keys: string[];
 }
 
 export interface ZoneTreeNode {
@@ -413,13 +421,16 @@ export interface NodeOperatorDeploymentItem {
   actual_state: string;
   deploy_source: "manual" | "auto" | string;
   ref_count: number;
-  vram_used_mb: number;
+  actual_vram_mb: number;
   error_message: string;
   operator_key?: string;
   operator_name?: string;
-  role?: OperatorRole;
-  version?: string;
+  operator_role?: OperatorRole;
+  operator_version?: string;
   base_vram_mb?: number;
+  per_stream_vram_mb?: number;
+  arch?: string;
+  accelerator?: string;
   using_cameras?: string[];
   updated_at?: string;
 }
@@ -437,17 +448,18 @@ export interface NodeCompatibilityItem {
   vram_reserved_mb: number;
   auto_deploy_operators: boolean;
   compatible: boolean;
-  reasons: string[];
+  estimated_add_vram_mb: number;
   loaded_version_ids: string[];
-  missing_version_ids: string[];
-  missing_vram_mb: number;
+  missing_operator_ids: string[];
+  reason: string;
 }
 
 export interface CameraPipelineTaskItem {
   id: string;
   camera_id: string;
   camera_name?: string;
-  pipeline_id: string;
+  pipeline_mode?: string;
+  dag_spec?: DAGSpec;
   assigned_node_id?: string | null;
   desired_state: string;
   actual_state: string;
@@ -455,8 +467,6 @@ export interface CameraPipelineTaskItem {
   lease_expires_at?: string | null;
   last_frame_at?: string | null;
   error_message: string;
-  operator_keys?: string[];
-  waiting_operator_version_ids?: string[];
 }
 
 export interface DetectionBox {
@@ -637,7 +647,7 @@ export const updateOperatorVersion = (
   data: { status: "draft" | "active" | "deprecated"; default_params?: Record<string, any> }
 ) =>
   http.request<ApiEnvelope<OperatorVersionItem>>(
-    "put",
+    "patch",
     `/api/v1/operator-versions/${versionId}`,
     { data }
   );
@@ -811,8 +821,8 @@ export const unloadNodeOperator = (nodeId: string, operatorVersionId: string) =>
     { data: { operator_version_id: operatorVersionId } }
   );
 export const checkNodesCompatibility = (operatorVersionIds: string[]) =>
-  http.request<ApiEnvelope<NodeCompatibilityItem[]>>("post", "/api/v1/nodes/compatibility", {
-    data: { operator_version_ids: operatorVersionIds }
+  http.request<ApiEnvelope<NodeCompatibilityItem[]>>("get", "/api/v1/nodes/compatibility", {
+    params: { operator_version_ids: operatorVersionIds.join(",") }
   });
 export const listTasks = () =>
   http.request<ApiEnvelope<CameraPipelineTaskItem[]>>("get", "/api/v1/tasks");

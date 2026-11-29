@@ -75,10 +75,8 @@ vi.mock("@/api/aegis", () => ({
         description: "",
         icon: "helmet",
         default_rule_mode: "anomaly_detect",
-        dag_template: { nodes: [{ node_id: "helmet_cls", operator_key: "helmet_cls" }], edges: [] },
-        alert_node_id: "helmet_cls",
-        alert_labels: ["no_helmet"],
-        default_rule_params: { min_confidence: 0.55 },
+        dag_blueprint: { nodes: [{ alias: "helmet_cls", operator_key: "helmet_cls", emit_output: true }], edges: [] },
+        output_labels: ["no_helmet"],
         enabled: true
       }
     ]
@@ -98,15 +96,8 @@ vi.mock("@/api/aegis", () => ({
     data: {
       dag_spec: { target_fps: 5, nodes: [], edges: [] },
       required_operator_version_ids: ["ver-person", "ver-1"],
-      shared_base_operators: [
-        {
-          operator_key: "person_det",
-          operator_version_id: "ver-person",
-          shared_by_count: 2,
-          merged_params: { conf_threshold: 0.4 }
-        }
-      ],
-      estimated_vram_mb: 768
+      dedup_saved_count: 1,
+      shared_operator_keys: ["person_det"]
     }
   }),
   saveCameraPipeline: vi.fn().mockResolvedValue({ code: 0, data: { config_version: 3 } }),

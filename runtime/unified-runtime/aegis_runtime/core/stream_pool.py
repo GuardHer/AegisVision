@@ -50,6 +50,9 @@ class OpenCVStreamSource(FrameSource):
         import cv2  # type: ignore[import-not-found]
 
         cap = cv2.VideoCapture(stream_url, cv2.CAP_FFMPEG)
+        if not cap.isOpened():
+            cap.release()
+            raise RuntimeError(f"failed to open stream source: {stream_url}")
         if hasattr(cv2, "CAP_PROP_BUFFERSIZE"):
             cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         self._cap = cap
@@ -124,7 +127,8 @@ class _StreamSlot:
             pass
 
     def _run(self) -> None:
-        backoff_s = 0.5
+        base_backoff = max(0.05, min(0.5, self._poll_interval_s * 5))
+        backoff_s = base_backoff
         opened = False
         while not self._stop.is_set():
             with self._lock:
@@ -134,13 +138,14 @@ class _StreamSlot:
                 try:
                     self._source.open(next_url, self.protocol)
                     opened = True
-                    backoff_s = 0.5
+                    backoff_s = base_backoff
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("stream open failed camera=%s: %s", self.camera_id, exc)
                     opened = False
                     with self._lock:
                         self._latest_frame = None
-                        self._pending_url = next_url
+                        if self._pending_url is None:
+                            self._pending_url = next_url
                     self._stop.wait(backoff_s)
                     backoff_s = min(5.0, backoff_s * 2.0)
                     continue
@@ -156,10 +161,19 @@ class _StreamSlot:
                 frame = None
 
             if frame is None:
+                try:
+                    self._source.close()
+                except Exception:
+                    pass
+                opened = False
                 with self._lock:
                     self._latest_frame = None
-                self._stop.wait(self._poll_interval_s)
+                    if self._pending_url is None and self._url:
+                        self._pending_url = self._url
+                self._stop.wait(backoff_s)
+                backoff_s = min(5.0, backoff_s * 2.0)
             else:
+                backoff_s = base_backoff
                 with self._lock:
                     self._latest_frame = frame
                 self._stop.wait(self._poll_interval_s)

@@ -92,6 +92,11 @@ function vramPct(part: number, total: number): number {
   return Math.min(100, Math.max(0, Math.round((part / total) * 100)));
 }
 
+function taskOperatorKeys(task: CameraPipelineTaskItem): string[] {
+  const nodes = task.dag_spec?.nodes ?? [];
+  return Array.from(new Set(nodes.map(n => n.operator_key || n.node_id).filter(Boolean)));
+}
+
 function cameraDisplayName(task: CameraPipelineTaskItem): string {
   return task.camera_name || cameraNameMap.value[task.camera_id] || task.camera_id;
 }
@@ -383,8 +388,8 @@ onMounted(loadData);
 
             <el-table-column :label="t('aegis.nodes.operatorChainCol')" min-width="200">
               <template #default="{ row }">
-                <div v-if="row.operator_keys && row.operator_keys.length > 0" class="flex flex-wrap gap-1">
-                  <el-tag v-for="k in row.operator_keys" :key="k" size="small" type="info">{{ k }}</el-tag>
+                <div v-if="taskOperatorKeys(row).length > 0" class="flex flex-wrap gap-1">
+                  <el-tag v-for="k in taskOperatorKeys(row)" :key="k" size="small" type="info">{{ k }}</el-tag>
                 </div>
                 <span v-else class="text-xs text-gray-400">—</span>
               </template>
@@ -481,7 +486,7 @@ onMounted(loadData);
           <template #default="{ row }">
             <div class="font-medium">{{ row.operator_name || row.operator_key }}</div>
             <div class="text-xs text-gray-400">
-              v{{ row.version }} · {{ formatOperatorRole(row.role, t) }}
+              v{{ row.operator_version }} · {{ formatOperatorRole(row.operator_role, t) }}
             </div>
           </template>
         </el-table-column>
@@ -493,7 +498,7 @@ onMounted(loadData);
           </template>
         </el-table-column>
         <el-table-column :label="t('aegis.nodes.vram')" width="95" align="right">
-          <template #default="{ row }">{{ row.vram_used_mb || row.base_vram_mb || 0 }} MB</template>
+          <template #default="{ row }">{{ row.actual_vram_mb || row.base_vram_mb || 0 }} MB</template>
         </el-table-column>
         <el-table-column :label="t('aegis.nodes.refCount')" width="90" align="center">
           <template #default="{ row }">

@@ -146,18 +146,21 @@ entrypoint: op:TestOp
 runtime_api_version: "1"
 arch: any
 accelerator: any
-base_vram_mb: 256
-per_stream_vram_mb: 32
-inputs:
-  - name: frame
-    type: video_frame
-outputs:
-  - name: persons
-    type: detection_list
-    labels: [person]
+resources:
+  base_vram_mb: 256
+  per_stream_vram_mb: 32
+io_spec:
+  inputs:
+    - name: frame
+      type: image
+  outputs:
+    - name: persons
+      type: detections
+      labels: [person]
 params_schema:
   - key: conf_threshold
-    label: { zh-CN: 置信度, en: Confidence }
+    label: 置信度
+    label_en: Confidence
     type: number
     default: 0.45
     min: 0.1
@@ -219,8 +222,8 @@ params_schema:
 				{"node_id": "n2", "operator_version_id": verID.String(), "operator_key": opKey},
 			},
 			"edges": []map[string]any{
-				{"from_node": "n1", "from_port": "persons", "to_node": "n2", "to_port": "frame"},
-				{"from_node": "n2", "from_port": "persons", "to_node": "n1", "to_port": "frame"},
+				{"from_node_id": "n1", "from_port": "persons", "to_node_id": "n2", "to_port": "frame"},
+				{"from_node_id": "n2", "from_port": "persons", "to_node_id": "n1", "to_port": "frame"},
 			},
 		},
 	})

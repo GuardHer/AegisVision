@@ -177,8 +177,8 @@ const selectedOperatorVersion = computed<OperatorVersionItem | null>(() => {
   if (ruleForm.behavior_template_id) {
     const tpl = templateNameMap.value.get(ruleForm.behavior_template_id);
     if (tpl) {
-      const alertNode = tpl.dag_template?.nodes?.find(n => n.node_id === tpl.alert_node_id) ??
-        tpl.dag_template?.nodes?.[tpl.dag_template.nodes.length - 1];
+      const nodes = tpl.dag_blueprint?.nodes ?? [];
+      const alertNode = nodes.find(n => n.emit_output) ?? nodes[nodes.length - 1];
       if (alertNode) {
         return versions.value.find(v => v.operator_key === alertNode.operator_key) ?? null;
       }
@@ -190,8 +190,8 @@ const selectedOperatorVersion = computed<OperatorVersionItem | null>(() => {
 const selectedVersionLabels = computed<string[]>(() => {
   if (ruleForm.behavior_template_id) {
     const tpl = templateNameMap.value.get(ruleForm.behavior_template_id);
-    if (tpl?.alert_labels?.length) {
-      return Array.from(new Set(tpl.alert_labels.map(s => s.trim()).filter(Boolean)));
+    if (tpl?.output_labels?.length) {
+      return Array.from(new Set(tpl.output_labels.map(s => s.trim()).filter(Boolean)));
     }
   }
   const raw = selectedOperatorVersion.value?.supported_labels ?? [];
@@ -205,15 +205,11 @@ function onTemplateChange(tplId: string) {
     ruleForm.name = tpl.name;
   }
   ruleForm.rule_mode = tpl.default_rule_mode || "anomaly_detect";
-  if (tpl.alert_labels?.length) {
-    ruleForm.labels = [...tpl.alert_labels];
+  if (tpl.output_labels?.length) {
+    ruleForm.labels = [...tpl.output_labels];
   }
-  if (tpl.default_rule_params?.min_confidence) {
-    ruleForm.min_confidence = Number(tpl.default_rule_params.min_confidence);
-  }
-  const alertNode =
-    tpl.dag_template?.nodes?.find(n => n.node_id === tpl.alert_node_id) ??
-    tpl.dag_template?.nodes?.[tpl.dag_template.nodes.length - 1];
+  const nodes = tpl.dag_blueprint?.nodes ?? [];
+  const alertNode = nodes.find(n => n.emit_output) ?? nodes[nodes.length - 1];
   if (alertNode) {
     const ver = versions.value.find(v => v.operator_key === alertNode.operator_key);
     if (ver) {
@@ -664,9 +660,9 @@ async function handleCheckNodes(verIds: string[]) {
 }
 
 async function handleQuickDeployMissing(node: NodeCompatibilityItem) {
-  if (!node.missing_version_ids?.length) return;
+  if (!node.missing_operator_ids?.length) return;
   try {
-    await deployNodeOperators(node.node_id, node.missing_version_ids);
+    await deployNodeOperators(node.node_id, node.missing_operator_ids);
     showSuccess(t("aegis.operators.deploySuccess"));
     await handleCheckNodes(lastCheckedVersionIds.value);
   } catch (err: any) {
@@ -757,7 +753,7 @@ onBeforeUnmount(() => {
 
     <!-- Shared Base Operator Deduplication Banner -->
     <el-alert
-      v-if="compilePreview && compilePreview.shared_base_operators?.length > 0"
+      v-if="compilePreview && compilePreview.shared_operator_keys?.length > 0"
       type="success"
       show-icon
       :closable="false"
@@ -768,14 +764,17 @@ onBeforeUnmount(() => {
         <div class="text-xs">
           <span>{{ t("aegis.pipeline.sharedBaseBannerDesc") }}</span>
           <el-tag
-            v-for="sh in compilePreview.shared_base_operators"
-            :key="sh.operator_key"
+            v-for="opKey in compilePreview.shared_operator_keys"
+            :key="opKey"
             size="small"
             type="success"
             class="ml-1.5"
           >
-            {{ sh.operator_key }} ({{ sh.shared_by_count }} {{ t("aegis.pipeline.sharedByTimes") }})
+            {{ opKey }}
           </el-tag>
+          <span v-if="compilePreview.dedup_saved_count > 0" class="ml-2 text-gray-500">
+            (-{{ compilePreview.dedup_saved_count }})
+          </span>
         </div>
       </template>
     </el-alert>
@@ -1237,9 +1236,9 @@ onBeforeUnmount(() => {
           <div class="text-xs text-gray-500">
             {{ node.gpu_model || node.accelerator }} · VRAM {{ node.vram_used_mb }} / {{ node.vram_total_mb }} MB
           </div>
-          <div v-if="node.missing_version_ids?.length > 0" class="flex items-center justify-between mt-1">
+          <div v-if="node.missing_operator_ids?.length > 0" class="flex items-center justify-between mt-1">
             <span class="text-xs text-amber-600">
-              {{ t("aegis.pipeline.missingOperators") }}: {{ node.missing_version_ids.length }}
+              {{ t("aegis.pipeline.missingOperators") }}: {{ node.missing_operator_ids.length }}
             </span>
             <el-button
               v-if="node.compatible"
@@ -1251,8 +1250,8 @@ onBeforeUnmount(() => {
               {{ t("aegis.pipeline.oneClickDeployMissing") }}
             </el-button>
           </div>
-          <div v-if="node.reasons?.length > 0" class="text-xs text-red-500">
-            {{ node.reasons.join("; ") }}
+          <div v-if="node.reason" class="text-xs text-red-500">
+            {{ node.reason }}
           </div>
         </div>
       </div>

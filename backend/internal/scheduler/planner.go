@@ -332,6 +332,7 @@ func PlanDeploymentsAndPipelines(in TwoStagePlanInput) TwoStagePlanOutput {
 			missingOps  []uuid.UUID
 			waitingOps  int
 			missingVRAM int
+			streamVRAM  int
 			sticky      bool
 			loadRatio   float64
 		}
@@ -392,6 +393,7 @@ func PlanDeploymentsAndPipelines(in TwoStagePlanInput) TwoStagePlanOutput {
 				missingOps:  missingOps,
 				waitingOps:  waitingOps,
 				missingVRAM: missingVRAM,
+				streamVRAM:  streamVRAM,
 				sticky:      existingNode != "" && existingNode == nid,
 				loadRatio:   float64(nodeStreams[nid]) / float64(maxStreams),
 			})
@@ -423,6 +425,9 @@ func PlanDeploymentsAndPipelines(in TwoStagePlanInput) TwoStagePlanOutput {
 		best := candidates[0]
 		planned.AssignedNodeID = best.nodeID
 		nodeStreams[best.nodeID]++
+		if best.streamVRAM > 0 {
+			nodeReserved[best.nodeID] += best.streamVRAM
+		}
 
 		if len(best.missingOps) == 0 && best.waitingOps == 0 {
 			planned.TargetState = domain.PipelineStateRunning

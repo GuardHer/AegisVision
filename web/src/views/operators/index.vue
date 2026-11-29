@@ -198,13 +198,11 @@ const editingTplId = ref<string | null>(null);
 const tplForm = reactive({
   template_key: "",
   name: "",
-  category: "safety",
   description: "",
   icon: "shield",
   default_rule_mode: "anomaly_detect" as BehaviorTemplateItem["default_rule_mode"],
-  alert_node_id: "",
-  alert_labels_csv: "",
-  dag_template_text: JSON.stringify({ target_fps: 5, nodes: [], edges: [] }, null, 2),
+  output_labels_csv: "",
+  dag_blueprint_text: JSON.stringify({ target_fps: 5, nodes: [], edges: [] }, null, 2),
   enabled: true
 });
 
@@ -213,13 +211,11 @@ function openCreateTemplate() {
   Object.assign(tplForm, {
     template_key: "",
     name: "",
-    category: "safety",
     description: "",
     icon: "shield",
     default_rule_mode: "anomaly_detect",
-    alert_node_id: "",
-    alert_labels_csv: "",
-    dag_template_text: JSON.stringify({ target_fps: 5, nodes: [], edges: [] }, null, 2),
+    output_labels_csv: "",
+    dag_blueprint_text: JSON.stringify({ target_fps: 5, nodes: [], edges: [] }, null, 2),
     enabled: true
   });
   tplDialogVisible.value = true;
@@ -230,13 +226,11 @@ function openEditTemplate(row: BehaviorTemplateItem) {
   Object.assign(tplForm, {
     template_key: row.template_key,
     name: row.name,
-    category: row.category,
     description: row.description,
     icon: row.icon,
     default_rule_mode: row.default_rule_mode,
-    alert_node_id: row.alert_node_id,
-    alert_labels_csv: (row.alert_labels ?? []).join(","),
-    dag_template_text: JSON.stringify(row.dag_template ?? { nodes: [], edges: [] }, null, 2),
+    output_labels_csv: (row.output_labels ?? []).join(","),
+    dag_blueprint_text: JSON.stringify(row.dag_blueprint ?? { nodes: [], edges: [] }, null, 2),
     enabled: row.enabled
   });
   tplDialogVisible.value = true;
@@ -249,25 +243,23 @@ async function saveTemplate() {
   }
   let dagObj: any = { nodes: [], edges: [] };
   try {
-    dagObj = JSON.parse(tplForm.dag_template_text || "{}");
+    dagObj = JSON.parse(tplForm.dag_blueprint_text || "{}");
   } catch {
-    ElMessage.error("Invalid JSON in DAG template");
+    ElMessage.error("Invalid JSON in DAG blueprint");
     return;
   }
   const payload = {
     template_key: tplForm.template_key.trim(),
     name: tplForm.name.trim(),
-    category: tplForm.category.trim(),
     description: tplForm.description.trim(),
     icon: tplForm.icon.trim(),
     default_rule_mode: tplForm.default_rule_mode,
-    alert_node_id: tplForm.alert_node_id.trim(),
-    alert_labels: tplForm.alert_labels_csv
+    output_labels: tplForm.output_labels_csv
       .split(",")
       .map(s => s.trim())
       .filter(Boolean),
-    dag_template: dagObj,
-    default_rule_params: { min_confidence: 0.55 },
+    dag_blueprint: dagObj,
+    exposed_params: [],
     enabled: tplForm.enabled
   };
   try {
@@ -490,9 +482,9 @@ onMounted(fetchOperators);
           <el-table-column :label="t('aegis.operators.operatorChain')" min-width="220">
             <template #default="{ row }">
               <div class="flex flex-wrap items-center gap-1">
-                <template v-for="(n, idx) in row.dag_template?.nodes ?? []" :key="n.node_id">
+                <template v-for="(n, idx) in row.dag_blueprint?.nodes ?? []" :key="n.alias">
                   <el-tag size="small" type="info">{{ n.operator_key }}</el-tag>
-                  <span v-if="idx < (row.dag_template?.nodes?.length ?? 0) - 1" class="text-gray-400">→</span>
+                  <span v-if="idx < (row.dag_blueprint?.nodes?.length ?? 0) - 1" class="text-gray-400">→</span>
                 </template>
               </div>
             </template>
@@ -501,7 +493,7 @@ onMounted(fetchOperators);
             <template #default="{ row }">
               <div class="flex flex-wrap gap-1">
                 <el-tag
-                  v-for="lbl in row.alert_labels ?? []"
+                  v-for="lbl in row.output_labels ?? []"
                   :key="lbl"
                   size="small"
                   type="danger"
@@ -615,10 +607,10 @@ onMounted(fetchOperators);
           </div>
           <div v-if="node.vram_total_mb > 0" class="text-xs text-gray-500">
             {{ t("aegis.operators.vramPreview") }}:
-            {{ node.vram_used_mb + node.vram_reserved_mb + node.missing_vram_mb }} / {{ node.vram_total_mb }} MB
+            {{ node.vram_used_mb + node.vram_reserved_mb + node.estimated_add_vram_mb }} / {{ node.vram_total_mb }} MB
           </div>
-          <div v-if="node.reasons && node.reasons.length > 0" class="text-xs text-red-500">
-            {{ node.reasons.join("; ") }}
+          <div v-if="node.reason" class="text-xs text-red-500">
+            {{ node.reason }}
           </div>
         </div>
       </el-checkbox-group>
@@ -653,13 +645,13 @@ onMounted(fetchOperators);
           </el-select>
         </el-form-item>
         <el-form-item :label="t('aegis.operators.alertLabels')">
-          <el-input v-model="tplForm.alert_labels_csv" placeholder="no_helmet,smoking" />
+          <el-input v-model="tplForm.output_labels_csv" placeholder="no_helmet,smoking" />
         </el-form-item>
         <el-form-item :label="t('aegis.common.description')">
           <el-input v-model="tplForm.description" />
         </el-form-item>
         <el-form-item :label="t('aegis.operators.dagTemplateJson')">
-          <el-input v-model="tplForm.dag_template_text" type="textarea" :rows="6" />
+          <el-input v-model="tplForm.dag_blueprint_text" type="textarea" :rows="6" />
         </el-form-item>
       </el-form>
       <template #footer>

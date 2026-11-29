@@ -49,6 +49,7 @@ class CameraDAGRunner:
         self._stream_pool = stream_pool
         self._result_bus = result_bus
         self._graph_lock = threading.Lock()
+        self._exec_lock = threading.Lock()
         self._active_graph: CompiledDAG = initial_graph
         self._last_node_exec: dict[str, float] = {}
         self._last_frame_idx: int = -1
@@ -69,12 +70,13 @@ class CameraDAGRunner:
         return self._last_error
 
     def swap_graph(self, new_graph: CompiledDAG) -> CompiledDAG:
-        """原子替换当前执行图并返回旧图供外层清理逻辑实例与释放算子引用计数。"""
-        with self._graph_lock:
-            old = self._active_graph
-            self._active_graph = new_graph
-            self._last_node_exec.clear()
-            return old
+        """原子替换当前执行图并等待在途帧执行完毕，再返回旧图供安全清理与释放引用。"""
+        with self._exec_lock:
+            with self._graph_lock:
+                old = self._active_graph
+                self._active_graph = new_graph
+                self._last_node_exec.clear()
+                return old
 
     def stop(self) -> CompiledDAG:
         self._stop.set()
@@ -96,7 +98,9 @@ class CameraDAGRunner:
             self._last_frame_idx = frame.frame_index
 
             try:
-                self._execute_frame(graph, frame, t0)
+                with self._exec_lock:
+                    exec_graph = self.active_graph
+                    self._execute_frame(exec_graph, frame, t0)
             except Exception as exc:  # noqa: BLE001
                 self._last_error = str(exc)
                 logger.warning("pipeline frame error camera=%s: %s", self.camera_id, exc)

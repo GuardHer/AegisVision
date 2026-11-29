@@ -7,8 +7,10 @@ import type { ParamSpec } from "@/api/aegis";
 const SAMPLE_SCHEMA: ParamSpec[] = [
   {
     key: "conf_threshold",
-    label: { "zh-CN": "检测灵敏度", en: "Detection Confidence" },
-    description: { "zh-CN": "越低越容易检出", en: "Lower detects more" },
+    label: "检测灵敏度",
+    label_en: "Detection Confidence",
+    description: "越低越容易检出",
+    description_en: "Lower detects more",
     type: "number",
     default: 0.45,
     min: 0.1,
@@ -18,7 +20,8 @@ const SAMPLE_SCHEMA: ParamSpec[] = [
   },
   {
     key: "min_distance_px",
-    label: { "zh-CN": "最小安全距离", en: "Min Safe Distance" },
+    label: "最小安全距离",
+    label_en: "Min Safe Distance",
     type: "integer",
     default: 120,
     min: 20,
@@ -28,7 +31,8 @@ const SAMPLE_SCHEMA: ParamSpec[] = [
   },
   {
     key: "enable_tracking",
-    label: { "zh-CN": "启用目标跟踪", en: "Enable Tracking" },
+    label: "启用目标跟踪",
+    label_en: "Enable Tracking",
     type: "boolean",
     default: true,
     group: "basic"

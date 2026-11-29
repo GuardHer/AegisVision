@@ -171,3 +171,25 @@ def test_pack_and_validate_roundtrip_and_cli(tmp_path: Path) -> None:
     manifest = validate_archive(out_file)
     assert manifest.operator_key == "person_det"
     assert cli_main(["validate", str(out_file)]) == 0
+
+
+def test_archive_root_dot_dir_allowed_and_entry_limit_enforced(tmp_path: Path) -> None:
+    dot_tar = tmp_path / "dot.aegisop.tar.gz"
+    with tarfile.open(dot_tar, "w:gz") as tf:
+        root_dir = tarfile.TarInfo("./")
+        root_dir.type = tarfile.DIRTYPE
+        tf.addfile(root_dir)
+        y = VALID_PERSON_DET_YAML.encode("utf-8")
+        ti = tarfile.TarInfo("./operator.yaml")
+        ti.size = len(y)
+        tf.addfile(ti, io.BytesIO(y))
+        code = b"class PersonDetectorOperator: pass\n"
+        tc = tarfile.TarInfo("./op.py")
+        tc.size = len(code)
+        tf.addfile(tc, io.BytesIO(code))
+
+    m = validate_archive(dot_tar)
+    assert m.operator_key == "person_det"
+
+    with pytest.raises(ValueError, match="entry count"):
+        validate_archive(dot_tar, max_entries=2)

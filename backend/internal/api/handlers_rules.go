@@ -328,7 +328,10 @@ func (h *RulesHandler) Create(c *gin.Context) {
 		return
 	}
 
-	h.syncStandardCameraPipeline(ctx, camID)
+	if syncErr := h.syncStandardCameraPipeline(ctx, camID); syncErr != nil {
+		respondErr(c, syncErr)
+		return
+	}
 	emitConfigEvent(ctx, h.pub, h.log, "rule", "created", created.ID.String())
 	recordAudit(c, h.store, h.log, "rule.create", "rule", created.ID.String(), "Created rule "+created.Name, map[string]any{"rule_mode": created.RuleMode, "camera_id": created.CameraID.String()})
 	respondCreated(c, created)
@@ -465,7 +468,10 @@ func (h *RulesHandler) Update(c *gin.Context) {
 		return
 	}
 
-	h.syncStandardCameraPipeline(ctx, updated.CameraID)
+	if syncErr := h.syncStandardCameraPipeline(ctx, updated.CameraID); syncErr != nil {
+		respondErr(c, syncErr)
+		return
+	}
 	emitConfigEvent(ctx, h.pub, h.log, "rule", "updated", updated.ID.String())
 	recordAudit(c, h.store, h.log, "rule.update", "rule", updated.ID.String(), "Updated rule "+updated.Name, map[string]any{"rule_mode": updated.RuleMode, "enabled": updated.Enabled})
 	respondOK(c, updated)
@@ -485,7 +491,10 @@ func (h *RulesHandler) Delete(c *gin.Context) {
 		return
 	}
 	if existing.CameraID != uuid.Nil {
-		h.syncStandardCameraPipeline(ctx, existing.CameraID)
+		if syncErr := h.syncStandardCameraPipeline(ctx, existing.CameraID); syncErr != nil {
+			respondErr(c, syncErr)
+			return
+		}
 	}
 	emitConfigEvent(ctx, h.pub, h.log, "rule", "deleted", ruleID.String())
 	recordAudit(c, h.store, h.log, "rule.delete", "rule", ruleID.String(), "Deleted rule", nil)
@@ -494,18 +503,18 @@ func (h *RulesHandler) Delete(c *gin.Context) {
 
 // syncStandardCameraPipeline automatically compiles all enabled template-backed rules for a camera
 // into a single deduplicated DAG whenever the camera is in standard mode (preserving advanced mode untouched).
-func (h *RulesHandler) syncStandardCameraPipeline(ctx context.Context, camID uuid.UUID) {
-	existingPipe, err := h.store.Queries().GetCameraPipelineByCameraID(ctx, camID)
-	if err == nil && existingPipe.Mode == "advanced" {
-		return
+func (h *RulesHandler) syncStandardCameraPipeline(ctx context.Context, camID uuid.UUID) error {
+	existingPipe, pipeErr := h.store.Queries().GetCameraPipelineByCameraID(ctx, camID)
+	if pipeErr == nil && existingPipe.Mode == "advanced" {
+		return nil
 	}
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return
+	if pipeErr != nil && !errors.Is(pipeErr, pgx.ErrNoRows) {
+		return pipeErr
 	}
 
 	camRules, err := h.store.Queries().ListRulesByCamera(ctx, camID)
 	if err != nil {
-		return
+		return err
 	}
 	bindings := make([]dagcompiler.RuleBindingInput, 0)
 	for _, r := range camRules {
@@ -528,8 +537,8 @@ func (h *RulesHandler) syncStandardCameraPipeline(ctx context.Context, camID uui
 	}
 
 	if len(bindings) == 0 {
-		if err == nil {
-			_, _ = h.store.Queries().UpsertCameraPipeline(ctx, sqlcgen.UpsertCameraPipelineParams{
+		if pipeErr == nil {
+			if _, err := h.store.Queries().UpsertCameraPipeline(ctx, sqlcgen.UpsertCameraPipelineParams{
 				CameraID:                   camID,
 				Mode:                       "standard",
 				DagSpec:                    json.RawMessage(`{"target_fps":5,"nodes":[],"edges":[]}`),
@@ -537,18 +546,20 @@ func (h *RulesHandler) syncStandardCameraPipeline(ctx context.Context, camID uui
 				ScheduleMode:               existingPipe.ScheduleMode,
 				PinnedNodeID:               existingPipe.PinnedNodeID,
 				Enabled:                    false,
-			})
+			}); err != nil {
+				return err
+			}
 		}
-		return
+		return nil
 	}
 
 	templates, err := loadBehaviorTemplateSpecs(ctx, h.store)
 	if err != nil {
-		return
+		return err
 	}
 	activeByKey, err := loadActiveOperatorMetaByKey(ctx, h.store)
 	if err != nil {
-		return
+		return err
 	}
 	compiled, err := dagcompiler.CompileStandardPipeline(dagcompiler.StandardCompileInput{
 		Rules:            bindings,
@@ -557,10 +568,7 @@ func (h *RulesHandler) syncStandardCameraPipeline(ctx context.Context, camID uui
 		DefaultTargetFPS: 5,
 	})
 	if err != nil {
-		if h.log != nil {
-			h.log.Warn("standard pipeline auto-compile skipped (missing active operators?)", "camera_id", camID, "err", err)
-		}
-		return
+		return domain.NewInvalidArgumentError("compile standard camera pipeline: "+err.Error(), err)
 	}
 
 	dagJSON, _ := json.Marshal(compiled.DAG)
@@ -570,38 +578,45 @@ func (h *RulesHandler) syncStandardCameraPipeline(ctx context.Context, camID uui
 		schedMode = existingPipe.ScheduleMode
 		pinnedNode = existingPipe.PinnedNodeID
 	}
-	_, _ = h.store.Queries().UpsertCameraPipeline(ctx, sqlcgen.UpsertCameraPipelineParams{
-		CameraID:                   camID,
-		Mode:                       "standard",
-		DagSpec:                    dagJSON,
-		RequiredOperatorVersionIds: compiled.RequiredOperatorVersionIDs,
-		ScheduleMode:               schedMode,
-		PinnedNodeID:               pinnedNode,
-		Enabled:                    true,
-	})
-
-	// Backfill resolved pipeline_node_id & operator_version_id onto each rule for exact ingest routing.
-	for _, r := range camRules {
-		nodeID := compiled.RuleOutputNodeID[r.ID]
-		opVerID := compiled.RuleOutputOpVersionID[r.ID]
-		if nodeID == "" {
-			continue
+	return h.store.WithTx(ctx, func(q *sqlcgen.Queries) error {
+		if _, err := q.UpsertCameraPipeline(ctx, sqlcgen.UpsertCameraPipelineParams{
+			CameraID:                   camID,
+			Mode:                       "standard",
+			DagSpec:                    dagJSON,
+			RequiredOperatorVersionIds: compiled.RequiredOperatorVersionIDs,
+			ScheduleMode:               schedMode,
+			PinnedNodeID:               pinnedNode,
+			Enabled:                    true,
+		}); err != nil {
+			return err
 		}
-		_, _ = h.store.Queries().UpdateCameraRule(ctx, sqlcgen.UpdateCameraRuleParams{
-			ID:                 r.ID,
-			RoiID:              r.RoiID,
-			BehaviorTemplateID: r.BehaviorTemplateID,
-			PipelineNodeID:     nodeID,
-			OperatorVersionID:  uuid.NullUUID{UUID: opVerID, Valid: opVerID != uuid.Nil},
-			Name:               r.Name,
-			RuleMode:           r.RuleMode,
-			Params:             r.Params,
-			NodeParamsOverride: r.NodeParamsOverride,
-			ScheduleID:         r.ScheduleID,
-			RecordVideo:        r.RecordVideo,
-			VideoPreSeconds:    r.VideoPreSeconds,
-			VideoPostSeconds:   r.VideoPostSeconds,
-			Enabled:            r.Enabled,
-		})
-	}
+
+		// Backfill resolved pipeline_node_id & operator_version_id onto each rule for exact ingest routing.
+		for _, r := range camRules {
+			nodeID := compiled.RuleOutputNodeID[r.ID]
+			opVerID := compiled.RuleOutputOpVersionID[r.ID]
+			if nodeID == "" {
+				continue
+			}
+			if _, err := q.UpdateCameraRule(ctx, sqlcgen.UpdateCameraRuleParams{
+				ID:                 r.ID,
+				RoiID:              r.RoiID,
+				BehaviorTemplateID: r.BehaviorTemplateID,
+				PipelineNodeID:     nodeID,
+				OperatorVersionID:  uuid.NullUUID{UUID: opVerID, Valid: opVerID != uuid.Nil},
+				Name:               r.Name,
+				RuleMode:           r.RuleMode,
+				Params:             r.Params,
+				NodeParamsOverride: r.NodeParamsOverride,
+				ScheduleID:         r.ScheduleID,
+				RecordVideo:        r.RecordVideo,
+				VideoPreSeconds:    r.VideoPreSeconds,
+				VideoPostSeconds:   r.VideoPostSeconds,
+				Enabled:            r.Enabled,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

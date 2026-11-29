@@ -159,6 +159,18 @@ func evaluateSOPRule(rule Rule, st *ruleRuntimeState, frame DetectionFrame, ts t
 
 	violationEnabled := buildViolationSet(rule.Params.ViolationTypes)
 
+	// Isolate detections belonging to this rule's DAG branch/operator so sibling branches never cross-contaminate SOP steps.
+	scopedDets := make([]Detection, 0, len(frame.Detections))
+	for _, d := range frame.Detections {
+		if rule.PipelineNodeID != "" && d.PipelineNodeID != "" && d.PipelineNodeID != rule.PipelineNodeID {
+			continue
+		}
+		if rule.OperatorVersionID != "" && d.OperatorVersionID != "" && d.OperatorVersionID != rule.OperatorVersionID {
+			continue
+		}
+		scopedDets = append(scopedDets, d)
+	}
+
 	// Detect zone entry presence for zone_entry trigger mode.
 	entryPresent := false
 	if triggerMode == "zone_entry" {
@@ -166,7 +178,7 @@ func evaluateSOPRule(rule Rule, st *ruleRuntimeState, frame DetectionFrame, ts t
 		if len(entryLabels) == 0 {
 			entryLabels = []string{"person"}
 		}
-		entryPresent = len(filterDetectionsForSpec(frame.Detections, rule.ROI, entryLabels, rule.Params.MinConfidence, rule.Params.HitPoint)) > 0
+		entryPresent = len(filterDetectionsForSpec(scopedDets, rule.ROI, entryLabels, rule.Params.MinConfidence, rule.Params.HitPoint)) > 0
 	}
 
 	// Handle re-arm guard before evaluating new cycles.
@@ -202,7 +214,7 @@ func evaluateSOPRule(rule Rule, st *ruleRuntimeState, frame DetectionFrame, ts t
 		if hp == "" {
 			hp = domain.HitPointCenter
 		}
-		matched := filterDetectionsForSpec(frame.Detections, targetROI, sp.Labels, sp.MinConfidence, hp)
+		matched := filterDetectionsForSpec(scopedDets, targetROI, sp.Labels, sp.MinConfidence, hp)
 		stepMatched[i] = matched
 		if len(matched) > 0 {
 			ss.dwellCounts[i]++

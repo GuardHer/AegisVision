@@ -85,12 +85,14 @@ const roleColors: Record<string, string> = {
 const flowNodes = computed<Node[]>(() =>
   localDag.value.nodes.map((n, idx) => {
     const ver = versionMap.value.get(n.operator_version_id);
-    const role = ver?.role ?? "task_ai";
+    const role = ver?.role ?? n.role ?? "task_ai";
     const borderColor = roleColors[role] || "#475569";
+    const posX = typeof n.position_x === "number" ? n.position_x : 80 + (idx % 3) * 260;
+    const posY = typeof n.position_y === "number" ? n.position_y : 70 + Math.floor(idx / 3) * 140;
     return {
       id: n.node_id,
       type: "default",
-      position: n.position ?? { x: 80 + (idx % 3) * 260, y: 70 + Math.floor(idx / 3) * 140 },
+      position: { x: posX, y: posY },
       data: {
         label: `${ver?.operator_name || n.operator_key || n.node_id}\n(${n.node_id})`,
         role
@@ -110,9 +112,9 @@ const flowNodes = computed<Node[]>(() =>
 
 const flowEdges = computed<Edge[]>(() =>
   localDag.value.edges.map((e, i) => ({
-    id: `e_${i}_${e.from_node}_${e.to_node}`,
-    source: e.from_node,
-    target: e.to_node,
+    id: `e_${i}_${e.from_node_id}_${e.to_node_id}`,
+    source: e.from_node_id,
+    target: e.to_node_id,
     label: e.from_port && e.to_port ? `${e.from_port} → ${e.to_port}` : "",
     animated: true
   }))
@@ -148,9 +150,13 @@ function addNodeFromVersion(ver: OperatorVersionItem) {
     node_id: candidate,
     operator_version_id: ver.id,
     operator_key: ver.operator_key,
+    operator_name: ver.operator_name,
+    role: ver.role,
     params: { ...(ver.default_params ?? {}) },
-    output_fps_limit: 0,
-    position: { x: 60 + col * 260, y: 60 + (idx % 4) * 120 }
+    max_fps: 0,
+    emit_output: ver.role !== "base_ai",
+    position_x: 60 + col * 260,
+    position_y: 60 + (idx % 4) * 120
   };
   localDag.value.nodes.push(newNode);
   selectedNodeId.value = newNode.node_id;
@@ -162,7 +168,7 @@ function removeSelectedNode() {
   const nid = selectedNodeId.value;
   localDag.value.nodes = localDag.value.nodes.filter(n => n.node_id !== nid);
   localDag.value.edges = localDag.value.edges.filter(
-    e => e.from_node !== nid && e.to_node !== nid
+    e => e.from_node_id !== nid && e.to_node_id !== nid
   );
   selectedNodeId.value = null;
   emitDag();
@@ -175,9 +181,33 @@ function handleNodeClick(evt: { node: Node }) {
 function handleNodeDragStop(evt: { node: Node }) {
   const target = localDag.value.nodes.find(n => n.node_id === evt.node.id);
   if (target) {
-    target.position = { x: Math.round(evt.node.position.x), y: Math.round(evt.node.position.y) };
+    target.position_x = Math.round(evt.node.position.x);
+    target.position_y = Math.round(evt.node.position.y);
     emitDag();
   }
+}
+
+function findCompatiblePorts(
+  srcVer: OperatorVersionItem | undefined,
+  dstVer: OperatorVersionItem | undefined
+): { fromPort: string; toPort: string } | null {
+  const srcOuts = srcVer?.io_spec?.outputs ?? [];
+  const dstIns = (dstVer?.io_spec?.inputs ?? []).filter(p => p.type !== "image");
+  if (srcOuts.length === 0 || dstIns.length === 0) {
+    // Allow fallback only when io_spec metadata was not declared on either side
+    if (srcOuts.length === 0 && (dstVer?.io_spec?.inputs ?? []).length === 0) {
+      return { fromPort: "detections", toPort: "detections" };
+    }
+    return null;
+  }
+  for (const outP of srcOuts) {
+    for (const inP of dstIns) {
+      if (outP.type === inP.type) {
+        return { fromPort: outP.name, toPort: inP.name };
+      }
+    }
+  }
+  return null;
 }
 
 function handleConnect(conn: Connection) {
@@ -186,21 +216,26 @@ function handleConnect(conn: Connection) {
   const dstNode = localDag.value.nodes.find(n => n.node_id === conn.target);
   const srcVer = srcNode ? versionMap.value.get(srcNode.operator_version_id) : undefined;
   const dstVer = dstNode ? versionMap.value.get(dstNode.operator_version_id) : undefined;
-  const fromPort = srcVer?.io_spec?.outputs?.[0]?.name || "detections";
-  const toPort =
-    dstVer?.io_spec?.inputs?.find(p => p.type !== "video_frame")?.name ||
-    dstVer?.io_spec?.inputs?.[0]?.name ||
-    "inputs";
+
+  const matched = findCompatiblePorts(srcVer, dstVer);
+  if (!matched) {
+    validationError.value = t("aegis.pipeline.portTypeError");
+    return;
+  }
 
   const exists = localDag.value.edges.some(
-    e => e.from_node === conn.source && e.to_node === conn.target
+    e =>
+      e.from_node_id === conn.source &&
+      e.to_node_id === conn.target &&
+      e.from_port === matched.fromPort &&
+      e.to_port === matched.toPort
   );
   if (!exists) {
     localDag.value.edges.push({
-      from_node: conn.source,
-      from_port: fromPort,
-      to_node: conn.target,
-      to_port: toPort
+      from_node_id: conn.source,
+      from_port: matched.fromPort,
+      to_node_id: conn.target,
+      to_port: matched.toPort
     });
     emitDag();
   }
@@ -216,9 +251,10 @@ function autoLayout() {
   const colCounters: Record<number, number> = { 0: 0, 1: 0, 2: 0 };
   for (const n of localDag.value.nodes) {
     const ver = versionMap.value.get(n.operator_version_id);
-    const col = roleCol[ver?.role ?? "task_ai"] ?? 1;
+    const col = roleCol[ver?.role ?? n.role ?? "task_ai"] ?? 1;
     const row = colCounters[col]++;
-    n.position = { x: 60 + col * 270, y: 60 + row * 130 };
+    n.position_x = 60 + col * 270;
+    n.position_y = 60 + row * 130;
   }
   emitDag();
 }
@@ -231,9 +267,9 @@ function hasCycle(dag: DAGSpec): boolean {
     adj.set(n.node_id, []);
   }
   for (const e of dag.edges) {
-    if (!indeg.has(e.from_node) || !indeg.has(e.to_node)) continue;
-    adj.get(e.from_node)!.push(e.to_node);
-    indeg.set(e.to_node, (indeg.get(e.to_node) ?? 0) + 1);
+    if (!indeg.has(e.from_node_id) || !indeg.has(e.to_node_id)) continue;
+    adj.get(e.from_node_id)!.push(e.to_node_id);
+    indeg.set(e.to_node_id, (indeg.get(e.to_node_id) ?? 0) + 1);
   }
   const q: string[] = [];
   for (const [id, d] of indeg.entries()) {
@@ -252,9 +288,33 @@ function hasCycle(dag: DAGSpec): boolean {
   return visited !== dag.nodes.length;
 }
 
+function hasIncompatibleEdgePorts(dag: DAGSpec): boolean {
+  const nodeById = new Map(dag.nodes.map(n => [n.node_id, n]));
+  for (const e of dag.edges) {
+    const srcNode = nodeById.get(e.from_node_id);
+    const dstNode = nodeById.get(e.to_node_id);
+    if (!srcNode || !dstNode) return true;
+    const srcVer = versionMap.value.get(srcNode.operator_version_id);
+    const dstVer = versionMap.value.get(dstNode.operator_version_id);
+    const srcOuts = srcVer?.io_spec?.outputs ?? [];
+    const dstIns = dstVer?.io_spec?.inputs ?? [];
+    if (srcOuts.length === 0 || dstIns.length === 0) continue;
+    const sp = srcOuts.find(p => p.name === e.from_port);
+    const dp = dstIns.find(p => p.name === e.to_port);
+    if (!sp || !dp || sp.type !== dp.type) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function validateDag(): boolean {
   if (hasCycle(localDag.value)) {
     validationError.value = t("aegis.pipeline.cycleError");
+    return false;
+  }
+  if (hasIncompatibleEdgePorts(localDag.value)) {
+    validationError.value = t("aegis.pipeline.portTypeError");
     return false;
   }
   validationError.value = "";
@@ -283,7 +343,7 @@ function updateSelectedParams(nextParams: Record<string, any>) {
 
 function updateSelectedFps(val: number | undefined) {
   if (!selectedNode.value) return;
-  selectedNode.value.output_fps_limit = Number(val ?? 0);
+  selectedNode.value.max_fps = Number(val ?? 0);
   emitDag();
 }
 </script>
@@ -411,7 +471,7 @@ function updateSelectedFps(val: number | undefined) {
           <div class="flex items-center justify-between gap-2">
             <span class="text-xs text-gray-500">{{ t("aegis.pipeline.outputFpsLimit") }}</span>
             <el-input-number
-              :model-value="selectedNode.output_fps_limit ?? 0"
+              :model-value="selectedNode.max_fps ?? 0"
               :min="0"
               :max="30"
               size="small"
@@ -438,10 +498,10 @@ function updateSelectedFps(val: number | undefined) {
           </div>
           <div
             v-for="(edge, idx) in localDag.edges"
-            :key="`${edge.from_node}-${edge.to_node}-${idx}`"
+            :key="`${edge.from_node_id}-${edge.to_node_id}-${idx}`"
             class="flex items-center justify-between text-xs py-1"
           >
-            <span class="truncate">{{ edge.from_node }} → {{ edge.to_node }}</span>
+            <span class="truncate">{{ edge.from_node_id }} → {{ edge.to_node_id }}</span>
             <el-button type="danger" link size="small" @click="removeEdge(idx)">×</el-button>
           </div>
         </div>

@@ -98,9 +98,15 @@ func (c *OperatorCache) EnsureDownloaded(ctx context.Context, operatorVersionID,
 	defer func() { _ = os.Remove(tmpArchivePath) }()
 
 	hasher := sha256.New()
-	if _, err := io.Copy(tmpArchive, io.TeeReader(resp.Body, hasher)); err != nil {
+	limited := io.LimitReader(resp.Body, maxOperatorExtractBytes+1)
+	written, err := io.Copy(tmpArchive, io.TeeReader(limited, hasher))
+	if err != nil {
 		_ = tmpArchive.Close()
 		return "", fmt.Errorf("stream operator archive: %w", err)
+	}
+	if written > maxOperatorExtractBytes {
+		_ = tmpArchive.Close()
+		return "", fmt.Errorf("downloaded operator archive exceeds limit %d bytes", maxOperatorExtractBytes)
 	}
 	if err := tmpArchive.Close(); err != nil {
 		return "", fmt.Errorf("close temp archive: %w", err)
@@ -159,8 +165,10 @@ func extractSafeTarGz(archivePath, destDir string, maxBytes int64) error {
 	}
 	defer func() { _ = gz.Close() }()
 
+	const maxArchiveEntries = 10000
 	tr := tar.NewReader(gz)
 	var total int64
+	entryCount := 0
 	cleanDest := filepath.Clean(destDir) + string(os.PathSeparator)
 
 	for {
@@ -171,11 +179,21 @@ func extractSafeTarGz(archivePath, destDir string, maxBytes int64) error {
 		if err != nil {
 			return fmt.Errorf("read tar entry: %w", err)
 		}
+		entryCount++
+		if entryCount > maxArchiveEntries {
+			return fmt.Errorf("archive entry count exceeds limit %d", maxArchiveEntries)
+		}
 		if hdr.Typeflag == tar.TypeSymlink || hdr.Typeflag == tar.TypeLink {
 			return fmt.Errorf("symlink or hardlink forbidden in archive: %q", hdr.Name)
 		}
 		if hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeDir {
 			return fmt.Errorf("unsupported tar entry type %d for %q", hdr.Typeflag, hdr.Name)
+		}
+		if hdr.Typeflag == tar.TypeDir {
+			trimmed := strings.TrimRight(strings.ReplaceAll(hdr.Name, "\\", "/"), "/")
+			if trimmed == "" || trimmed == "." {
+				continue
+			}
 		}
 
 		rel, err := domain.CleanArchivePath(hdr.Name)
@@ -192,6 +210,9 @@ func extractSafeTarGz(archivePath, destDir string, maxBytes int64) error {
 				return fmt.Errorf("mkdir %s: %w", rel, err)
 			}
 			continue
+		}
+		if hdr.Size < 0 {
+			return fmt.Errorf("negative file size in archive: %q", hdr.Name)
 		}
 
 		total += hdr.Size

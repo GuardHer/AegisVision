@@ -36,15 +36,24 @@ const advancedParams = computed(() =>
 );
 
 function getLabel(spec: ParamSpec): string {
+  if (!props.locale.toLowerCase().startsWith("zh") && spec.label_en) {
+    return spec.label_en;
+  }
   return resolveLocalizedText(spec.label, props.locale) || spec.key;
 }
 
 function getDesc(spec: ParamSpec): string {
+  if (!props.locale.toLowerCase().startsWith("zh") && spec.description_en) {
+    return spec.description_en;
+  }
   return resolveLocalizedText(spec.description, props.locale);
 }
 
-function getOptionLabel(opt: { value: string; label: Record<string, string> | string }): string {
-  return resolveLocalizedText(opt.label, props.locale) || opt.value;
+function getOptionLabel(opt: { value: string | number | boolean; label: Record<string, string> | string; label_en?: string }): string {
+  if (!props.locale.toLowerCase().startsWith("zh") && opt.label_en) {
+    return opt.label_en;
+  }
+  return resolveLocalizedText(opt.label, props.locale) || String(opt.value);
 }
 
 function getValue(spec: ParamSpec): any {
@@ -159,7 +168,7 @@ function useSlider(spec: ParamSpec): boolean {
               >
                 <el-option
                   v-for="opt in spec.options ?? []"
-                  :key="opt.value"
+                  :key="String(opt.value)"
                   :label="getOptionLabel(opt)"
                   :value="opt.value"
                 />
@@ -179,7 +188,7 @@ function useSlider(spec: ParamSpec): boolean {
               >
                 <el-option
                   v-for="opt in spec.options ?? []"
-                  :key="opt.value"
+                  :key="String(opt.value)"
                   :label="getOptionLabel(opt)"
                   :value="opt.value"
                 />
@@ -243,7 +252,7 @@ function useSlider(spec: ParamSpec): boolean {
                   >
                     <el-option
                       v-for="opt in spec.options ?? []"
-                      :key="opt.value"
+                      :key="String(opt.value)"
                       :label="getOptionLabel(opt)"
                       :value="opt.value"
                     />
@@ -259,7 +268,7 @@ function useSlider(spec: ParamSpec): boolean {
                   >
                     <el-option
                       v-for="opt in spec.options ?? []"
-                      :key="opt.value"
+                      :key="String(opt.value)"
                       :label="getOptionLabel(opt)"
                       :value="opt.value"
                     />

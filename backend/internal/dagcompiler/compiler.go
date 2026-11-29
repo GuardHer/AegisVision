@@ -177,8 +177,9 @@ func CompileStandardPipeline(in StandardCompileInput) (*StandardCompileResult, e
 			}
 			requiredSet[opMeta.VersionID] = struct{}{}
 
-			// Share base_ai nodes (or non-emitting upstream nodes) across all behaviors on this camera.
-			isSharedUpstream := opMeta.Role == domain.OperatorRoleBaseAI && (!bn.EmitOutput || len(tpl.Blueprint.Nodes) > 1)
+			// Share all base_ai nodes by OperatorKey across all behaviors on this camera
+			// (whether standalone single-node base_ai or multi-node upstream), zero duplicate compute.
+			isSharedUpstream := opMeta.Role == domain.OperatorRoleBaseAI
 			if isSharedUpstream {
 				acc, exists := sharedByKey[opMeta.OperatorKey]
 				if !exists {

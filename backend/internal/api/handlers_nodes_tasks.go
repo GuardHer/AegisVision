@@ -41,14 +41,39 @@ type unloadNodeOperatorRequest struct {
 	OperatorVersionID string `json:"operator_version_id" binding:"required"`
 }
 
-// ListNodes returns all registered aegis-agent compute nodes with hardware profile & VRAM telemetry.
+// ListNodes returns all registered aegis-agent compute nodes enriched with computed vram_used_mb and loaded_operator_count.
 func (h *NodesTasksHandler) ListNodes(c *gin.Context) {
-	nodes, err := h.store.Queries().ListAgentNodes(c.Request.Context())
+	ctx := c.Request.Context()
+	nodes, err := h.store.Queries().ListAgentNodes(ctx)
 	if err != nil {
 		respondErr(c, err)
 		return
 	}
-	respondOK(c, nodes)
+	deps, _ := h.store.Queries().ListAllNodeOperatorDeployments(ctx)
+	loadedCount := make(map[string]int)
+	for _, d := range deps {
+		if d.ActualState == domain.DeployStateLoaded {
+			loadedCount[d.NodeID]++
+		}
+	}
+	type nodeSummary struct {
+		sqlcgen.AgentNode
+		VRAMUsedMB          int32 `json:"vram_used_mb"`
+		LoadedOperatorCount int   `json:"loaded_operator_count"`
+	}
+	out := make([]nodeSummary, 0, len(nodes))
+	for _, n := range nodes {
+		used := n.VramTotalMb - n.VramFreeMb
+		if used < 0 {
+			used = 0
+		}
+		out = append(out, nodeSummary{
+			AgentNode:           n,
+			VRAMUsedMB:          used,
+			LoadedOperatorCount: loadedCount[n.NodeID],
+		})
+	}
+	respondOK(c, out)
 }
 
 // GetNode returns details for a specific compute node.
@@ -317,17 +342,23 @@ func (h *NodesTasksHandler) CheckNodesCompatibility(c *gin.Context) {
 		Accelerator         string      `json:"accelerator"`
 		GPUModel            string      `json:"gpu_model"`
 		VRAMTotalMB         int32       `json:"vram_total_mb"`
+		VRAMUsedMB          int32       `json:"vram_used_mb"`
 		VRAMFreeMB          int32       `json:"vram_free_mb"`
 		VRAMReservedMB      int32       `json:"vram_reserved_mb"`
 		AutoDeployOperators bool        `json:"auto_deploy_operators"`
 		Compatible          bool        `json:"compatible"`
 		EstimatedAddVRAMMB  int         `json:"estimated_add_vram_mb"`
+		LoadedVersionIDs    []uuid.UUID `json:"loaded_version_ids"`
 		MissingOperatorIDs  []uuid.UUID `json:"missing_operator_ids"`
 		Reason              string      `json:"reason"`
 	}
 
 	out := make([]nodeCompat, 0, len(nodes))
 	for _, n := range nodes {
+		usedVRAM := n.VramTotalMb - n.VramFreeMb
+		if usedVRAM < 0 {
+			usedVRAM = 0
+		}
 		item := nodeCompat{
 			NodeID:              n.NodeID,
 			Hostname:            n.Hostname,
@@ -336,10 +367,12 @@ func (h *NodesTasksHandler) CheckNodesCompatibility(c *gin.Context) {
 			Accelerator:         n.Accelerator,
 			GPUModel:            n.GpuModel,
 			VRAMTotalMB:         n.VramTotalMb,
+			VRAMUsedMB:          usedVRAM,
 			VRAMFreeMB:          n.VramFreeMb,
 			VRAMReservedMB:      n.VramReservedMb,
 			AutoDeployOperators: n.AutoDeployOperators,
 			Compatible:          true,
+			LoadedVersionIDs:    []uuid.UUID{},
 			MissingOperatorIDs:  []uuid.UUID{},
 		}
 		if n.Status != domain.NodeStatusOnline {
@@ -358,7 +391,9 @@ func (h *NodesTasksHandler) CheckNodesCompatibility(c *gin.Context) {
 				item.Reason = fmt.Sprintf("accelerator mismatch (%s vs %s)", v.Accelerator, n.Accelerator)
 				break
 			}
-			if !loadedMap[n.NodeID][v.ID] {
+			if loadedMap[n.NodeID][v.ID] {
+				item.LoadedVersionIDs = append(item.LoadedVersionIDs, v.ID)
+			} else {
 				item.MissingOperatorIDs = append(item.MissingOperatorIDs, v.ID)
 				if v.BaseVramMb > 0 {
 					needVRAM += int(math.Ceil(float64(v.BaseVramMb) * 1.15))

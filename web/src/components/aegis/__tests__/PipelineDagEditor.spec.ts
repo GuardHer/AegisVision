@@ -9,7 +9,8 @@ const zhDict: Record<string, string> = {
   "aegis.enums.operatorRole.logic": "逻辑融合",
   "aegis.pipeline.addNodePalette": "算子组件库",
   "aegis.pipeline.savePipeline": "保存并热更新管道",
-  "aegis.pipeline.cycleError": "检测到循环依赖，DAG 必须为有向无环图"
+  "aegis.pipeline.cycleError": "检测到循环依赖，DAG 必须为有向无环图",
+  "aegis.pipeline.portTypeError": "端口类型不匹配，无法连接"
 };
 
 vi.mock("vue-i18n", () => ({
@@ -52,10 +53,15 @@ const VERSIONS: OperatorVersionItem[] = [
     artifact_sha256: "",
     artifact_size_bytes: 0,
     manifest_json: {},
+    io_spec: {
+      inputs: [{ name: "frame", type: "image" }],
+      outputs: [{ name: "persons", type: "detections", labels: ["person"] }]
+    },
     params_schema: [
       {
         key: "conf_threshold",
-        label: { "zh-CN": "人员置信度", en: "Person Conf" },
+        label: "人员置信度",
+        label_en: "Person Conf",
         type: "number",
         default: 0.45,
         min: 0.1,
@@ -82,6 +88,13 @@ const VERSIONS: OperatorVersionItem[] = [
     artifact_sha256: "",
     artifact_size_bytes: 0,
     manifest_json: {},
+    io_spec: {
+      inputs: [
+        { name: "frame", type: "image" },
+        { name: "persons", type: "detections" }
+      ],
+      outputs: [{ name: "events", type: "events" }]
+    },
     params_schema: [],
     default_params: {},
     base_vram_mb: 256,
@@ -120,16 +133,16 @@ describe("PipelineDagEditor", () => {
     expect(updatedDag.nodes[0].operator_version_id).toBe("ver-person");
   });
 
-  it("detects cyclic DAG and reports validation error instead of emitting save", async () => {
+  it("detects cyclic DAG and incompatible port types instead of emitting save", async () => {
     const cyclicDag: DAGSpec = {
       target_fps: 5,
       nodes: [
-        { node_id: "n1", operator_version_id: "ver-person", operator_key: "person_det" },
-        { node_id: "n2", operator_version_id: "ver-helmet", operator_key: "helmet_cls" }
+        { node_id: "n1", operator_version_id: "ver-person", operator_key: "person_det", emit_output: false },
+        { node_id: "n2", operator_version_id: "ver-helmet", operator_key: "helmet_cls", emit_output: true }
       ],
       edges: [
-        { from_node: "n1", from_port: "persons", to_node: "n2", to_port: "persons" },
-        { from_node: "n2", from_port: "detections", to_node: "n1", to_port: "frame" }
+        { from_node_id: "n1", from_port: "persons", to_node_id: "n2", to_port: "persons" },
+        { from_node_id: "n2", from_port: "events", to_node_id: "n1", to_port: "frame" }
       ]
     };
     const wrapper = mount(PipelineDagEditor, {
@@ -146,5 +159,25 @@ describe("PipelineDagEditor", () => {
 
     expect(wrapper.emitted("save")).toBeFalsy();
     expect(wrapper.text()).toContain("循环依赖");
+
+    // Acyclic DAG with mismatched port types (detections -> image) must also be rejected
+    const badPortDag: DAGSpec = {
+      target_fps: 5,
+      nodes: [
+        { node_id: "n1", operator_version_id: "ver-person", operator_key: "person_det", emit_output: false },
+        { node_id: "n2", operator_version_id: "ver-helmet", operator_key: "helmet_cls", emit_output: true }
+      ],
+      edges: [
+        { from_node_id: "n1", from_port: "persons", to_node_id: "n2", to_port: "frame" }
+      ]
+    };
+    const w2 = mount(PipelineDagEditor, {
+      props: { modelValue: badPortDag, operatorVersions: VERSIONS },
+      global: { plugins: [ElementPlus] }
+    });
+    await w2.find("[data-testid='dag-save-btn']").trigger("click");
+    await flushPromises();
+    expect(w2.emitted("save")).toBeFalsy();
+    expect(w2.text()).toContain("端口类型不匹配");
   });
 });
