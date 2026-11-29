@@ -19,92 +19,119 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	AlgorithmRuntime_Health_FullMethodName        = "/aegis.runtime.v1.AlgorithmRuntime/Health"
-	AlgorithmRuntime_AssignTask_FullMethodName    = "/aegis.runtime.v1.AlgorithmRuntime/AssignTask"
-	AlgorithmRuntime_UpdateTask_FullMethodName    = "/aegis.runtime.v1.AlgorithmRuntime/UpdateTask"
-	AlgorithmRuntime_RevokeTask_FullMethodName    = "/aegis.runtime.v1.AlgorithmRuntime/RevokeTask"
-	AlgorithmRuntime_RenewLease_FullMethodName    = "/aegis.runtime.v1.AlgorithmRuntime/RenewLease"
-	AlgorithmRuntime_StreamResults_FullMethodName = "/aegis.runtime.v1.AlgorithmRuntime/StreamResults"
+	UnifiedOperatorRuntime_Health_FullMethodName         = "/aegis.runtime.v1.UnifiedOperatorRuntime/Health"
+	UnifiedOperatorRuntime_LoadOperator_FullMethodName   = "/aegis.runtime.v1.UnifiedOperatorRuntime/LoadOperator"
+	UnifiedOperatorRuntime_UnloadOperator_FullMethodName = "/aegis.runtime.v1.UnifiedOperatorRuntime/UnloadOperator"
+	UnifiedOperatorRuntime_ListOperators_FullMethodName  = "/aegis.runtime.v1.UnifiedOperatorRuntime/ListOperators"
+	UnifiedOperatorRuntime_UpsertPipeline_FullMethodName = "/aegis.runtime.v1.UnifiedOperatorRuntime/UpsertPipeline"
+	UnifiedOperatorRuntime_RemovePipeline_FullMethodName = "/aegis.runtime.v1.UnifiedOperatorRuntime/RemovePipeline"
+	UnifiedOperatorRuntime_RenewLease_FullMethodName     = "/aegis.runtime.v1.UnifiedOperatorRuntime/RenewLease"
+	UnifiedOperatorRuntime_StreamResults_FullMethodName  = "/aegis.runtime.v1.UnifiedOperatorRuntime/StreamResults"
 )
 
-// AlgorithmRuntimeClient is the client API for AlgorithmRuntime service.
+// UnifiedOperatorRuntimeClient is the client API for UnifiedOperatorRuntime service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
-type AlgorithmRuntimeClient interface {
+type UnifiedOperatorRuntimeClient interface {
+	// Runtime health, hardware profile, and active pipeline/operator counts.
 	Health(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error)
-	AssignTask(ctx context.Context, in *RuntimeAssignTaskRequest, opts ...grpc.CallOption) (*RuntimeTaskReply, error)
-	UpdateTask(ctx context.Context, in *RuntimeUpdateTaskRequest, opts ...grpc.CallOption) (*RuntimeTaskReply, error)
-	RevokeTask(ctx context.Context, in *RuntimeRevokeTaskRequest, opts ...grpc.CallOption) (*RuntimeTaskReply, error)
-	RenewLease(ctx context.Context, in *RuntimeRenewLeaseRequest, opts ...grpc.CallOption) (*RuntimeTaskReply, error)
-	// Runtime streams inference results and empty heartbeat frames for all active tasks.
-	StreamResults(ctx context.Context, in *StreamResultsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[RuntimeResult], error)
+	// Operator lifecycle on the single persistent node runtime.
+	LoadOperator(ctx context.Context, in *LoadOperatorRequest, opts ...grpc.CallOption) (*LoadOperatorResponse, error)
+	UnloadOperator(ctx context.Context, in *UnloadOperatorRequest, opts ...grpc.CallOption) (*UnloadOperatorResponse, error)
+	ListOperators(ctx context.Context, in *ListOperatorsRequest, opts ...grpc.CallOption) (*ListOperatorsResponse, error)
+	// Single-camera DAG pipeline lifecycle (Upsert performs zero-downtime hot-swap).
+	UpsertPipeline(ctx context.Context, in *UpsertPipelineRequest, opts ...grpc.CallOption) (*UpsertPipelineResponse, error)
+	RemovePipeline(ctx context.Context, in *RemovePipelineRequest, opts ...grpc.CallOption) (*RemovePipelineResponse, error)
+	RenewLease(ctx context.Context, in *RenewLeaseRequest, opts ...grpc.CallOption) (*RenewLeaseResponse, error)
+	// Streams inference results and 1s empty heartbeats for all active camera pipelines.
+	StreamResults(ctx context.Context, in *StreamResultsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[PipelineFrameResult], error)
 }
 
-type algorithmRuntimeClient struct {
+type unifiedOperatorRuntimeClient struct {
 	cc grpc.ClientConnInterface
 }
 
-func NewAlgorithmRuntimeClient(cc grpc.ClientConnInterface) AlgorithmRuntimeClient {
-	return &algorithmRuntimeClient{cc}
+func NewUnifiedOperatorRuntimeClient(cc grpc.ClientConnInterface) UnifiedOperatorRuntimeClient {
+	return &unifiedOperatorRuntimeClient{cc}
 }
 
-func (c *algorithmRuntimeClient) Health(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error) {
+func (c *unifiedOperatorRuntimeClient) Health(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(HealthResponse)
-	err := c.cc.Invoke(ctx, AlgorithmRuntime_Health_FullMethodName, in, out, cOpts...)
+	err := c.cc.Invoke(ctx, UnifiedOperatorRuntime_Health_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *algorithmRuntimeClient) AssignTask(ctx context.Context, in *RuntimeAssignTaskRequest, opts ...grpc.CallOption) (*RuntimeTaskReply, error) {
+func (c *unifiedOperatorRuntimeClient) LoadOperator(ctx context.Context, in *LoadOperatorRequest, opts ...grpc.CallOption) (*LoadOperatorResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(RuntimeTaskReply)
-	err := c.cc.Invoke(ctx, AlgorithmRuntime_AssignTask_FullMethodName, in, out, cOpts...)
+	out := new(LoadOperatorResponse)
+	err := c.cc.Invoke(ctx, UnifiedOperatorRuntime_LoadOperator_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *algorithmRuntimeClient) UpdateTask(ctx context.Context, in *RuntimeUpdateTaskRequest, opts ...grpc.CallOption) (*RuntimeTaskReply, error) {
+func (c *unifiedOperatorRuntimeClient) UnloadOperator(ctx context.Context, in *UnloadOperatorRequest, opts ...grpc.CallOption) (*UnloadOperatorResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(RuntimeTaskReply)
-	err := c.cc.Invoke(ctx, AlgorithmRuntime_UpdateTask_FullMethodName, in, out, cOpts...)
+	out := new(UnloadOperatorResponse)
+	err := c.cc.Invoke(ctx, UnifiedOperatorRuntime_UnloadOperator_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *algorithmRuntimeClient) RevokeTask(ctx context.Context, in *RuntimeRevokeTaskRequest, opts ...grpc.CallOption) (*RuntimeTaskReply, error) {
+func (c *unifiedOperatorRuntimeClient) ListOperators(ctx context.Context, in *ListOperatorsRequest, opts ...grpc.CallOption) (*ListOperatorsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(RuntimeTaskReply)
-	err := c.cc.Invoke(ctx, AlgorithmRuntime_RevokeTask_FullMethodName, in, out, cOpts...)
+	out := new(ListOperatorsResponse)
+	err := c.cc.Invoke(ctx, UnifiedOperatorRuntime_ListOperators_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *algorithmRuntimeClient) RenewLease(ctx context.Context, in *RuntimeRenewLeaseRequest, opts ...grpc.CallOption) (*RuntimeTaskReply, error) {
+func (c *unifiedOperatorRuntimeClient) UpsertPipeline(ctx context.Context, in *UpsertPipelineRequest, opts ...grpc.CallOption) (*UpsertPipelineResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(RuntimeTaskReply)
-	err := c.cc.Invoke(ctx, AlgorithmRuntime_RenewLease_FullMethodName, in, out, cOpts...)
+	out := new(UpsertPipelineResponse)
+	err := c.cc.Invoke(ctx, UnifiedOperatorRuntime_UpsertPipeline_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *algorithmRuntimeClient) StreamResults(ctx context.Context, in *StreamResultsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[RuntimeResult], error) {
+func (c *unifiedOperatorRuntimeClient) RemovePipeline(ctx context.Context, in *RemovePipelineRequest, opts ...grpc.CallOption) (*RemovePipelineResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &AlgorithmRuntime_ServiceDesc.Streams[0], AlgorithmRuntime_StreamResults_FullMethodName, cOpts...)
+	out := new(RemovePipelineResponse)
+	err := c.cc.Invoke(ctx, UnifiedOperatorRuntime_RemovePipeline_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
-	x := &grpc.GenericClientStream[StreamResultsRequest, RuntimeResult]{ClientStream: stream}
+	return out, nil
+}
+
+func (c *unifiedOperatorRuntimeClient) RenewLease(ctx context.Context, in *RenewLeaseRequest, opts ...grpc.CallOption) (*RenewLeaseResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RenewLeaseResponse)
+	err := c.cc.Invoke(ctx, UnifiedOperatorRuntime_RenewLease_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *unifiedOperatorRuntimeClient) StreamResults(ctx context.Context, in *StreamResultsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[PipelineFrameResult], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &UnifiedOperatorRuntime_ServiceDesc.Streams[0], UnifiedOperatorRuntime_StreamResults_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[StreamResultsRequest, PipelineFrameResult]{ClientStream: stream}
 	if err := x.ClientStream.SendMsg(in); err != nil {
 		return nil, err
 	}
@@ -115,201 +142,257 @@ func (c *algorithmRuntimeClient) StreamResults(ctx context.Context, in *StreamRe
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type AlgorithmRuntime_StreamResultsClient = grpc.ServerStreamingClient[RuntimeResult]
+type UnifiedOperatorRuntime_StreamResultsClient = grpc.ServerStreamingClient[PipelineFrameResult]
 
-// AlgorithmRuntimeServer is the server API for AlgorithmRuntime service.
-// All implementations must embed UnimplementedAlgorithmRuntimeServer
+// UnifiedOperatorRuntimeServer is the server API for UnifiedOperatorRuntime service.
+// All implementations must embed UnimplementedUnifiedOperatorRuntimeServer
 // for forward compatibility.
-type AlgorithmRuntimeServer interface {
+type UnifiedOperatorRuntimeServer interface {
+	// Runtime health, hardware profile, and active pipeline/operator counts.
 	Health(context.Context, *HealthRequest) (*HealthResponse, error)
-	AssignTask(context.Context, *RuntimeAssignTaskRequest) (*RuntimeTaskReply, error)
-	UpdateTask(context.Context, *RuntimeUpdateTaskRequest) (*RuntimeTaskReply, error)
-	RevokeTask(context.Context, *RuntimeRevokeTaskRequest) (*RuntimeTaskReply, error)
-	RenewLease(context.Context, *RuntimeRenewLeaseRequest) (*RuntimeTaskReply, error)
-	// Runtime streams inference results and empty heartbeat frames for all active tasks.
-	StreamResults(*StreamResultsRequest, grpc.ServerStreamingServer[RuntimeResult]) error
-	mustEmbedUnimplementedAlgorithmRuntimeServer()
+	// Operator lifecycle on the single persistent node runtime.
+	LoadOperator(context.Context, *LoadOperatorRequest) (*LoadOperatorResponse, error)
+	UnloadOperator(context.Context, *UnloadOperatorRequest) (*UnloadOperatorResponse, error)
+	ListOperators(context.Context, *ListOperatorsRequest) (*ListOperatorsResponse, error)
+	// Single-camera DAG pipeline lifecycle (Upsert performs zero-downtime hot-swap).
+	UpsertPipeline(context.Context, *UpsertPipelineRequest) (*UpsertPipelineResponse, error)
+	RemovePipeline(context.Context, *RemovePipelineRequest) (*RemovePipelineResponse, error)
+	RenewLease(context.Context, *RenewLeaseRequest) (*RenewLeaseResponse, error)
+	// Streams inference results and 1s empty heartbeats for all active camera pipelines.
+	StreamResults(*StreamResultsRequest, grpc.ServerStreamingServer[PipelineFrameResult]) error
+	mustEmbedUnimplementedUnifiedOperatorRuntimeServer()
 }
 
-// UnimplementedAlgorithmRuntimeServer must be embedded to have
+// UnimplementedUnifiedOperatorRuntimeServer must be embedded to have
 // forward compatible implementations.
 //
 // NOTE: this should be embedded by value instead of pointer to avoid a nil
 // pointer dereference when methods are called.
-type UnimplementedAlgorithmRuntimeServer struct{}
+type UnimplementedUnifiedOperatorRuntimeServer struct{}
 
-func (UnimplementedAlgorithmRuntimeServer) Health(context.Context, *HealthRequest) (*HealthResponse, error) {
+func (UnimplementedUnifiedOperatorRuntimeServer) Health(context.Context, *HealthRequest) (*HealthResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Health not implemented")
 }
-func (UnimplementedAlgorithmRuntimeServer) AssignTask(context.Context, *RuntimeAssignTaskRequest) (*RuntimeTaskReply, error) {
-	return nil, status.Error(codes.Unimplemented, "method AssignTask not implemented")
+func (UnimplementedUnifiedOperatorRuntimeServer) LoadOperator(context.Context, *LoadOperatorRequest) (*LoadOperatorResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method LoadOperator not implemented")
 }
-func (UnimplementedAlgorithmRuntimeServer) UpdateTask(context.Context, *RuntimeUpdateTaskRequest) (*RuntimeTaskReply, error) {
-	return nil, status.Error(codes.Unimplemented, "method UpdateTask not implemented")
+func (UnimplementedUnifiedOperatorRuntimeServer) UnloadOperator(context.Context, *UnloadOperatorRequest) (*UnloadOperatorResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UnloadOperator not implemented")
 }
-func (UnimplementedAlgorithmRuntimeServer) RevokeTask(context.Context, *RuntimeRevokeTaskRequest) (*RuntimeTaskReply, error) {
-	return nil, status.Error(codes.Unimplemented, "method RevokeTask not implemented")
+func (UnimplementedUnifiedOperatorRuntimeServer) ListOperators(context.Context, *ListOperatorsRequest) (*ListOperatorsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListOperators not implemented")
 }
-func (UnimplementedAlgorithmRuntimeServer) RenewLease(context.Context, *RuntimeRenewLeaseRequest) (*RuntimeTaskReply, error) {
+func (UnimplementedUnifiedOperatorRuntimeServer) UpsertPipeline(context.Context, *UpsertPipelineRequest) (*UpsertPipelineResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpsertPipeline not implemented")
+}
+func (UnimplementedUnifiedOperatorRuntimeServer) RemovePipeline(context.Context, *RemovePipelineRequest) (*RemovePipelineResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RemovePipeline not implemented")
+}
+func (UnimplementedUnifiedOperatorRuntimeServer) RenewLease(context.Context, *RenewLeaseRequest) (*RenewLeaseResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RenewLease not implemented")
 }
-func (UnimplementedAlgorithmRuntimeServer) StreamResults(*StreamResultsRequest, grpc.ServerStreamingServer[RuntimeResult]) error {
+func (UnimplementedUnifiedOperatorRuntimeServer) StreamResults(*StreamResultsRequest, grpc.ServerStreamingServer[PipelineFrameResult]) error {
 	return status.Error(codes.Unimplemented, "method StreamResults not implemented")
 }
-func (UnimplementedAlgorithmRuntimeServer) mustEmbedUnimplementedAlgorithmRuntimeServer() {}
-func (UnimplementedAlgorithmRuntimeServer) testEmbeddedByValue()                          {}
+func (UnimplementedUnifiedOperatorRuntimeServer) mustEmbedUnimplementedUnifiedOperatorRuntimeServer() {
+}
+func (UnimplementedUnifiedOperatorRuntimeServer) testEmbeddedByValue() {}
 
-// UnsafeAlgorithmRuntimeServer may be embedded to opt out of forward compatibility for this service.
-// Use of this interface is not recommended, as added methods to AlgorithmRuntimeServer will
+// UnsafeUnifiedOperatorRuntimeServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to UnifiedOperatorRuntimeServer will
 // result in compilation errors.
-type UnsafeAlgorithmRuntimeServer interface {
-	mustEmbedUnimplementedAlgorithmRuntimeServer()
+type UnsafeUnifiedOperatorRuntimeServer interface {
+	mustEmbedUnimplementedUnifiedOperatorRuntimeServer()
 }
 
-func RegisterAlgorithmRuntimeServer(s grpc.ServiceRegistrar, srv AlgorithmRuntimeServer) {
-	// If the following call panics, it indicates UnimplementedAlgorithmRuntimeServer was
+func RegisterUnifiedOperatorRuntimeServer(s grpc.ServiceRegistrar, srv UnifiedOperatorRuntimeServer) {
+	// If the following call panics, it indicates UnimplementedUnifiedOperatorRuntimeServer was
 	// embedded by pointer and is nil.  This will cause panics if an
 	// unimplemented method is ever invoked, so we test this at initialization
 	// time to prevent it from happening at runtime later due to I/O.
 	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
 		t.testEmbeddedByValue()
 	}
-	s.RegisterService(&AlgorithmRuntime_ServiceDesc, srv)
+	s.RegisterService(&UnifiedOperatorRuntime_ServiceDesc, srv)
 }
 
-func _AlgorithmRuntime_Health_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _UnifiedOperatorRuntime_Health_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(HealthRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(AlgorithmRuntimeServer).Health(ctx, in)
+		return srv.(UnifiedOperatorRuntimeServer).Health(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: AlgorithmRuntime_Health_FullMethodName,
+		FullMethod: UnifiedOperatorRuntime_Health_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AlgorithmRuntimeServer).Health(ctx, req.(*HealthRequest))
+		return srv.(UnifiedOperatorRuntimeServer).Health(ctx, req.(*HealthRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _AlgorithmRuntime_AssignTask_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(RuntimeAssignTaskRequest)
+func _UnifiedOperatorRuntime_LoadOperator_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(LoadOperatorRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(AlgorithmRuntimeServer).AssignTask(ctx, in)
+		return srv.(UnifiedOperatorRuntimeServer).LoadOperator(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: AlgorithmRuntime_AssignTask_FullMethodName,
+		FullMethod: UnifiedOperatorRuntime_LoadOperator_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AlgorithmRuntimeServer).AssignTask(ctx, req.(*RuntimeAssignTaskRequest))
+		return srv.(UnifiedOperatorRuntimeServer).LoadOperator(ctx, req.(*LoadOperatorRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _AlgorithmRuntime_UpdateTask_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(RuntimeUpdateTaskRequest)
+func _UnifiedOperatorRuntime_UnloadOperator_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UnloadOperatorRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(AlgorithmRuntimeServer).UpdateTask(ctx, in)
+		return srv.(UnifiedOperatorRuntimeServer).UnloadOperator(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: AlgorithmRuntime_UpdateTask_FullMethodName,
+		FullMethod: UnifiedOperatorRuntime_UnloadOperator_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AlgorithmRuntimeServer).UpdateTask(ctx, req.(*RuntimeUpdateTaskRequest))
+		return srv.(UnifiedOperatorRuntimeServer).UnloadOperator(ctx, req.(*UnloadOperatorRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _AlgorithmRuntime_RevokeTask_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(RuntimeRevokeTaskRequest)
+func _UnifiedOperatorRuntime_ListOperators_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListOperatorsRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(AlgorithmRuntimeServer).RevokeTask(ctx, in)
+		return srv.(UnifiedOperatorRuntimeServer).ListOperators(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: AlgorithmRuntime_RevokeTask_FullMethodName,
+		FullMethod: UnifiedOperatorRuntime_ListOperators_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AlgorithmRuntimeServer).RevokeTask(ctx, req.(*RuntimeRevokeTaskRequest))
+		return srv.(UnifiedOperatorRuntimeServer).ListOperators(ctx, req.(*ListOperatorsRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _AlgorithmRuntime_RenewLease_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(RuntimeRenewLeaseRequest)
+func _UnifiedOperatorRuntime_UpsertPipeline_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpsertPipelineRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(AlgorithmRuntimeServer).RenewLease(ctx, in)
+		return srv.(UnifiedOperatorRuntimeServer).UpsertPipeline(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: AlgorithmRuntime_RenewLease_FullMethodName,
+		FullMethod: UnifiedOperatorRuntime_UpsertPipeline_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AlgorithmRuntimeServer).RenewLease(ctx, req.(*RuntimeRenewLeaseRequest))
+		return srv.(UnifiedOperatorRuntimeServer).UpsertPipeline(ctx, req.(*UpsertPipelineRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _AlgorithmRuntime_StreamResults_Handler(srv interface{}, stream grpc.ServerStream) error {
+func _UnifiedOperatorRuntime_RemovePipeline_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemovePipelineRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UnifiedOperatorRuntimeServer).RemovePipeline(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UnifiedOperatorRuntime_RemovePipeline_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UnifiedOperatorRuntimeServer).RemovePipeline(ctx, req.(*RemovePipelineRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UnifiedOperatorRuntime_RenewLease_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RenewLeaseRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UnifiedOperatorRuntimeServer).RenewLease(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UnifiedOperatorRuntime_RenewLease_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UnifiedOperatorRuntimeServer).RenewLease(ctx, req.(*RenewLeaseRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UnifiedOperatorRuntime_StreamResults_Handler(srv interface{}, stream grpc.ServerStream) error {
 	m := new(StreamResultsRequest)
 	if err := stream.RecvMsg(m); err != nil {
 		return err
 	}
-	return srv.(AlgorithmRuntimeServer).StreamResults(m, &grpc.GenericServerStream[StreamResultsRequest, RuntimeResult]{ServerStream: stream})
+	return srv.(UnifiedOperatorRuntimeServer).StreamResults(m, &grpc.GenericServerStream[StreamResultsRequest, PipelineFrameResult]{ServerStream: stream})
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type AlgorithmRuntime_StreamResultsServer = grpc.ServerStreamingServer[RuntimeResult]
+type UnifiedOperatorRuntime_StreamResultsServer = grpc.ServerStreamingServer[PipelineFrameResult]
 
-// AlgorithmRuntime_ServiceDesc is the grpc.ServiceDesc for AlgorithmRuntime service.
+// UnifiedOperatorRuntime_ServiceDesc is the grpc.ServiceDesc for UnifiedOperatorRuntime service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
-var AlgorithmRuntime_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "aegis.runtime.v1.AlgorithmRuntime",
-	HandlerType: (*AlgorithmRuntimeServer)(nil),
+var UnifiedOperatorRuntime_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "aegis.runtime.v1.UnifiedOperatorRuntime",
+	HandlerType: (*UnifiedOperatorRuntimeServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
 			MethodName: "Health",
-			Handler:    _AlgorithmRuntime_Health_Handler,
+			Handler:    _UnifiedOperatorRuntime_Health_Handler,
 		},
 		{
-			MethodName: "AssignTask",
-			Handler:    _AlgorithmRuntime_AssignTask_Handler,
+			MethodName: "LoadOperator",
+			Handler:    _UnifiedOperatorRuntime_LoadOperator_Handler,
 		},
 		{
-			MethodName: "UpdateTask",
-			Handler:    _AlgorithmRuntime_UpdateTask_Handler,
+			MethodName: "UnloadOperator",
+			Handler:    _UnifiedOperatorRuntime_UnloadOperator_Handler,
 		},
 		{
-			MethodName: "RevokeTask",
-			Handler:    _AlgorithmRuntime_RevokeTask_Handler,
+			MethodName: "ListOperators",
+			Handler:    _UnifiedOperatorRuntime_ListOperators_Handler,
+		},
+		{
+			MethodName: "UpsertPipeline",
+			Handler:    _UnifiedOperatorRuntime_UpsertPipeline_Handler,
+		},
+		{
+			MethodName: "RemovePipeline",
+			Handler:    _UnifiedOperatorRuntime_RemovePipeline_Handler,
 		},
 		{
 			MethodName: "RenewLease",
-			Handler:    _AlgorithmRuntime_RenewLease_Handler,
+			Handler:    _UnifiedOperatorRuntime_RenewLease_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{
 		{
 			StreamName:    "StreamResults",
-			Handler:       _AlgorithmRuntime_StreamResults_Handler,
+			Handler:       _UnifiedOperatorRuntime_StreamResults_Handler,
 			ServerStreams: true,
 		},
 	},

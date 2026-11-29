@@ -4,15 +4,22 @@ package aegis.runtime.v1;
 
 option go_package = "aegisvision/backend/gen/go/runtime/v1;runtimev1";
 
-service AlgorithmRuntime {
+service UnifiedOperatorRuntime {
+  // Runtime health, hardware profile, and active pipeline/operator counts.
   rpc Health(HealthRequest) returns (HealthResponse);
-  rpc AssignTask(RuntimeAssignTaskRequest) returns (RuntimeTaskReply);
-  rpc UpdateTask(RuntimeUpdateTaskRequest) returns (RuntimeTaskReply);
-  rpc RevokeTask(RuntimeRevokeTaskRequest) returns (RuntimeTaskReply);
-  rpc RenewLease(RuntimeRenewLeaseRequest) returns (RuntimeTaskReply);
 
-  // Runtime streams inference results and empty heartbeat frames for all active tasks.
-  rpc StreamResults(StreamResultsRequest) returns (stream RuntimeResult);
+  // Operator lifecycle on the single persistent node runtime.
+  rpc LoadOperator(LoadOperatorRequest) returns (LoadOperatorResponse);
+  rpc UnloadOperator(UnloadOperatorRequest) returns (UnloadOperatorResponse);
+  rpc ListOperators(ListOperatorsRequest) returns (ListOperatorsResponse);
+
+  // Single-camera DAG pipeline lifecycle (Upsert performs zero-downtime hot-swap).
+  rpc UpsertPipeline(UpsertPipelineRequest) returns (UpsertPipelineResponse);
+  rpc RemovePipeline(RemovePipelineRequest) returns (RemovePipelineResponse);
+  rpc RenewLease(RenewLeaseRequest) returns (RenewLeaseResponse);
+
+  // Streams inference results and 1s empty heartbeats for all active camera pipelines.
+  rpc StreamResults(StreamResultsRequest) returns (stream PipelineFrameResult);
 }
 
 message RuntimePoint {
@@ -25,7 +32,6 @@ message RuntimeROI {
   string name = 2;
   string roi_type = 3;
   repeated RuntimePoint points = 4;
-  repeated string target_labels = 5;
 }
 
 message RuntimeDetection {
@@ -35,66 +41,143 @@ message RuntimeDetection {
   string track_id = 4;
   bool is_abnormal = 5;
   map<string, string> attributes = 6;
+  string pipeline_node_id = 7;
+  string operator_version_id = 8;
+}
+
+message RuntimeHardwareProfile {
+  string arch = 1;
+  string accelerator = 2;
+  string gpu_model = 3;
+  string cuda_version = 4;
+  string runtime_api_version = 5;
+  int32 vram_total_mb = 6;
+  int32 vram_free_mb = 7;
+  int32 max_video_streams = 8;
+}
+
+message RuntimeOperatorInfo {
+  string operator_version_id = 1;
+  string operator_key = 2;
+  string version = 3;
+  string role = 4;
+  string state = 5;
+  int32 actual_vram_mb = 6;
+  int32 ref_count = 7;
+  string error_message = 8;
+}
+
+message RuntimeDAGNode {
+  string node_id = 1;
+  string operator_version_id = 2;
+  string params_json = 3;
+  repeated string roi_ids = 4;
+  float min_confidence = 5;
+  int32 max_fps = 6;
+  bool emit_output = 7;
+}
+
+message RuntimeDAGEdge {
+  string from_node_id = 1;
+  string from_port = 2;
+  string to_node_id = 3;
+  string to_port = 4;
+  repeated string filter_labels = 5;
+}
+
+message RuntimePipelineDAG {
+  int32 target_fps = 1;
+  repeated RuntimeROI rois = 2;
+  repeated RuntimeDAGNode nodes = 3;
+  repeated RuntimeDAGEdge edges = 4;
 }
 
 message HealthRequest {}
 
 message HealthResponse {
   bool ready = 1;
-  string runtime_key = 2;
-  string version = 3;
-  int32 active_tasks = 4;
+  string runtime_version = 2;
+  RuntimeHardwareProfile hardware = 3;
+  int32 active_pipelines = 4;
+  int32 loaded_operators = 5;
 }
 
-message RuntimeAssignTaskRequest {
-  string task_id = 1;
-  string camera_id = 2;
-  string algorithm_version_id = 3;
-  string stream_url = 4;
-  string stream_protocol = 5;
-  repeated RuntimeROI rois = 6;
-  string algo_params_json = 7;
-  string lease_id = 8;
-  int32 lease_ttl_seconds = 9;
-  int64 config_version = 10;
+message LoadOperatorRequest {
+  string operator_version_id = 1;
+  string package_dir = 2;
 }
 
-message RuntimeUpdateTaskRequest {
-  string task_id = 1;
-  repeated RuntimeROI rois = 2;
-  string algo_params_json = 3;
-  int64 config_version = 4;
+message LoadOperatorResponse {
+  bool accepted = 1;
+  string error_message = 2;
+  int32 actual_vram_mb = 3;
 }
 
-message RuntimeRevokeTaskRequest {
-  string task_id = 1;
-  string reason = 2;
+message UnloadOperatorRequest {
+  string operator_version_id = 1;
 }
 
-message RuntimeRenewLeaseRequest {
-  string task_id = 1;
-  string lease_id = 2;
-  int32 lease_ttl_seconds = 3;
-  string refreshed_stream_url = 4;
-}
-
-message RuntimeTaskReply {
+message UnloadOperatorResponse {
   bool accepted = 1;
   string error_message = 2;
 }
 
-message StreamResultsRequest {
-  string runtime_key = 1;
+message ListOperatorsRequest {}
+
+message ListOperatorsResponse {
+  repeated RuntimeOperatorInfo operators = 1;
 }
 
-message RuntimeResult {
+message UpsertPipelineRequest {
   string task_id = 1;
   string camera_id = 2;
-  string algorithm_version_id = 3;
-  int64 timestamp_ms = 4;
-  int32 frame_width = 5;
-  int32 frame_height = 6;
-  bool is_heartbeat = 7;
-  repeated RuntimeDetection detections = 8;
-  bytes snapshot_jpeg = 9;
+  string stream_url = 3;
+  string stream_protocol = 4;
+  RuntimePipelineDAG dag = 5;
+  string lease_id = 6;
+  int32 lease_ttl_seconds = 7;
+  int64 config_version = 8;
+}
+
+message UpsertPipelineResponse {
+  bool accepted = 1;
+  string error_message = 2;
+}
+
+message RemovePipelineRequest {
+  string task_id = 1;
+  string camera_id = 2;
+  string reason = 3;
+}
+
+message RemovePipelineResponse {
+  bool accepted = 1;
+  string error_message = 2;
+}
+
+message RenewLeaseRequest {
+  string task_id = 1;
+  string camera_id = 2;
+  string lease_id = 3;
+  int32 lease_ttl_seconds = 4;
+  string refreshed_stream_url = 5;
+}
+
+message RenewLeaseResponse {
+  bool accepted = 1;
+  string error_message = 2;
+}
+
+message StreamResultsRequest {}
+
+message PipelineFrameResult {
+  string task_id = 1;
+  string camera_id = 2;
+  int64 timestamp_ms = 3;
+  int32 frame_width = 4;
+  int32 frame_height = 5;
+  bool is_heartbeat = 6;
+  repeated RuntimeDetection detections = 7;
+  bytes snapshot_jpeg = 8;
+  int64 config_version = 9;
 }

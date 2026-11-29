@@ -79,7 +79,6 @@ type ROI struct {
 	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	RoiType       string                 `protobuf:"bytes,3,opt,name=roi_type,json=roiType,proto3" json:"roi_type,omitempty"`
 	Points        []*Point               `protobuf:"bytes,4,rep,name=points,proto3" json:"points,omitempty"`
-	TargetLabels  []string               `protobuf:"bytes,5,rep,name=target_labels,json=targetLabels,proto3" json:"target_labels,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -142,23 +141,18 @@ func (x *ROI) GetPoints() []*Point {
 	return nil
 }
 
-func (x *ROI) GetTargetLabels() []string {
-	if x != nil {
-		return x.TargetLabels
-	}
-	return nil
-}
-
 type Detection struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Bbox          []float32              `protobuf:"fixed32,1,rep,packed,name=bbox,proto3" json:"bbox,omitempty"`
-	Label         string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
-	Confidence    float32                `protobuf:"fixed32,3,opt,name=confidence,proto3" json:"confidence,omitempty"`
-	TrackId       string                 `protobuf:"bytes,4,opt,name=track_id,json=trackId,proto3" json:"track_id,omitempty"`
-	IsAbnormal    bool                   `protobuf:"varint,5,opt,name=is_abnormal,json=isAbnormal,proto3" json:"is_abnormal,omitempty"`
-	Attributes    map[string]string      `protobuf:"bytes,6,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Bbox              []float32              `protobuf:"fixed32,1,rep,packed,name=bbox,proto3" json:"bbox,omitempty"`
+	Label             string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	Confidence        float32                `protobuf:"fixed32,3,opt,name=confidence,proto3" json:"confidence,omitempty"`
+	TrackId           string                 `protobuf:"bytes,4,opt,name=track_id,json=trackId,proto3" json:"track_id,omitempty"`
+	IsAbnormal        bool                   `protobuf:"varint,5,opt,name=is_abnormal,json=isAbnormal,proto3" json:"is_abnormal,omitempty"`
+	Attributes        map[string]string      `protobuf:"bytes,6,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	PipelineNodeId    string                 `protobuf:"bytes,7,opt,name=pipeline_node_id,json=pipelineNodeId,proto3" json:"pipeline_node_id,omitempty"`
+	OperatorVersionId string                 `protobuf:"bytes,8,opt,name=operator_version_id,json=operatorVersionId,proto3" json:"operator_version_id,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Detection) Reset() {
@@ -233,19 +227,33 @@ func (x *Detection) GetAttributes() map[string]string {
 	return nil
 }
 
+func (x *Detection) GetPipelineNodeId() string {
+	if x != nil {
+		return x.PipelineNodeId
+	}
+	return ""
+}
+
+func (x *Detection) GetOperatorVersionId() string {
+	if x != nil {
+		return x.OperatorVersionId
+	}
+	return ""
+}
+
 type DetectionFrame struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	TaskId             string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
-	CameraId           string                 `protobuf:"bytes,2,opt,name=camera_id,json=cameraId,proto3" json:"camera_id,omitempty"`
-	AlgorithmVersionId string                 `protobuf:"bytes,3,opt,name=algorithm_version_id,json=algorithmVersionId,proto3" json:"algorithm_version_id,omitempty"`
-	TimestampMs        int64                  `protobuf:"varint,4,opt,name=timestamp_ms,json=timestampMs,proto3" json:"timestamp_ms,omitempty"`
-	FrameWidth         int32                  `protobuf:"varint,5,opt,name=frame_width,json=frameWidth,proto3" json:"frame_width,omitempty"`
-	FrameHeight        int32                  `protobuf:"varint,6,opt,name=frame_height,json=frameHeight,proto3" json:"frame_height,omitempty"`
-	IsHeartbeat        bool                   `protobuf:"varint,7,opt,name=is_heartbeat,json=isHeartbeat,proto3" json:"is_heartbeat,omitempty"`
-	Detections         []*Detection           `protobuf:"bytes,8,rep,name=detections,proto3" json:"detections,omitempty"`
-	SnapshotJpeg       []byte                 `protobuf:"bytes,9,opt,name=snapshot_jpeg,json=snapshotJpeg,proto3" json:"snapshot_jpeg,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TaskId        string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	CameraId      string                 `protobuf:"bytes,2,opt,name=camera_id,json=cameraId,proto3" json:"camera_id,omitempty"`
+	TimestampMs   int64                  `protobuf:"varint,3,opt,name=timestamp_ms,json=timestampMs,proto3" json:"timestamp_ms,omitempty"`
+	FrameWidth    int32                  `protobuf:"varint,4,opt,name=frame_width,json=frameWidth,proto3" json:"frame_width,omitempty"`
+	FrameHeight   int32                  `protobuf:"varint,5,opt,name=frame_height,json=frameHeight,proto3" json:"frame_height,omitempty"`
+	IsHeartbeat   bool                   `protobuf:"varint,6,opt,name=is_heartbeat,json=isHeartbeat,proto3" json:"is_heartbeat,omitempty"`
+	Detections    []*Detection           `protobuf:"bytes,7,rep,name=detections,proto3" json:"detections,omitempty"`
+	SnapshotJpeg  []byte                 `protobuf:"bytes,8,opt,name=snapshot_jpeg,json=snapshotJpeg,proto3" json:"snapshot_jpeg,omitempty"`
+	ConfigVersion int64                  `protobuf:"varint,9,opt,name=config_version,json=configVersion,proto3" json:"config_version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DetectionFrame) Reset() {
@@ -292,13 +300,6 @@ func (x *DetectionFrame) GetCameraId() string {
 	return ""
 }
 
-func (x *DetectionFrame) GetAlgorithmVersionId() string {
-	if x != nil {
-		return x.AlgorithmVersionId
-	}
-	return ""
-}
-
 func (x *DetectionFrame) GetTimestampMs() int64 {
 	if x != nil {
 		return x.TimestampMs
@@ -341,212 +342,230 @@ func (x *DetectionFrame) GetSnapshotJpeg() []byte {
 	return nil
 }
 
-type AgentUpstream struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Types that are valid to be assigned to Payload:
-	//
-	//	*AgentUpstream_Register
-	//	*AgentUpstream_Heartbeat
-	//	*AgentUpstream_TaskAck
-	Payload       isAgentUpstream_Payload `protobuf_oneof:"payload"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *AgentUpstream) Reset() {
-	*x = AgentUpstream{}
-	mi := &file_agent_v1_agent_proto_msgTypes[4]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *AgentUpstream) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*AgentUpstream) ProtoMessage() {}
-
-func (x *AgentUpstream) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[4]
+func (x *DetectionFrame) GetConfigVersion() int64 {
 	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use AgentUpstream.ProtoReflect.Descriptor instead.
-func (*AgentUpstream) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{4}
-}
-
-func (x *AgentUpstream) GetPayload() isAgentUpstream_Payload {
-	if x != nil {
-		return x.Payload
-	}
-	return nil
-}
-
-func (x *AgentUpstream) GetRegister() *RegisterRequest {
-	if x != nil {
-		if x, ok := x.Payload.(*AgentUpstream_Register); ok {
-			return x.Register
-		}
-	}
-	return nil
-}
-
-func (x *AgentUpstream) GetHeartbeat() *Heartbeat {
-	if x != nil {
-		if x, ok := x.Payload.(*AgentUpstream_Heartbeat); ok {
-			return x.Heartbeat
-		}
-	}
-	return nil
-}
-
-func (x *AgentUpstream) GetTaskAck() *TaskAck {
-	if x != nil {
-		if x, ok := x.Payload.(*AgentUpstream_TaskAck); ok {
-			return x.TaskAck
-		}
-	}
-	return nil
-}
-
-type isAgentUpstream_Payload interface {
-	isAgentUpstream_Payload()
-}
-
-type AgentUpstream_Register struct {
-	Register *RegisterRequest `protobuf:"bytes,1,opt,name=register,proto3,oneof"`
-}
-
-type AgentUpstream_Heartbeat struct {
-	Heartbeat *Heartbeat `protobuf:"bytes,2,opt,name=heartbeat,proto3,oneof"`
-}
-
-type AgentUpstream_TaskAck struct {
-	TaskAck *TaskAck `protobuf:"bytes,3,opt,name=task_ack,json=taskAck,proto3,oneof"`
-}
-
-func (*AgentUpstream_Register) isAgentUpstream_Payload() {}
-
-func (*AgentUpstream_Heartbeat) isAgentUpstream_Payload() {}
-
-func (*AgentUpstream_TaskAck) isAgentUpstream_Payload() {}
-
-type RegisterRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	NodeId        string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
-	Hostname      string                 `protobuf:"bytes,2,opt,name=hostname,proto3" json:"hostname,omitempty"`
-	IpAddr        string                 `protobuf:"bytes,3,opt,name=ip_addr,json=ipAddr,proto3" json:"ip_addr,omitempty"`
-	RuntimeKeys   []string               `protobuf:"bytes,4,rep,name=runtime_keys,json=runtimeKeys,proto3" json:"runtime_keys,omitempty"`
-	MaxTasks      int32                  `protobuf:"varint,5,opt,name=max_tasks,json=maxTasks,proto3" json:"max_tasks,omitempty"`
-	AgentVersion  string                 `protobuf:"bytes,6,opt,name=agent_version,json=agentVersion,proto3" json:"agent_version,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *RegisterRequest) Reset() {
-	*x = RegisterRequest{}
-	mi := &file_agent_v1_agent_proto_msgTypes[5]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RegisterRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RegisterRequest) ProtoMessage() {}
-
-func (x *RegisterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[5]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use RegisterRequest.ProtoReflect.Descriptor instead.
-func (*RegisterRequest) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{5}
-}
-
-func (x *RegisterRequest) GetNodeId() string {
-	if x != nil {
-		return x.NodeId
-	}
-	return ""
-}
-
-func (x *RegisterRequest) GetHostname() string {
-	if x != nil {
-		return x.Hostname
-	}
-	return ""
-}
-
-func (x *RegisterRequest) GetIpAddr() string {
-	if x != nil {
-		return x.IpAddr
-	}
-	return ""
-}
-
-func (x *RegisterRequest) GetRuntimeKeys() []string {
-	if x != nil {
-		return x.RuntimeKeys
-	}
-	return nil
-}
-
-func (x *RegisterRequest) GetMaxTasks() int32 {
-	if x != nil {
-		return x.MaxTasks
+		return x.ConfigVersion
 	}
 	return 0
 }
 
-func (x *RegisterRequest) GetAgentVersion() string {
+type NodeHardwareProfile struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Arch              string                 `protobuf:"bytes,1,opt,name=arch,proto3" json:"arch,omitempty"`
+	Accelerator       string                 `protobuf:"bytes,2,opt,name=accelerator,proto3" json:"accelerator,omitempty"`
+	GpuModel          string                 `protobuf:"bytes,3,opt,name=gpu_model,json=gpuModel,proto3" json:"gpu_model,omitempty"`
+	CudaVersion       string                 `protobuf:"bytes,4,opt,name=cuda_version,json=cudaVersion,proto3" json:"cuda_version,omitempty"`
+	RuntimeApiVersion string                 `protobuf:"bytes,5,opt,name=runtime_api_version,json=runtimeApiVersion,proto3" json:"runtime_api_version,omitempty"`
+	VramTotalMb       int32                  `protobuf:"varint,6,opt,name=vram_total_mb,json=vramTotalMb,proto3" json:"vram_total_mb,omitempty"`
+	VramFreeMb        int32                  `protobuf:"varint,7,opt,name=vram_free_mb,json=vramFreeMb,proto3" json:"vram_free_mb,omitempty"`
+	MaxVideoStreams   int32                  `protobuf:"varint,8,opt,name=max_video_streams,json=maxVideoStreams,proto3" json:"max_video_streams,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *NodeHardwareProfile) Reset() {
+	*x = NodeHardwareProfile{}
+	mi := &file_agent_v1_agent_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NodeHardwareProfile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NodeHardwareProfile) ProtoMessage() {}
+
+func (x *NodeHardwareProfile) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[4]
 	if x != nil {
-		return x.AgentVersion
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NodeHardwareProfile.ProtoReflect.Descriptor instead.
+func (*NodeHardwareProfile) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *NodeHardwareProfile) GetArch() string {
+	if x != nil {
+		return x.Arch
 	}
 	return ""
 }
 
-type RunningTaskStatus struct {
+func (x *NodeHardwareProfile) GetAccelerator() string {
+	if x != nil {
+		return x.Accelerator
+	}
+	return ""
+}
+
+func (x *NodeHardwareProfile) GetGpuModel() string {
+	if x != nil {
+		return x.GpuModel
+	}
+	return ""
+}
+
+func (x *NodeHardwareProfile) GetCudaVersion() string {
+	if x != nil {
+		return x.CudaVersion
+	}
+	return ""
+}
+
+func (x *NodeHardwareProfile) GetRuntimeApiVersion() string {
+	if x != nil {
+		return x.RuntimeApiVersion
+	}
+	return ""
+}
+
+func (x *NodeHardwareProfile) GetVramTotalMb() int32 {
+	if x != nil {
+		return x.VramTotalMb
+	}
+	return 0
+}
+
+func (x *NodeHardwareProfile) GetVramFreeMb() int32 {
+	if x != nil {
+		return x.VramFreeMb
+	}
+	return 0
+}
+
+func (x *NodeHardwareProfile) GetMaxVideoStreams() int32 {
+	if x != nil {
+		return x.MaxVideoStreams
+	}
+	return 0
+}
+
+type LoadedOperatorStatus struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	OperatorVersionId string                 `protobuf:"bytes,1,opt,name=operator_version_id,json=operatorVersionId,proto3" json:"operator_version_id,omitempty"`
+	OperatorKey       string                 `protobuf:"bytes,2,opt,name=operator_key,json=operatorKey,proto3" json:"operator_key,omitempty"`
+	Version           string                 `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
+	State             string                 `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
+	ActualVramMb      int32                  `protobuf:"varint,5,opt,name=actual_vram_mb,json=actualVramMb,proto3" json:"actual_vram_mb,omitempty"`
+	RefCount          int32                  `protobuf:"varint,6,opt,name=ref_count,json=refCount,proto3" json:"ref_count,omitempty"`
+	ErrorMessage      string                 `protobuf:"bytes,7,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *LoadedOperatorStatus) Reset() {
+	*x = LoadedOperatorStatus{}
+	mi := &file_agent_v1_agent_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LoadedOperatorStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LoadedOperatorStatus) ProtoMessage() {}
+
+func (x *LoadedOperatorStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LoadedOperatorStatus.ProtoReflect.Descriptor instead.
+func (*LoadedOperatorStatus) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *LoadedOperatorStatus) GetOperatorVersionId() string {
+	if x != nil {
+		return x.OperatorVersionId
+	}
+	return ""
+}
+
+func (x *LoadedOperatorStatus) GetOperatorKey() string {
+	if x != nil {
+		return x.OperatorKey
+	}
+	return ""
+}
+
+func (x *LoadedOperatorStatus) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *LoadedOperatorStatus) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *LoadedOperatorStatus) GetActualVramMb() int32 {
+	if x != nil {
+		return x.ActualVramMb
+	}
+	return 0
+}
+
+func (x *LoadedOperatorStatus) GetRefCount() int32 {
+	if x != nil {
+		return x.RefCount
+	}
+	return 0
+}
+
+func (x *LoadedOperatorStatus) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
+}
+
+type RunningPipelineStatus struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TaskId        string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
-	RuntimeKey    string                 `protobuf:"bytes,2,opt,name=runtime_key,json=runtimeKey,proto3" json:"runtime_key,omitempty"`
+	CameraId      string                 `protobuf:"bytes,2,opt,name=camera_id,json=cameraId,proto3" json:"camera_id,omitempty"`
 	ActualState   string                 `protobuf:"bytes,3,opt,name=actual_state,json=actualState,proto3" json:"actual_state,omitempty"`
-	ErrorMessage  string                 `protobuf:"bytes,4,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	ConfigVersion int64                  `protobuf:"varint,4,opt,name=config_version,json=configVersion,proto3" json:"config_version,omitempty"`
+	ErrorMessage  string                 `protobuf:"bytes,5,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *RunningTaskStatus) Reset() {
-	*x = RunningTaskStatus{}
+func (x *RunningPipelineStatus) Reset() {
+	*x = RunningPipelineStatus{}
 	mi := &file_agent_v1_agent_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *RunningTaskStatus) String() string {
+func (x *RunningPipelineStatus) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*RunningTaskStatus) ProtoMessage() {}
+func (*RunningPipelineStatus) ProtoMessage() {}
 
-func (x *RunningTaskStatus) ProtoReflect() protoreflect.Message {
+func (x *RunningPipelineStatus) ProtoReflect() protoreflect.Message {
 	mi := &file_agent_v1_agent_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -558,33 +577,40 @@ func (x *RunningTaskStatus) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use RunningTaskStatus.ProtoReflect.Descriptor instead.
-func (*RunningTaskStatus) Descriptor() ([]byte, []int) {
+// Deprecated: Use RunningPipelineStatus.ProtoReflect.Descriptor instead.
+func (*RunningPipelineStatus) Descriptor() ([]byte, []int) {
 	return file_agent_v1_agent_proto_rawDescGZIP(), []int{6}
 }
 
-func (x *RunningTaskStatus) GetTaskId() string {
+func (x *RunningPipelineStatus) GetTaskId() string {
 	if x != nil {
 		return x.TaskId
 	}
 	return ""
 }
 
-func (x *RunningTaskStatus) GetRuntimeKey() string {
+func (x *RunningPipelineStatus) GetCameraId() string {
 	if x != nil {
-		return x.RuntimeKey
+		return x.CameraId
 	}
 	return ""
 }
 
-func (x *RunningTaskStatus) GetActualState() string {
+func (x *RunningPipelineStatus) GetActualState() string {
 	if x != nil {
 		return x.ActualState
 	}
 	return ""
 }
 
-func (x *RunningTaskStatus) GetErrorMessage() string {
+func (x *RunningPipelineStatus) GetConfigVersion() int64 {
+	if x != nil {
+		return x.ConfigVersion
+	}
+	return 0
+}
+
+func (x *RunningPipelineStatus) GetErrorMessage() string {
 	if x != nil {
 		return x.ErrorMessage
 	}
@@ -599,6 +625,8 @@ type HostMetrics struct {
 	GpuMemoryPercent float32                `protobuf:"fixed32,4,opt,name=gpu_memory_percent,json=gpuMemoryPercent,proto3" json:"gpu_memory_percent,omitempty"`
 	HasGpu           bool                   `protobuf:"varint,5,opt,name=has_gpu,json=hasGpu,proto3" json:"has_gpu,omitempty"`
 	GpuTempC         float32                `protobuf:"fixed32,6,opt,name=gpu_temp_c,json=gpuTempC,proto3" json:"gpu_temp_c,omitempty"`
+	VramTotalMb      int32                  `protobuf:"varint,7,opt,name=vram_total_mb,json=vramTotalMb,proto3" json:"vram_total_mb,omitempty"`
+	VramFreeMb       int32                  `protobuf:"varint,8,opt,name=vram_free_mb,json=vramFreeMb,proto3" json:"vram_free_mb,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -675,19 +703,225 @@ func (x *HostMetrics) GetGpuTempC() float32 {
 	return 0
 }
 
-type Heartbeat struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	NodeId        string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
-	TimestampMs   int64                  `protobuf:"varint,2,opt,name=timestamp_ms,json=timestampMs,proto3" json:"timestamp_ms,omitempty"`
-	RunningTasks  []*RunningTaskStatus   `protobuf:"bytes,3,rep,name=running_tasks,json=runningTasks,proto3" json:"running_tasks,omitempty"`
-	HostMetrics   *HostMetrics           `protobuf:"bytes,4,opt,name=host_metrics,json=hostMetrics,proto3" json:"host_metrics,omitempty"`
+func (x *HostMetrics) GetVramTotalMb() int32 {
+	if x != nil {
+		return x.VramTotalMb
+	}
+	return 0
+}
+
+func (x *HostMetrics) GetVramFreeMb() int32 {
+	if x != nil {
+		return x.VramFreeMb
+	}
+	return 0
+}
+
+type AgentUpstream struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Payload:
+	//
+	//	*AgentUpstream_Register
+	//	*AgentUpstream_Heartbeat
+	//	*AgentUpstream_CommandAck
+	Payload       isAgentUpstream_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
+func (x *AgentUpstream) Reset() {
+	*x = AgentUpstream{}
+	mi := &file_agent_v1_agent_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentUpstream) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentUpstream) ProtoMessage() {}
+
+func (x *AgentUpstream) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentUpstream.ProtoReflect.Descriptor instead.
+func (*AgentUpstream) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *AgentUpstream) GetPayload() isAgentUpstream_Payload {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
+func (x *AgentUpstream) GetRegister() *RegisterRequest {
+	if x != nil {
+		if x, ok := x.Payload.(*AgentUpstream_Register); ok {
+			return x.Register
+		}
+	}
+	return nil
+}
+
+func (x *AgentUpstream) GetHeartbeat() *Heartbeat {
+	if x != nil {
+		if x, ok := x.Payload.(*AgentUpstream_Heartbeat); ok {
+			return x.Heartbeat
+		}
+	}
+	return nil
+}
+
+func (x *AgentUpstream) GetCommandAck() *CommandAck {
+	if x != nil {
+		if x, ok := x.Payload.(*AgentUpstream_CommandAck); ok {
+			return x.CommandAck
+		}
+	}
+	return nil
+}
+
+type isAgentUpstream_Payload interface {
+	isAgentUpstream_Payload()
+}
+
+type AgentUpstream_Register struct {
+	Register *RegisterRequest `protobuf:"bytes,1,opt,name=register,proto3,oneof"`
+}
+
+type AgentUpstream_Heartbeat struct {
+	Heartbeat *Heartbeat `protobuf:"bytes,2,opt,name=heartbeat,proto3,oneof"`
+}
+
+type AgentUpstream_CommandAck struct {
+	CommandAck *CommandAck `protobuf:"bytes,3,opt,name=command_ack,json=commandAck,proto3,oneof"`
+}
+
+func (*AgentUpstream_Register) isAgentUpstream_Payload() {}
+
+func (*AgentUpstream_Heartbeat) isAgentUpstream_Payload() {}
+
+func (*AgentUpstream_CommandAck) isAgentUpstream_Payload() {}
+
+type RegisterRequest struct {
+	state           protoimpl.MessageState  `protogen:"open.v1"`
+	NodeId          string                  `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	Hostname        string                  `protobuf:"bytes,2,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	IpAddr          string                  `protobuf:"bytes,3,opt,name=ip_addr,json=ipAddr,proto3" json:"ip_addr,omitempty"`
+	AgentVersion    string                  `protobuf:"bytes,4,opt,name=agent_version,json=agentVersion,proto3" json:"agent_version,omitempty"`
+	Hardware        *NodeHardwareProfile    `protobuf:"bytes,5,opt,name=hardware,proto3" json:"hardware,omitempty"`
+	LoadedOperators []*LoadedOperatorStatus `protobuf:"bytes,6,rep,name=loaded_operators,json=loadedOperators,proto3" json:"loaded_operators,omitempty"`
+	RuntimeStatus   string                  `protobuf:"bytes,7,opt,name=runtime_status,json=runtimeStatus,proto3" json:"runtime_status,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *RegisterRequest) Reset() {
+	*x = RegisterRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegisterRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegisterRequest) ProtoMessage() {}
+
+func (x *RegisterRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegisterRequest.ProtoReflect.Descriptor instead.
+func (*RegisterRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *RegisterRequest) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *RegisterRequest) GetHostname() string {
+	if x != nil {
+		return x.Hostname
+	}
+	return ""
+}
+
+func (x *RegisterRequest) GetIpAddr() string {
+	if x != nil {
+		return x.IpAddr
+	}
+	return ""
+}
+
+func (x *RegisterRequest) GetAgentVersion() string {
+	if x != nil {
+		return x.AgentVersion
+	}
+	return ""
+}
+
+func (x *RegisterRequest) GetHardware() *NodeHardwareProfile {
+	if x != nil {
+		return x.Hardware
+	}
+	return nil
+}
+
+func (x *RegisterRequest) GetLoadedOperators() []*LoadedOperatorStatus {
+	if x != nil {
+		return x.LoadedOperators
+	}
+	return nil
+}
+
+func (x *RegisterRequest) GetRuntimeStatus() string {
+	if x != nil {
+		return x.RuntimeStatus
+	}
+	return ""
+}
+
+type Heartbeat struct {
+	state            protoimpl.MessageState   `protogen:"open.v1"`
+	NodeId           string                   `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	TimestampMs      int64                    `protobuf:"varint,2,opt,name=timestamp_ms,json=timestampMs,proto3" json:"timestamp_ms,omitempty"`
+	HostMetrics      *HostMetrics             `protobuf:"bytes,3,opt,name=host_metrics,json=hostMetrics,proto3" json:"host_metrics,omitempty"`
+	RuntimeStatus    string                   `protobuf:"bytes,4,opt,name=runtime_status,json=runtimeStatus,proto3" json:"runtime_status,omitempty"`
+	LoadedOperators  []*LoadedOperatorStatus  `protobuf:"bytes,5,rep,name=loaded_operators,json=loadedOperators,proto3" json:"loaded_operators,omitempty"`
+	RunningPipelines []*RunningPipelineStatus `protobuf:"bytes,6,rep,name=running_pipelines,json=runningPipelines,proto3" json:"running_pipelines,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
 func (x *Heartbeat) Reset() {
 	*x = Heartbeat{}
-	mi := &file_agent_v1_agent_proto_msgTypes[8]
+	mi := &file_agent_v1_agent_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -699,7 +933,7 @@ func (x *Heartbeat) String() string {
 func (*Heartbeat) ProtoMessage() {}
 
 func (x *Heartbeat) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[8]
+	mi := &file_agent_v1_agent_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -712,7 +946,7 @@ func (x *Heartbeat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Heartbeat.ProtoReflect.Descriptor instead.
 func (*Heartbeat) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{8}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Heartbeat) GetNodeId() string {
@@ -729,13 +963,6 @@ func (x *Heartbeat) GetTimestampMs() int64 {
 	return 0
 }
 
-func (x *Heartbeat) GetRunningTasks() []*RunningTaskStatus {
-	if x != nil {
-		return x.RunningTasks
-	}
-	return nil
-}
-
 func (x *Heartbeat) GetHostMetrics() *HostMetrics {
 	if x != nil {
 		return x.HostMetrics
@@ -743,31 +970,54 @@ func (x *Heartbeat) GetHostMetrics() *HostMetrics {
 	return nil
 }
 
-type TaskAck struct {
+func (x *Heartbeat) GetRuntimeStatus() string {
+	if x != nil {
+		return x.RuntimeStatus
+	}
+	return ""
+}
+
+func (x *Heartbeat) GetLoadedOperators() []*LoadedOperatorStatus {
+	if x != nil {
+		return x.LoadedOperators
+	}
+	return nil
+}
+
+func (x *Heartbeat) GetRunningPipelines() []*RunningPipelineStatus {
+	if x != nil {
+		return x.RunningPipelines
+	}
+	return nil
+}
+
+type CommandAck struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	CommandId     string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
-	TaskId        string                 `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
-	Accepted      bool                   `protobuf:"varint,3,opt,name=accepted,proto3" json:"accepted,omitempty"`
-	ErrorMessage  string                 `protobuf:"bytes,4,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	TargetId      string                 `protobuf:"bytes,2,opt,name=target_id,json=targetId,proto3" json:"target_id,omitempty"`
+	Kind          string                 `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
+	Accepted      bool                   `protobuf:"varint,4,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	ErrorMessage  string                 `protobuf:"bytes,5,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	ActualVramMb  int32                  `protobuf:"varint,6,opt,name=actual_vram_mb,json=actualVramMb,proto3" json:"actual_vram_mb,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *TaskAck) Reset() {
-	*x = TaskAck{}
-	mi := &file_agent_v1_agent_proto_msgTypes[9]
+func (x *CommandAck) Reset() {
+	*x = CommandAck{}
+	mi := &file_agent_v1_agent_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *TaskAck) String() string {
+func (x *CommandAck) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*TaskAck) ProtoMessage() {}
+func (*CommandAck) ProtoMessage() {}
 
-func (x *TaskAck) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[9]
+func (x *CommandAck) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -778,46 +1028,61 @@ func (x *TaskAck) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use TaskAck.ProtoReflect.Descriptor instead.
-func (*TaskAck) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{9}
+// Deprecated: Use CommandAck.ProtoReflect.Descriptor instead.
+func (*CommandAck) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{11}
 }
 
-func (x *TaskAck) GetCommandId() string {
+func (x *CommandAck) GetCommandId() string {
 	if x != nil {
 		return x.CommandId
 	}
 	return ""
 }
 
-func (x *TaskAck) GetTaskId() string {
+func (x *CommandAck) GetTargetId() string {
 	if x != nil {
-		return x.TaskId
+		return x.TargetId
 	}
 	return ""
 }
 
-func (x *TaskAck) GetAccepted() bool {
+func (x *CommandAck) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *CommandAck) GetAccepted() bool {
 	if x != nil {
 		return x.Accepted
 	}
 	return false
 }
 
-func (x *TaskAck) GetErrorMessage() string {
+func (x *CommandAck) GetErrorMessage() string {
 	if x != nil {
 		return x.ErrorMessage
 	}
 	return ""
 }
 
+func (x *CommandAck) GetActualVramMb() int32 {
+	if x != nil {
+		return x.ActualVramMb
+	}
+	return 0
+}
+
 type PlatformDownstream struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Payload:
 	//
-	//	*PlatformDownstream_AssignTask
-	//	*PlatformDownstream_UpdateTask
-	//	*PlatformDownstream_RevokeTask
+	//	*PlatformDownstream_DeployOperator
+	//	*PlatformDownstream_UnloadOperator
+	//	*PlatformDownstream_UpsertPipeline
+	//	*PlatformDownstream_RemovePipeline
 	//	*PlatformDownstream_RenewLease
 	Payload       isPlatformDownstream_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
@@ -826,7 +1091,7 @@ type PlatformDownstream struct {
 
 func (x *PlatformDownstream) Reset() {
 	*x = PlatformDownstream{}
-	mi := &file_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_agent_v1_agent_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -838,7 +1103,7 @@ func (x *PlatformDownstream) String() string {
 func (*PlatformDownstream) ProtoMessage() {}
 
 func (x *PlatformDownstream) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_agent_v1_agent_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -851,7 +1116,7 @@ func (x *PlatformDownstream) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlatformDownstream.ProtoReflect.Descriptor instead.
 func (*PlatformDownstream) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{10}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *PlatformDownstream) GetPayload() isPlatformDownstream_Payload {
@@ -861,28 +1126,37 @@ func (x *PlatformDownstream) GetPayload() isPlatformDownstream_Payload {
 	return nil
 }
 
-func (x *PlatformDownstream) GetAssignTask() *AssignTaskCommand {
+func (x *PlatformDownstream) GetDeployOperator() *DeployOperatorCommand {
 	if x != nil {
-		if x, ok := x.Payload.(*PlatformDownstream_AssignTask); ok {
-			return x.AssignTask
+		if x, ok := x.Payload.(*PlatformDownstream_DeployOperator); ok {
+			return x.DeployOperator
 		}
 	}
 	return nil
 }
 
-func (x *PlatformDownstream) GetUpdateTask() *UpdateTaskCommand {
+func (x *PlatformDownstream) GetUnloadOperator() *UnloadOperatorCommand {
 	if x != nil {
-		if x, ok := x.Payload.(*PlatformDownstream_UpdateTask); ok {
-			return x.UpdateTask
+		if x, ok := x.Payload.(*PlatformDownstream_UnloadOperator); ok {
+			return x.UnloadOperator
 		}
 	}
 	return nil
 }
 
-func (x *PlatformDownstream) GetRevokeTask() *RevokeTaskCommand {
+func (x *PlatformDownstream) GetUpsertPipeline() *UpsertPipelineCommand {
 	if x != nil {
-		if x, ok := x.Payload.(*PlatformDownstream_RevokeTask); ok {
-			return x.RevokeTask
+		if x, ok := x.Payload.(*PlatformDownstream_UpsertPipeline); ok {
+			return x.UpsertPipeline
+		}
+	}
+	return nil
+}
+
+func (x *PlatformDownstream) GetRemovePipeline() *RemovePipelineCommand {
+	if x != nil {
+		if x, ok := x.Payload.(*PlatformDownstream_RemovePipeline); ok {
+			return x.RemovePipeline
 		}
 	}
 	return nil
@@ -901,63 +1175,64 @@ type isPlatformDownstream_Payload interface {
 	isPlatformDownstream_Payload()
 }
 
-type PlatformDownstream_AssignTask struct {
-	AssignTask *AssignTaskCommand `protobuf:"bytes,1,opt,name=assign_task,json=assignTask,proto3,oneof"`
+type PlatformDownstream_DeployOperator struct {
+	DeployOperator *DeployOperatorCommand `protobuf:"bytes,1,opt,name=deploy_operator,json=deployOperator,proto3,oneof"`
 }
 
-type PlatformDownstream_UpdateTask struct {
-	UpdateTask *UpdateTaskCommand `protobuf:"bytes,2,opt,name=update_task,json=updateTask,proto3,oneof"`
+type PlatformDownstream_UnloadOperator struct {
+	UnloadOperator *UnloadOperatorCommand `protobuf:"bytes,2,opt,name=unload_operator,json=unloadOperator,proto3,oneof"`
 }
 
-type PlatformDownstream_RevokeTask struct {
-	RevokeTask *RevokeTaskCommand `protobuf:"bytes,3,opt,name=revoke_task,json=revokeTask,proto3,oneof"`
+type PlatformDownstream_UpsertPipeline struct {
+	UpsertPipeline *UpsertPipelineCommand `protobuf:"bytes,3,opt,name=upsert_pipeline,json=upsertPipeline,proto3,oneof"`
+}
+
+type PlatformDownstream_RemovePipeline struct {
+	RemovePipeline *RemovePipelineCommand `protobuf:"bytes,4,opt,name=remove_pipeline,json=removePipeline,proto3,oneof"`
 }
 
 type PlatformDownstream_RenewLease struct {
-	RenewLease *RenewLeaseCommand `protobuf:"bytes,4,opt,name=renew_lease,json=renewLease,proto3,oneof"`
+	RenewLease *RenewLeaseCommand `protobuf:"bytes,5,opt,name=renew_lease,json=renewLease,proto3,oneof"`
 }
 
-func (*PlatformDownstream_AssignTask) isPlatformDownstream_Payload() {}
+func (*PlatformDownstream_DeployOperator) isPlatformDownstream_Payload() {}
 
-func (*PlatformDownstream_UpdateTask) isPlatformDownstream_Payload() {}
+func (*PlatformDownstream_UnloadOperator) isPlatformDownstream_Payload() {}
 
-func (*PlatformDownstream_RevokeTask) isPlatformDownstream_Payload() {}
+func (*PlatformDownstream_UpsertPipeline) isPlatformDownstream_Payload() {}
+
+func (*PlatformDownstream_RemovePipeline) isPlatformDownstream_Payload() {}
 
 func (*PlatformDownstream_RenewLease) isPlatformDownstream_Payload() {}
 
-type AssignTaskCommand struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	CommandId          string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
-	TaskId             string                 `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
-	CameraId           string                 `protobuf:"bytes,3,opt,name=camera_id,json=cameraId,proto3" json:"camera_id,omitempty"`
-	AlgorithmVersionId string                 `protobuf:"bytes,4,opt,name=algorithm_version_id,json=algorithmVersionId,proto3" json:"algorithm_version_id,omitempty"`
-	RuntimeKey         string                 `protobuf:"bytes,5,opt,name=runtime_key,json=runtimeKey,proto3" json:"runtime_key,omitempty"`
-	StreamUrl          string                 `protobuf:"bytes,6,opt,name=stream_url,json=streamUrl,proto3" json:"stream_url,omitempty"`
-	StreamProtocol     string                 `protobuf:"bytes,7,opt,name=stream_protocol,json=streamProtocol,proto3" json:"stream_protocol,omitempty"`
-	Rois               []*ROI                 `protobuf:"bytes,8,rep,name=rois,proto3" json:"rois,omitempty"`
-	AlgoParamsJson     string                 `protobuf:"bytes,9,opt,name=algo_params_json,json=algoParamsJson,proto3" json:"algo_params_json,omitempty"`
-	LeaseId            string                 `protobuf:"bytes,10,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
-	LeaseTtlSeconds    int32                  `protobuf:"varint,11,opt,name=lease_ttl_seconds,json=leaseTtlSeconds,proto3" json:"lease_ttl_seconds,omitempty"`
-	ConfigVersion      int64                  `protobuf:"varint,12,opt,name=config_version,json=configVersion,proto3" json:"config_version,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+type DeployOperatorCommand struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	CommandId         string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	OperatorVersionId string                 `protobuf:"bytes,2,opt,name=operator_version_id,json=operatorVersionId,proto3" json:"operator_version_id,omitempty"`
+	OperatorKey       string                 `protobuf:"bytes,3,opt,name=operator_key,json=operatorKey,proto3" json:"operator_key,omitempty"`
+	Version           string                 `protobuf:"bytes,4,opt,name=version,proto3" json:"version,omitempty"`
+	DownloadUrl       string                 `protobuf:"bytes,5,opt,name=download_url,json=downloadUrl,proto3" json:"download_url,omitempty"`
+	Sha256            string                 `protobuf:"bytes,6,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	EstimatedVramMb   int32                  `protobuf:"varint,7,opt,name=estimated_vram_mb,json=estimatedVramMb,proto3" json:"estimated_vram_mb,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
-func (x *AssignTaskCommand) Reset() {
-	*x = AssignTaskCommand{}
-	mi := &file_agent_v1_agent_proto_msgTypes[11]
+func (x *DeployOperatorCommand) Reset() {
+	*x = DeployOperatorCommand{}
+	mi := &file_agent_v1_agent_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *AssignTaskCommand) String() string {
+func (x *DeployOperatorCommand) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*AssignTaskCommand) ProtoMessage() {}
+func (*DeployOperatorCommand) ProtoMessage() {}
 
-func (x *AssignTaskCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[11]
+func (x *DeployOperatorCommand) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -968,195 +1243,481 @@ func (x *AssignTaskCommand) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use AssignTaskCommand.ProtoReflect.Descriptor instead.
-func (*AssignTaskCommand) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{11}
+// Deprecated: Use DeployOperatorCommand.ProtoReflect.Descriptor instead.
+func (*DeployOperatorCommand) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{13}
 }
 
-func (x *AssignTaskCommand) GetCommandId() string {
+func (x *DeployOperatorCommand) GetCommandId() string {
 	if x != nil {
 		return x.CommandId
 	}
 	return ""
 }
 
-func (x *AssignTaskCommand) GetTaskId() string {
+func (x *DeployOperatorCommand) GetOperatorVersionId() string {
+	if x != nil {
+		return x.OperatorVersionId
+	}
+	return ""
+}
+
+func (x *DeployOperatorCommand) GetOperatorKey() string {
+	if x != nil {
+		return x.OperatorKey
+	}
+	return ""
+}
+
+func (x *DeployOperatorCommand) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *DeployOperatorCommand) GetDownloadUrl() string {
+	if x != nil {
+		return x.DownloadUrl
+	}
+	return ""
+}
+
+func (x *DeployOperatorCommand) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *DeployOperatorCommand) GetEstimatedVramMb() int32 {
+	if x != nil {
+		return x.EstimatedVramMb
+	}
+	return 0
+}
+
+type UnloadOperatorCommand struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	CommandId         string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	OperatorVersionId string                 `protobuf:"bytes,2,opt,name=operator_version_id,json=operatorVersionId,proto3" json:"operator_version_id,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *UnloadOperatorCommand) Reset() {
+	*x = UnloadOperatorCommand{}
+	mi := &file_agent_v1_agent_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UnloadOperatorCommand) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UnloadOperatorCommand) ProtoMessage() {}
+
+func (x *UnloadOperatorCommand) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UnloadOperatorCommand.ProtoReflect.Descriptor instead.
+func (*UnloadOperatorCommand) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *UnloadOperatorCommand) GetCommandId() string {
+	if x != nil {
+		return x.CommandId
+	}
+	return ""
+}
+
+func (x *UnloadOperatorCommand) GetOperatorVersionId() string {
+	if x != nil {
+		return x.OperatorVersionId
+	}
+	return ""
+}
+
+type DAGNodeSpec struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	NodeId            string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	OperatorVersionId string                 `protobuf:"bytes,2,opt,name=operator_version_id,json=operatorVersionId,proto3" json:"operator_version_id,omitempty"`
+	ParamsJson        string                 `protobuf:"bytes,3,opt,name=params_json,json=paramsJson,proto3" json:"params_json,omitempty"`
+	RoiIds            []string               `protobuf:"bytes,4,rep,name=roi_ids,json=roiIds,proto3" json:"roi_ids,omitempty"`
+	MinConfidence     float32                `protobuf:"fixed32,5,opt,name=min_confidence,json=minConfidence,proto3" json:"min_confidence,omitempty"`
+	MaxFps            int32                  `protobuf:"varint,6,opt,name=max_fps,json=maxFps,proto3" json:"max_fps,omitempty"`
+	EmitOutput        bool                   `protobuf:"varint,7,opt,name=emit_output,json=emitOutput,proto3" json:"emit_output,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *DAGNodeSpec) Reset() {
+	*x = DAGNodeSpec{}
+	mi := &file_agent_v1_agent_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DAGNodeSpec) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DAGNodeSpec) ProtoMessage() {}
+
+func (x *DAGNodeSpec) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DAGNodeSpec.ProtoReflect.Descriptor instead.
+func (*DAGNodeSpec) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *DAGNodeSpec) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *DAGNodeSpec) GetOperatorVersionId() string {
+	if x != nil {
+		return x.OperatorVersionId
+	}
+	return ""
+}
+
+func (x *DAGNodeSpec) GetParamsJson() string {
+	if x != nil {
+		return x.ParamsJson
+	}
+	return ""
+}
+
+func (x *DAGNodeSpec) GetRoiIds() []string {
+	if x != nil {
+		return x.RoiIds
+	}
+	return nil
+}
+
+func (x *DAGNodeSpec) GetMinConfidence() float32 {
+	if x != nil {
+		return x.MinConfidence
+	}
+	return 0
+}
+
+func (x *DAGNodeSpec) GetMaxFps() int32 {
+	if x != nil {
+		return x.MaxFps
+	}
+	return 0
+}
+
+func (x *DAGNodeSpec) GetEmitOutput() bool {
+	if x != nil {
+		return x.EmitOutput
+	}
+	return false
+}
+
+type DAGEdgeSpec struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	FromNodeId    string                 `protobuf:"bytes,1,opt,name=from_node_id,json=fromNodeId,proto3" json:"from_node_id,omitempty"`
+	FromPort      string                 `protobuf:"bytes,2,opt,name=from_port,json=fromPort,proto3" json:"from_port,omitempty"`
+	ToNodeId      string                 `protobuf:"bytes,3,opt,name=to_node_id,json=toNodeId,proto3" json:"to_node_id,omitempty"`
+	ToPort        string                 `protobuf:"bytes,4,opt,name=to_port,json=toPort,proto3" json:"to_port,omitempty"`
+	FilterLabels  []string               `protobuf:"bytes,5,rep,name=filter_labels,json=filterLabels,proto3" json:"filter_labels,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DAGEdgeSpec) Reset() {
+	*x = DAGEdgeSpec{}
+	mi := &file_agent_v1_agent_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DAGEdgeSpec) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DAGEdgeSpec) ProtoMessage() {}
+
+func (x *DAGEdgeSpec) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DAGEdgeSpec.ProtoReflect.Descriptor instead.
+func (*DAGEdgeSpec) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *DAGEdgeSpec) GetFromNodeId() string {
+	if x != nil {
+		return x.FromNodeId
+	}
+	return ""
+}
+
+func (x *DAGEdgeSpec) GetFromPort() string {
+	if x != nil {
+		return x.FromPort
+	}
+	return ""
+}
+
+func (x *DAGEdgeSpec) GetToNodeId() string {
+	if x != nil {
+		return x.ToNodeId
+	}
+	return ""
+}
+
+func (x *DAGEdgeSpec) GetToPort() string {
+	if x != nil {
+		return x.ToPort
+	}
+	return ""
+}
+
+func (x *DAGEdgeSpec) GetFilterLabels() []string {
+	if x != nil {
+		return x.FilterLabels
+	}
+	return nil
+}
+
+type PipelineDAGSpec struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TargetFps     int32                  `protobuf:"varint,1,opt,name=target_fps,json=targetFps,proto3" json:"target_fps,omitempty"`
+	Rois          []*ROI                 `protobuf:"bytes,2,rep,name=rois,proto3" json:"rois,omitempty"`
+	Nodes         []*DAGNodeSpec         `protobuf:"bytes,3,rep,name=nodes,proto3" json:"nodes,omitempty"`
+	Edges         []*DAGEdgeSpec         `protobuf:"bytes,4,rep,name=edges,proto3" json:"edges,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PipelineDAGSpec) Reset() {
+	*x = PipelineDAGSpec{}
+	mi := &file_agent_v1_agent_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PipelineDAGSpec) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PipelineDAGSpec) ProtoMessage() {}
+
+func (x *PipelineDAGSpec) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PipelineDAGSpec.ProtoReflect.Descriptor instead.
+func (*PipelineDAGSpec) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *PipelineDAGSpec) GetTargetFps() int32 {
+	if x != nil {
+		return x.TargetFps
+	}
+	return 0
+}
+
+func (x *PipelineDAGSpec) GetRois() []*ROI {
+	if x != nil {
+		return x.Rois
+	}
+	return nil
+}
+
+func (x *PipelineDAGSpec) GetNodes() []*DAGNodeSpec {
+	if x != nil {
+		return x.Nodes
+	}
+	return nil
+}
+
+func (x *PipelineDAGSpec) GetEdges() []*DAGEdgeSpec {
+	if x != nil {
+		return x.Edges
+	}
+	return nil
+}
+
+type UpsertPipelineCommand struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	CommandId       string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	TaskId          string                 `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	CameraId        string                 `protobuf:"bytes,3,opt,name=camera_id,json=cameraId,proto3" json:"camera_id,omitempty"`
+	StreamUrl       string                 `protobuf:"bytes,4,opt,name=stream_url,json=streamUrl,proto3" json:"stream_url,omitempty"`
+	StreamProtocol  string                 `protobuf:"bytes,5,opt,name=stream_protocol,json=streamProtocol,proto3" json:"stream_protocol,omitempty"`
+	Dag             *PipelineDAGSpec       `protobuf:"bytes,6,opt,name=dag,proto3" json:"dag,omitempty"`
+	LeaseId         string                 `protobuf:"bytes,7,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
+	LeaseTtlSeconds int32                  `protobuf:"varint,8,opt,name=lease_ttl_seconds,json=leaseTtlSeconds,proto3" json:"lease_ttl_seconds,omitempty"`
+	ConfigVersion   int64                  `protobuf:"varint,9,opt,name=config_version,json=configVersion,proto3" json:"config_version,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *UpsertPipelineCommand) Reset() {
+	*x = UpsertPipelineCommand{}
+	mi := &file_agent_v1_agent_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpsertPipelineCommand) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpsertPipelineCommand) ProtoMessage() {}
+
+func (x *UpsertPipelineCommand) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpsertPipelineCommand.ProtoReflect.Descriptor instead.
+func (*UpsertPipelineCommand) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *UpsertPipelineCommand) GetCommandId() string {
+	if x != nil {
+		return x.CommandId
+	}
+	return ""
+}
+
+func (x *UpsertPipelineCommand) GetTaskId() string {
 	if x != nil {
 		return x.TaskId
 	}
 	return ""
 }
 
-func (x *AssignTaskCommand) GetCameraId() string {
+func (x *UpsertPipelineCommand) GetCameraId() string {
 	if x != nil {
 		return x.CameraId
 	}
 	return ""
 }
 
-func (x *AssignTaskCommand) GetAlgorithmVersionId() string {
-	if x != nil {
-		return x.AlgorithmVersionId
-	}
-	return ""
-}
-
-func (x *AssignTaskCommand) GetRuntimeKey() string {
-	if x != nil {
-		return x.RuntimeKey
-	}
-	return ""
-}
-
-func (x *AssignTaskCommand) GetStreamUrl() string {
+func (x *UpsertPipelineCommand) GetStreamUrl() string {
 	if x != nil {
 		return x.StreamUrl
 	}
 	return ""
 }
 
-func (x *AssignTaskCommand) GetStreamProtocol() string {
+func (x *UpsertPipelineCommand) GetStreamProtocol() string {
 	if x != nil {
 		return x.StreamProtocol
 	}
 	return ""
 }
 
-func (x *AssignTaskCommand) GetRois() []*ROI {
+func (x *UpsertPipelineCommand) GetDag() *PipelineDAGSpec {
 	if x != nil {
-		return x.Rois
+		return x.Dag
 	}
 	return nil
 }
 
-func (x *AssignTaskCommand) GetAlgoParamsJson() string {
-	if x != nil {
-		return x.AlgoParamsJson
-	}
-	return ""
-}
-
-func (x *AssignTaskCommand) GetLeaseId() string {
+func (x *UpsertPipelineCommand) GetLeaseId() string {
 	if x != nil {
 		return x.LeaseId
 	}
 	return ""
 }
 
-func (x *AssignTaskCommand) GetLeaseTtlSeconds() int32 {
+func (x *UpsertPipelineCommand) GetLeaseTtlSeconds() int32 {
 	if x != nil {
 		return x.LeaseTtlSeconds
 	}
 	return 0
 }
 
-func (x *AssignTaskCommand) GetConfigVersion() int64 {
+func (x *UpsertPipelineCommand) GetConfigVersion() int64 {
 	if x != nil {
 		return x.ConfigVersion
 	}
 	return 0
 }
 
-type UpdateTaskCommand struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	CommandId      string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
-	TaskId         string                 `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
-	Rois           []*ROI                 `protobuf:"bytes,3,rep,name=rois,proto3" json:"rois,omitempty"`
-	AlgoParamsJson string                 `protobuf:"bytes,4,opt,name=algo_params_json,json=algoParamsJson,proto3" json:"algo_params_json,omitempty"`
-	ConfigVersion  int64                  `protobuf:"varint,5,opt,name=config_version,json=configVersion,proto3" json:"config_version,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
-}
-
-func (x *UpdateTaskCommand) Reset() {
-	*x = UpdateTaskCommand{}
-	mi := &file_agent_v1_agent_proto_msgTypes[12]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *UpdateTaskCommand) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*UpdateTaskCommand) ProtoMessage() {}
-
-func (x *UpdateTaskCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[12]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use UpdateTaskCommand.ProtoReflect.Descriptor instead.
-func (*UpdateTaskCommand) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{12}
-}
-
-func (x *UpdateTaskCommand) GetCommandId() string {
-	if x != nil {
-		return x.CommandId
-	}
-	return ""
-}
-
-func (x *UpdateTaskCommand) GetTaskId() string {
-	if x != nil {
-		return x.TaskId
-	}
-	return ""
-}
-
-func (x *UpdateTaskCommand) GetRois() []*ROI {
-	if x != nil {
-		return x.Rois
-	}
-	return nil
-}
-
-func (x *UpdateTaskCommand) GetAlgoParamsJson() string {
-	if x != nil {
-		return x.AlgoParamsJson
-	}
-	return ""
-}
-
-func (x *UpdateTaskCommand) GetConfigVersion() int64 {
-	if x != nil {
-		return x.ConfigVersion
-	}
-	return 0
-}
-
-type RevokeTaskCommand struct {
+type RemovePipelineCommand struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	CommandId     string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
 	TaskId        string                 `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
-	Reason        string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	CameraId      string                 `protobuf:"bytes,3,opt,name=camera_id,json=cameraId,proto3" json:"camera_id,omitempty"`
+	Reason        string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *RevokeTaskCommand) Reset() {
-	*x = RevokeTaskCommand{}
-	mi := &file_agent_v1_agent_proto_msgTypes[13]
+func (x *RemovePipelineCommand) Reset() {
+	*x = RemovePipelineCommand{}
+	mi := &file_agent_v1_agent_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *RevokeTaskCommand) String() string {
+func (x *RemovePipelineCommand) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*RevokeTaskCommand) ProtoMessage() {}
+func (*RemovePipelineCommand) ProtoMessage() {}
 
-func (x *RevokeTaskCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[13]
+func (x *RemovePipelineCommand) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1167,26 +1728,33 @@ func (x *RevokeTaskCommand) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use RevokeTaskCommand.ProtoReflect.Descriptor instead.
-func (*RevokeTaskCommand) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{13}
+// Deprecated: Use RemovePipelineCommand.ProtoReflect.Descriptor instead.
+func (*RemovePipelineCommand) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{19}
 }
 
-func (x *RevokeTaskCommand) GetCommandId() string {
+func (x *RemovePipelineCommand) GetCommandId() string {
 	if x != nil {
 		return x.CommandId
 	}
 	return ""
 }
 
-func (x *RevokeTaskCommand) GetTaskId() string {
+func (x *RemovePipelineCommand) GetTaskId() string {
 	if x != nil {
 		return x.TaskId
 	}
 	return ""
 }
 
-func (x *RevokeTaskCommand) GetReason() string {
+func (x *RemovePipelineCommand) GetCameraId() string {
+	if x != nil {
+		return x.CameraId
+	}
+	return ""
+}
+
+func (x *RemovePipelineCommand) GetReason() string {
 	if x != nil {
 		return x.Reason
 	}
@@ -1196,16 +1764,17 @@ func (x *RevokeTaskCommand) GetReason() string {
 type RenewLeaseCommand struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	TaskId             string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
-	LeaseId            string                 `protobuf:"bytes,2,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
-	LeaseTtlSeconds    int32                  `protobuf:"varint,3,opt,name=lease_ttl_seconds,json=leaseTtlSeconds,proto3" json:"lease_ttl_seconds,omitempty"`
-	RefreshedStreamUrl string                 `protobuf:"bytes,4,opt,name=refreshed_stream_url,json=refreshedStreamUrl,proto3" json:"refreshed_stream_url,omitempty"`
+	CameraId           string                 `protobuf:"bytes,2,opt,name=camera_id,json=cameraId,proto3" json:"camera_id,omitempty"`
+	LeaseId            string                 `protobuf:"bytes,3,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
+	LeaseTtlSeconds    int32                  `protobuf:"varint,4,opt,name=lease_ttl_seconds,json=leaseTtlSeconds,proto3" json:"lease_ttl_seconds,omitempty"`
+	RefreshedStreamUrl string                 `protobuf:"bytes,5,opt,name=refreshed_stream_url,json=refreshedStreamUrl,proto3" json:"refreshed_stream_url,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
 
 func (x *RenewLeaseCommand) Reset() {
 	*x = RenewLeaseCommand{}
-	mi := &file_agent_v1_agent_proto_msgTypes[14]
+	mi := &file_agent_v1_agent_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1217,7 +1786,7 @@ func (x *RenewLeaseCommand) String() string {
 func (*RenewLeaseCommand) ProtoMessage() {}
 
 func (x *RenewLeaseCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[14]
+	mi := &file_agent_v1_agent_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1230,12 +1799,19 @@ func (x *RenewLeaseCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenewLeaseCommand.ProtoReflect.Descriptor instead.
 func (*RenewLeaseCommand) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{14}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *RenewLeaseCommand) GetTaskId() string {
 	if x != nil {
 		return x.TaskId
+	}
+	return ""
+}
+
+func (x *RenewLeaseCommand) GetCameraId() string {
+	if x != nil {
+		return x.CameraId
 	}
 	return ""
 }
@@ -1271,7 +1847,7 @@ type LiveFrameBatch struct {
 
 func (x *LiveFrameBatch) Reset() {
 	*x = LiveFrameBatch{}
-	mi := &file_agent_v1_agent_proto_msgTypes[15]
+	mi := &file_agent_v1_agent_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1283,7 +1859,7 @@ func (x *LiveFrameBatch) String() string {
 func (*LiveFrameBatch) ProtoMessage() {}
 
 func (x *LiveFrameBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[15]
+	mi := &file_agent_v1_agent_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1296,7 +1872,7 @@ func (x *LiveFrameBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LiveFrameBatch.ProtoReflect.Descriptor instead.
 func (*LiveFrameBatch) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{15}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *LiveFrameBatch) GetNodeId() string {
@@ -1322,7 +1898,7 @@ type StreamAck struct {
 
 func (x *StreamAck) Reset() {
 	*x = StreamAck{}
-	mi := &file_agent_v1_agent_proto_msgTypes[16]
+	mi := &file_agent_v1_agent_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1334,7 +1910,7 @@ func (x *StreamAck) String() string {
 func (*StreamAck) ProtoMessage() {}
 
 func (x *StreamAck) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[16]
+	mi := &file_agent_v1_agent_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1347,7 +1923,7 @@ func (x *StreamAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamAck.ProtoReflect.Descriptor instead.
 func (*StreamAck) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{16}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *StreamAck) GetReceivedFrames() int64 {
@@ -1368,7 +1944,7 @@ type BufferedEvent struct {
 
 func (x *BufferedEvent) Reset() {
 	*x = BufferedEvent{}
-	mi := &file_agent_v1_agent_proto_msgTypes[17]
+	mi := &file_agent_v1_agent_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1380,7 +1956,7 @@ func (x *BufferedEvent) String() string {
 func (*BufferedEvent) ProtoMessage() {}
 
 func (x *BufferedEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[17]
+	mi := &file_agent_v1_agent_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1393,7 +1969,7 @@ func (x *BufferedEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BufferedEvent.ProtoReflect.Descriptor instead.
 func (*BufferedEvent) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{17}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *BufferedEvent) GetEventId() string {
@@ -1428,7 +2004,7 @@ type EventAck struct {
 
 func (x *EventAck) Reset() {
 	*x = EventAck{}
-	mi := &file_agent_v1_agent_proto_msgTypes[18]
+	mi := &file_agent_v1_agent_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1440,7 +2016,7 @@ func (x *EventAck) String() string {
 func (*EventAck) ProtoMessage() {}
 
 func (x *EventAck) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[18]
+	mi := &file_agent_v1_agent_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1453,7 +2029,7 @@ func (x *EventAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventAck.ProtoReflect.Descriptor instead.
 func (*EventAck) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{18}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *EventAck) GetEventId() string {
@@ -1484,13 +2060,12 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x14agent/v1/agent.proto\x12\x0eaegis.agent.v1\"#\n" +
 	"\x05Point\x12\f\n" +
 	"\x01x\x18\x01 \x01(\x02R\x01x\x12\f\n" +
-	"\x01y\x18\x02 \x01(\x02R\x01y\"\x9f\x01\n" +
+	"\x01y\x18\x02 \x01(\x02R\x01y\"z\n" +
 	"\x03ROI\x12\x15\n" +
 	"\x06roi_id\x18\x01 \x01(\tR\x05roiId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x19\n" +
 	"\broi_type\x18\x03 \x01(\tR\aroiType\x12-\n" +
-	"\x06points\x18\x04 \x03(\v2\x15.aegis.agent.v1.PointR\x06points\x12#\n" +
-	"\rtarget_labels\x18\x05 \x03(\tR\ftargetLabels\"\x9b\x02\n" +
+	"\x06points\x18\x04 \x03(\v2\x15.aegis.agent.v1.PointR\x06points\"\xf5\x02\n" +
 	"\tDetection\x12\x12\n" +
 	"\x04bbox\x18\x01 \x03(\x02R\x04bbox\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x1e\n" +
@@ -1502,41 +2077,49 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"isAbnormal\x12I\n" +
 	"\n" +
 	"attributes\x18\x06 \x03(\v2).aegis.agent.v1.Detection.AttributesEntryR\n" +
-	"attributes\x1a=\n" +
+	"attributes\x12(\n" +
+	"\x10pipeline_node_id\x18\a \x01(\tR\x0epipelineNodeId\x12.\n" +
+	"\x13operator_version_id\x18\b \x01(\tR\x11operatorVersionId\x1a=\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe2\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd7\x02\n" +
 	"\x0eDetectionFrame\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x1b\n" +
-	"\tcamera_id\x18\x02 \x01(\tR\bcameraId\x120\n" +
-	"\x14algorithm_version_id\x18\x03 \x01(\tR\x12algorithmVersionId\x12!\n" +
-	"\ftimestamp_ms\x18\x04 \x01(\x03R\vtimestampMs\x12\x1f\n" +
-	"\vframe_width\x18\x05 \x01(\x05R\n" +
+	"\tcamera_id\x18\x02 \x01(\tR\bcameraId\x12!\n" +
+	"\ftimestamp_ms\x18\x03 \x01(\x03R\vtimestampMs\x12\x1f\n" +
+	"\vframe_width\x18\x04 \x01(\x05R\n" +
 	"frameWidth\x12!\n" +
-	"\fframe_height\x18\x06 \x01(\x05R\vframeHeight\x12!\n" +
-	"\fis_heartbeat\x18\a \x01(\bR\visHeartbeat\x129\n" +
+	"\fframe_height\x18\x05 \x01(\x05R\vframeHeight\x12!\n" +
+	"\fis_heartbeat\x18\x06 \x01(\bR\visHeartbeat\x129\n" +
 	"\n" +
-	"detections\x18\b \x03(\v2\x19.aegis.agent.v1.DetectionR\n" +
+	"detections\x18\a \x03(\v2\x19.aegis.agent.v1.DetectionR\n" +
 	"detections\x12#\n" +
-	"\rsnapshot_jpeg\x18\t \x01(\fR\fsnapshotJpeg\"\xca\x01\n" +
-	"\rAgentUpstream\x12=\n" +
-	"\bregister\x18\x01 \x01(\v2\x1f.aegis.agent.v1.RegisterRequestH\x00R\bregister\x129\n" +
-	"\theartbeat\x18\x02 \x01(\v2\x19.aegis.agent.v1.HeartbeatH\x00R\theartbeat\x124\n" +
-	"\btask_ack\x18\x03 \x01(\v2\x17.aegis.agent.v1.TaskAckH\x00R\ataskAckB\t\n" +
-	"\apayload\"\xc4\x01\n" +
-	"\x0fRegisterRequest\x12\x17\n" +
-	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1a\n" +
-	"\bhostname\x18\x02 \x01(\tR\bhostname\x12\x17\n" +
-	"\aip_addr\x18\x03 \x01(\tR\x06ipAddr\x12!\n" +
-	"\fruntime_keys\x18\x04 \x03(\tR\vruntimeKeys\x12\x1b\n" +
-	"\tmax_tasks\x18\x05 \x01(\x05R\bmaxTasks\x12#\n" +
-	"\ragent_version\x18\x06 \x01(\tR\fagentVersion\"\x95\x01\n" +
-	"\x11RunningTaskStatus\x12\x17\n" +
-	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x1f\n" +
-	"\vruntime_key\x18\x02 \x01(\tR\n" +
-	"runtimeKey\x12!\n" +
-	"\factual_state\x18\x03 \x01(\tR\vactualState\x12#\n" +
-	"\rerror_message\x18\x04 \x01(\tR\ferrorMessage\"\xdb\x01\n" +
+	"\rsnapshot_jpeg\x18\b \x01(\fR\fsnapshotJpeg\x12%\n" +
+	"\x0econfig_version\x18\t \x01(\x03R\rconfigVersion\"\xad\x02\n" +
+	"\x13NodeHardwareProfile\x12\x12\n" +
+	"\x04arch\x18\x01 \x01(\tR\x04arch\x12 \n" +
+	"\vaccelerator\x18\x02 \x01(\tR\vaccelerator\x12\x1b\n" +
+	"\tgpu_model\x18\x03 \x01(\tR\bgpuModel\x12!\n" +
+	"\fcuda_version\x18\x04 \x01(\tR\vcudaVersion\x12.\n" +
+	"\x13runtime_api_version\x18\x05 \x01(\tR\x11runtimeApiVersion\x12\"\n" +
+	"\rvram_total_mb\x18\x06 \x01(\x05R\vvramTotalMb\x12 \n" +
+	"\fvram_free_mb\x18\a \x01(\x05R\n" +
+	"vramFreeMb\x12*\n" +
+	"\x11max_video_streams\x18\b \x01(\x05R\x0fmaxVideoStreams\"\x81\x02\n" +
+	"\x14LoadedOperatorStatus\x12.\n" +
+	"\x13operator_version_id\x18\x01 \x01(\tR\x11operatorVersionId\x12!\n" +
+	"\foperator_key\x18\x02 \x01(\tR\voperatorKey\x12\x18\n" +
+	"\aversion\x18\x03 \x01(\tR\aversion\x12\x14\n" +
+	"\x05state\x18\x04 \x01(\tR\x05state\x12$\n" +
+	"\x0eactual_vram_mb\x18\x05 \x01(\x05R\factualVramMb\x12\x1b\n" +
+	"\tref_count\x18\x06 \x01(\x05R\brefCount\x12#\n" +
+	"\rerror_message\x18\a \x01(\tR\ferrorMessage\"\xbc\x01\n" +
+	"\x15RunningPipelineStatus\x12\x17\n" +
+	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x1b\n" +
+	"\tcamera_id\x18\x02 \x01(\tR\bcameraId\x12!\n" +
+	"\factual_state\x18\x03 \x01(\tR\vactualState\x12%\n" +
+	"\x0econfig_version\x18\x04 \x01(\x03R\rconfigVersion\x12#\n" +
+	"\rerror_message\x18\x05 \x01(\tR\ferrorMessage\"\xa1\x02\n" +
 	"\vHostMetrics\x12\x1f\n" +
 	"\vcpu_percent\x18\x01 \x01(\x02R\n" +
 	"cpuPercent\x12%\n" +
@@ -1546,62 +2129,109 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x12gpu_memory_percent\x18\x04 \x01(\x02R\x10gpuMemoryPercent\x12\x17\n" +
 	"\ahas_gpu\x18\x05 \x01(\bR\x06hasGpu\x12\x1c\n" +
 	"\n" +
-	"gpu_temp_c\x18\x06 \x01(\x02R\bgpuTempC\"\xcf\x01\n" +
+	"gpu_temp_c\x18\x06 \x01(\x02R\bgpuTempC\x12\"\n" +
+	"\rvram_total_mb\x18\a \x01(\x05R\vvramTotalMb\x12 \n" +
+	"\fvram_free_mb\x18\b \x01(\x05R\n" +
+	"vramFreeMb\"\xd3\x01\n" +
+	"\rAgentUpstream\x12=\n" +
+	"\bregister\x18\x01 \x01(\v2\x1f.aegis.agent.v1.RegisterRequestH\x00R\bregister\x129\n" +
+	"\theartbeat\x18\x02 \x01(\v2\x19.aegis.agent.v1.HeartbeatH\x00R\theartbeat\x12=\n" +
+	"\vcommand_ack\x18\x03 \x01(\v2\x1a.aegis.agent.v1.CommandAckH\x00R\n" +
+	"commandAckB\t\n" +
+	"\apayload\"\xbd\x02\n" +
+	"\x0fRegisterRequest\x12\x17\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1a\n" +
+	"\bhostname\x18\x02 \x01(\tR\bhostname\x12\x17\n" +
+	"\aip_addr\x18\x03 \x01(\tR\x06ipAddr\x12#\n" +
+	"\ragent_version\x18\x04 \x01(\tR\fagentVersion\x12?\n" +
+	"\bhardware\x18\x05 \x01(\v2#.aegis.agent.v1.NodeHardwareProfileR\bhardware\x12O\n" +
+	"\x10loaded_operators\x18\x06 \x03(\v2$.aegis.agent.v1.LoadedOperatorStatusR\x0floadedOperators\x12%\n" +
+	"\x0eruntime_status\x18\a \x01(\tR\rruntimeStatus\"\xd3\x02\n" +
 	"\tHeartbeat\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12!\n" +
-	"\ftimestamp_ms\x18\x02 \x01(\x03R\vtimestampMs\x12F\n" +
-	"\rrunning_tasks\x18\x03 \x03(\v2!.aegis.agent.v1.RunningTaskStatusR\frunningTasks\x12>\n" +
-	"\fhost_metrics\x18\x04 \x01(\v2\x1b.aegis.agent.v1.HostMetricsR\vhostMetrics\"\x82\x01\n" +
-	"\aTaskAck\x12\x1d\n" +
+	"\ftimestamp_ms\x18\x02 \x01(\x03R\vtimestampMs\x12>\n" +
+	"\fhost_metrics\x18\x03 \x01(\v2\x1b.aegis.agent.v1.HostMetricsR\vhostMetrics\x12%\n" +
+	"\x0eruntime_status\x18\x04 \x01(\tR\rruntimeStatus\x12O\n" +
+	"\x10loaded_operators\x18\x05 \x03(\v2$.aegis.agent.v1.LoadedOperatorStatusR\x0floadedOperators\x12R\n" +
+	"\x11running_pipelines\x18\x06 \x03(\v2%.aegis.agent.v1.RunningPipelineStatusR\x10runningPipelines\"\xc3\x01\n" +
 	"\n" +
-	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x17\n" +
-	"\atask_id\x18\x02 \x01(\tR\x06taskId\x12\x1a\n" +
-	"\baccepted\x18\x03 \x01(\bR\baccepted\x12#\n" +
-	"\rerror_message\x18\x04 \x01(\tR\ferrorMessage\"\xb7\x02\n" +
-	"\x12PlatformDownstream\x12D\n" +
-	"\vassign_task\x18\x01 \x01(\v2!.aegis.agent.v1.AssignTaskCommandH\x00R\n" +
-	"assignTask\x12D\n" +
-	"\vupdate_task\x18\x02 \x01(\v2!.aegis.agent.v1.UpdateTaskCommandH\x00R\n" +
-	"updateTask\x12D\n" +
-	"\vrevoke_task\x18\x03 \x01(\v2!.aegis.agent.v1.RevokeTaskCommandH\x00R\n" +
-	"revokeTask\x12D\n" +
-	"\vrenew_lease\x18\x04 \x01(\v2!.aegis.agent.v1.RenewLeaseCommandH\x00R\n" +
+	"CommandAck\x12\x1d\n" +
+	"\n" +
+	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x1b\n" +
+	"\ttarget_id\x18\x02 \x01(\tR\btargetId\x12\x12\n" +
+	"\x04kind\x18\x03 \x01(\tR\x04kind\x12\x1a\n" +
+	"\baccepted\x18\x04 \x01(\bR\baccepted\x12#\n" +
+	"\rerror_message\x18\x05 \x01(\tR\ferrorMessage\x12$\n" +
+	"\x0eactual_vram_mb\x18\x06 \x01(\x05R\factualVramMb\"\xad\x03\n" +
+	"\x12PlatformDownstream\x12P\n" +
+	"\x0fdeploy_operator\x18\x01 \x01(\v2%.aegis.agent.v1.DeployOperatorCommandH\x00R\x0edeployOperator\x12P\n" +
+	"\x0funload_operator\x18\x02 \x01(\v2%.aegis.agent.v1.UnloadOperatorCommandH\x00R\x0eunloadOperator\x12P\n" +
+	"\x0fupsert_pipeline\x18\x03 \x01(\v2%.aegis.agent.v1.UpsertPipelineCommandH\x00R\x0eupsertPipeline\x12P\n" +
+	"\x0fremove_pipeline\x18\x04 \x01(\v2%.aegis.agent.v1.RemovePipelineCommandH\x00R\x0eremovePipeline\x12D\n" +
+	"\vrenew_lease\x18\x05 \x01(\v2!.aegis.agent.v1.RenewLeaseCommandH\x00R\n" +
 	"renewLeaseB\t\n" +
-	"\apayload\"\xc4\x03\n" +
-	"\x11AssignTaskCommand\x12\x1d\n" +
+	"\apayload\"\x8a\x02\n" +
+	"\x15DeployOperatorCommand\x12\x1d\n" +
+	"\n" +
+	"command_id\x18\x01 \x01(\tR\tcommandId\x12.\n" +
+	"\x13operator_version_id\x18\x02 \x01(\tR\x11operatorVersionId\x12!\n" +
+	"\foperator_key\x18\x03 \x01(\tR\voperatorKey\x12\x18\n" +
+	"\aversion\x18\x04 \x01(\tR\aversion\x12!\n" +
+	"\fdownload_url\x18\x05 \x01(\tR\vdownloadUrl\x12\x16\n" +
+	"\x06sha256\x18\x06 \x01(\tR\x06sha256\x12*\n" +
+	"\x11estimated_vram_mb\x18\a \x01(\x05R\x0festimatedVramMb\"f\n" +
+	"\x15UnloadOperatorCommand\x12\x1d\n" +
+	"\n" +
+	"command_id\x18\x01 \x01(\tR\tcommandId\x12.\n" +
+	"\x13operator_version_id\x18\x02 \x01(\tR\x11operatorVersionId\"\xf1\x01\n" +
+	"\vDAGNodeSpec\x12\x17\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12.\n" +
+	"\x13operator_version_id\x18\x02 \x01(\tR\x11operatorVersionId\x12\x1f\n" +
+	"\vparams_json\x18\x03 \x01(\tR\n" +
+	"paramsJson\x12\x17\n" +
+	"\aroi_ids\x18\x04 \x03(\tR\x06roiIds\x12%\n" +
+	"\x0emin_confidence\x18\x05 \x01(\x02R\rminConfidence\x12\x17\n" +
+	"\amax_fps\x18\x06 \x01(\x05R\x06maxFps\x12\x1f\n" +
+	"\vemit_output\x18\a \x01(\bR\n" +
+	"emitOutput\"\xa8\x01\n" +
+	"\vDAGEdgeSpec\x12 \n" +
+	"\ffrom_node_id\x18\x01 \x01(\tR\n" +
+	"fromNodeId\x12\x1b\n" +
+	"\tfrom_port\x18\x02 \x01(\tR\bfromPort\x12\x1c\n" +
+	"\n" +
+	"to_node_id\x18\x03 \x01(\tR\btoNodeId\x12\x17\n" +
+	"\ato_port\x18\x04 \x01(\tR\x06toPort\x12#\n" +
+	"\rfilter_labels\x18\x05 \x03(\tR\ffilterLabels\"\xbf\x01\n" +
+	"\x0fPipelineDAGSpec\x12\x1d\n" +
+	"\n" +
+	"target_fps\x18\x01 \x01(\x05R\ttargetFps\x12'\n" +
+	"\x04rois\x18\x02 \x03(\v2\x13.aegis.agent.v1.ROIR\x04rois\x121\n" +
+	"\x05nodes\x18\x03 \x03(\v2\x1b.aegis.agent.v1.DAGNodeSpecR\x05nodes\x121\n" +
+	"\x05edges\x18\x04 \x03(\v2\x1b.aegis.agent.v1.DAGEdgeSpecR\x05edges\"\xd5\x02\n" +
+	"\x15UpsertPipelineCommand\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x17\n" +
 	"\atask_id\x18\x02 \x01(\tR\x06taskId\x12\x1b\n" +
-	"\tcamera_id\x18\x03 \x01(\tR\bcameraId\x120\n" +
-	"\x14algorithm_version_id\x18\x04 \x01(\tR\x12algorithmVersionId\x12\x1f\n" +
-	"\vruntime_key\x18\x05 \x01(\tR\n" +
-	"runtimeKey\x12\x1d\n" +
+	"\tcamera_id\x18\x03 \x01(\tR\bcameraId\x12\x1d\n" +
 	"\n" +
-	"stream_url\x18\x06 \x01(\tR\tstreamUrl\x12'\n" +
-	"\x0fstream_protocol\x18\a \x01(\tR\x0estreamProtocol\x12'\n" +
-	"\x04rois\x18\b \x03(\v2\x13.aegis.agent.v1.ROIR\x04rois\x12(\n" +
-	"\x10algo_params_json\x18\t \x01(\tR\x0ealgoParamsJson\x12\x19\n" +
-	"\blease_id\x18\n" +
-	" \x01(\tR\aleaseId\x12*\n" +
-	"\x11lease_ttl_seconds\x18\v \x01(\x05R\x0fleaseTtlSeconds\x12%\n" +
-	"\x0econfig_version\x18\f \x01(\x03R\rconfigVersion\"\xc5\x01\n" +
-	"\x11UpdateTaskCommand\x12\x1d\n" +
+	"stream_url\x18\x04 \x01(\tR\tstreamUrl\x12'\n" +
+	"\x0fstream_protocol\x18\x05 \x01(\tR\x0estreamProtocol\x121\n" +
+	"\x03dag\x18\x06 \x01(\v2\x1f.aegis.agent.v1.PipelineDAGSpecR\x03dag\x12\x19\n" +
+	"\blease_id\x18\a \x01(\tR\aleaseId\x12*\n" +
+	"\x11lease_ttl_seconds\x18\b \x01(\x05R\x0fleaseTtlSeconds\x12%\n" +
+	"\x0econfig_version\x18\t \x01(\x03R\rconfigVersion\"\x84\x01\n" +
+	"\x15RemovePipelineCommand\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x17\n" +
-	"\atask_id\x18\x02 \x01(\tR\x06taskId\x12'\n" +
-	"\x04rois\x18\x03 \x03(\v2\x13.aegis.agent.v1.ROIR\x04rois\x12(\n" +
-	"\x10algo_params_json\x18\x04 \x01(\tR\x0ealgoParamsJson\x12%\n" +
-	"\x0econfig_version\x18\x05 \x01(\x03R\rconfigVersion\"c\n" +
-	"\x11RevokeTaskCommand\x12\x1d\n" +
-	"\n" +
-	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x17\n" +
-	"\atask_id\x18\x02 \x01(\tR\x06taskId\x12\x16\n" +
-	"\x06reason\x18\x03 \x01(\tR\x06reason\"\xa5\x01\n" +
+	"\atask_id\x18\x02 \x01(\tR\x06taskId\x12\x1b\n" +
+	"\tcamera_id\x18\x03 \x01(\tR\bcameraId\x12\x16\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\"\xc2\x01\n" +
 	"\x11RenewLeaseCommand\x12\x17\n" +
-	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x19\n" +
-	"\blease_id\x18\x02 \x01(\tR\aleaseId\x12*\n" +
-	"\x11lease_ttl_seconds\x18\x03 \x01(\x05R\x0fleaseTtlSeconds\x120\n" +
-	"\x14refreshed_stream_url\x18\x04 \x01(\tR\x12refreshedStreamUrl\"a\n" +
+	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x1b\n" +
+	"\tcamera_id\x18\x02 \x01(\tR\bcameraId\x12\x19\n" +
+	"\blease_id\x18\x03 \x01(\tR\aleaseId\x12*\n" +
+	"\x11lease_ttl_seconds\x18\x04 \x01(\x05R\x0fleaseTtlSeconds\x120\n" +
+	"\x14refreshed_stream_url\x18\x05 \x01(\tR\x12refreshedStreamUrl\"a\n" +
 	"\x0eLiveFrameBatch\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x126\n" +
 	"\x06frames\x18\x02 \x03(\v2\x1e.aegis.agent.v1.DetectionFrameR\x06frames\"4\n" +
@@ -1633,57 +2263,69 @@ func file_agent_v1_agent_proto_rawDescGZIP() []byte {
 	return file_agent_v1_agent_proto_rawDescData
 }
 
-var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_agent_v1_agent_proto_goTypes = []any{
-	(*Point)(nil),              // 0: aegis.agent.v1.Point
-	(*ROI)(nil),                // 1: aegis.agent.v1.ROI
-	(*Detection)(nil),          // 2: aegis.agent.v1.Detection
-	(*DetectionFrame)(nil),     // 3: aegis.agent.v1.DetectionFrame
-	(*AgentUpstream)(nil),      // 4: aegis.agent.v1.AgentUpstream
-	(*RegisterRequest)(nil),    // 5: aegis.agent.v1.RegisterRequest
-	(*RunningTaskStatus)(nil),  // 6: aegis.agent.v1.RunningTaskStatus
-	(*HostMetrics)(nil),        // 7: aegis.agent.v1.HostMetrics
-	(*Heartbeat)(nil),          // 8: aegis.agent.v1.Heartbeat
-	(*TaskAck)(nil),            // 9: aegis.agent.v1.TaskAck
-	(*PlatformDownstream)(nil), // 10: aegis.agent.v1.PlatformDownstream
-	(*AssignTaskCommand)(nil),  // 11: aegis.agent.v1.AssignTaskCommand
-	(*UpdateTaskCommand)(nil),  // 12: aegis.agent.v1.UpdateTaskCommand
-	(*RevokeTaskCommand)(nil),  // 13: aegis.agent.v1.RevokeTaskCommand
-	(*RenewLeaseCommand)(nil),  // 14: aegis.agent.v1.RenewLeaseCommand
-	(*LiveFrameBatch)(nil),     // 15: aegis.agent.v1.LiveFrameBatch
-	(*StreamAck)(nil),          // 16: aegis.agent.v1.StreamAck
-	(*BufferedEvent)(nil),      // 17: aegis.agent.v1.BufferedEvent
-	(*EventAck)(nil),           // 18: aegis.agent.v1.EventAck
-	nil,                        // 19: aegis.agent.v1.Detection.AttributesEntry
+	(*Point)(nil),                 // 0: aegis.agent.v1.Point
+	(*ROI)(nil),                   // 1: aegis.agent.v1.ROI
+	(*Detection)(nil),             // 2: aegis.agent.v1.Detection
+	(*DetectionFrame)(nil),        // 3: aegis.agent.v1.DetectionFrame
+	(*NodeHardwareProfile)(nil),   // 4: aegis.agent.v1.NodeHardwareProfile
+	(*LoadedOperatorStatus)(nil),  // 5: aegis.agent.v1.LoadedOperatorStatus
+	(*RunningPipelineStatus)(nil), // 6: aegis.agent.v1.RunningPipelineStatus
+	(*HostMetrics)(nil),           // 7: aegis.agent.v1.HostMetrics
+	(*AgentUpstream)(nil),         // 8: aegis.agent.v1.AgentUpstream
+	(*RegisterRequest)(nil),       // 9: aegis.agent.v1.RegisterRequest
+	(*Heartbeat)(nil),             // 10: aegis.agent.v1.Heartbeat
+	(*CommandAck)(nil),            // 11: aegis.agent.v1.CommandAck
+	(*PlatformDownstream)(nil),    // 12: aegis.agent.v1.PlatformDownstream
+	(*DeployOperatorCommand)(nil), // 13: aegis.agent.v1.DeployOperatorCommand
+	(*UnloadOperatorCommand)(nil), // 14: aegis.agent.v1.UnloadOperatorCommand
+	(*DAGNodeSpec)(nil),           // 15: aegis.agent.v1.DAGNodeSpec
+	(*DAGEdgeSpec)(nil),           // 16: aegis.agent.v1.DAGEdgeSpec
+	(*PipelineDAGSpec)(nil),       // 17: aegis.agent.v1.PipelineDAGSpec
+	(*UpsertPipelineCommand)(nil), // 18: aegis.agent.v1.UpsertPipelineCommand
+	(*RemovePipelineCommand)(nil), // 19: aegis.agent.v1.RemovePipelineCommand
+	(*RenewLeaseCommand)(nil),     // 20: aegis.agent.v1.RenewLeaseCommand
+	(*LiveFrameBatch)(nil),        // 21: aegis.agent.v1.LiveFrameBatch
+	(*StreamAck)(nil),             // 22: aegis.agent.v1.StreamAck
+	(*BufferedEvent)(nil),         // 23: aegis.agent.v1.BufferedEvent
+	(*EventAck)(nil),              // 24: aegis.agent.v1.EventAck
+	nil,                           // 25: aegis.agent.v1.Detection.AttributesEntry
 }
 var file_agent_v1_agent_proto_depIdxs = []int32{
 	0,  // 0: aegis.agent.v1.ROI.points:type_name -> aegis.agent.v1.Point
-	19, // 1: aegis.agent.v1.Detection.attributes:type_name -> aegis.agent.v1.Detection.AttributesEntry
+	25, // 1: aegis.agent.v1.Detection.attributes:type_name -> aegis.agent.v1.Detection.AttributesEntry
 	2,  // 2: aegis.agent.v1.DetectionFrame.detections:type_name -> aegis.agent.v1.Detection
-	5,  // 3: aegis.agent.v1.AgentUpstream.register:type_name -> aegis.agent.v1.RegisterRequest
-	8,  // 4: aegis.agent.v1.AgentUpstream.heartbeat:type_name -> aegis.agent.v1.Heartbeat
-	9,  // 5: aegis.agent.v1.AgentUpstream.task_ack:type_name -> aegis.agent.v1.TaskAck
-	6,  // 6: aegis.agent.v1.Heartbeat.running_tasks:type_name -> aegis.agent.v1.RunningTaskStatus
-	7,  // 7: aegis.agent.v1.Heartbeat.host_metrics:type_name -> aegis.agent.v1.HostMetrics
-	11, // 8: aegis.agent.v1.PlatformDownstream.assign_task:type_name -> aegis.agent.v1.AssignTaskCommand
-	12, // 9: aegis.agent.v1.PlatformDownstream.update_task:type_name -> aegis.agent.v1.UpdateTaskCommand
-	13, // 10: aegis.agent.v1.PlatformDownstream.revoke_task:type_name -> aegis.agent.v1.RevokeTaskCommand
-	14, // 11: aegis.agent.v1.PlatformDownstream.renew_lease:type_name -> aegis.agent.v1.RenewLeaseCommand
-	1,  // 12: aegis.agent.v1.AssignTaskCommand.rois:type_name -> aegis.agent.v1.ROI
-	1,  // 13: aegis.agent.v1.UpdateTaskCommand.rois:type_name -> aegis.agent.v1.ROI
-	3,  // 14: aegis.agent.v1.LiveFrameBatch.frames:type_name -> aegis.agent.v1.DetectionFrame
-	3,  // 15: aegis.agent.v1.BufferedEvent.frame:type_name -> aegis.agent.v1.DetectionFrame
-	4,  // 16: aegis.agent.v1.AgentGateway.ControlStream:input_type -> aegis.agent.v1.AgentUpstream
-	15, // 17: aegis.agent.v1.AgentGateway.StreamLiveFrames:input_type -> aegis.agent.v1.LiveFrameBatch
-	17, // 18: aegis.agent.v1.AgentGateway.ReportBufferedEvents:input_type -> aegis.agent.v1.BufferedEvent
-	10, // 19: aegis.agent.v1.AgentGateway.ControlStream:output_type -> aegis.agent.v1.PlatformDownstream
-	16, // 20: aegis.agent.v1.AgentGateway.StreamLiveFrames:output_type -> aegis.agent.v1.StreamAck
-	18, // 21: aegis.agent.v1.AgentGateway.ReportBufferedEvents:output_type -> aegis.agent.v1.EventAck
-	19, // [19:22] is the sub-list for method output_type
-	16, // [16:19] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	9,  // 3: aegis.agent.v1.AgentUpstream.register:type_name -> aegis.agent.v1.RegisterRequest
+	10, // 4: aegis.agent.v1.AgentUpstream.heartbeat:type_name -> aegis.agent.v1.Heartbeat
+	11, // 5: aegis.agent.v1.AgentUpstream.command_ack:type_name -> aegis.agent.v1.CommandAck
+	4,  // 6: aegis.agent.v1.RegisterRequest.hardware:type_name -> aegis.agent.v1.NodeHardwareProfile
+	5,  // 7: aegis.agent.v1.RegisterRequest.loaded_operators:type_name -> aegis.agent.v1.LoadedOperatorStatus
+	7,  // 8: aegis.agent.v1.Heartbeat.host_metrics:type_name -> aegis.agent.v1.HostMetrics
+	5,  // 9: aegis.agent.v1.Heartbeat.loaded_operators:type_name -> aegis.agent.v1.LoadedOperatorStatus
+	6,  // 10: aegis.agent.v1.Heartbeat.running_pipelines:type_name -> aegis.agent.v1.RunningPipelineStatus
+	13, // 11: aegis.agent.v1.PlatformDownstream.deploy_operator:type_name -> aegis.agent.v1.DeployOperatorCommand
+	14, // 12: aegis.agent.v1.PlatformDownstream.unload_operator:type_name -> aegis.agent.v1.UnloadOperatorCommand
+	18, // 13: aegis.agent.v1.PlatformDownstream.upsert_pipeline:type_name -> aegis.agent.v1.UpsertPipelineCommand
+	19, // 14: aegis.agent.v1.PlatformDownstream.remove_pipeline:type_name -> aegis.agent.v1.RemovePipelineCommand
+	20, // 15: aegis.agent.v1.PlatformDownstream.renew_lease:type_name -> aegis.agent.v1.RenewLeaseCommand
+	1,  // 16: aegis.agent.v1.PipelineDAGSpec.rois:type_name -> aegis.agent.v1.ROI
+	15, // 17: aegis.agent.v1.PipelineDAGSpec.nodes:type_name -> aegis.agent.v1.DAGNodeSpec
+	16, // 18: aegis.agent.v1.PipelineDAGSpec.edges:type_name -> aegis.agent.v1.DAGEdgeSpec
+	17, // 19: aegis.agent.v1.UpsertPipelineCommand.dag:type_name -> aegis.agent.v1.PipelineDAGSpec
+	3,  // 20: aegis.agent.v1.LiveFrameBatch.frames:type_name -> aegis.agent.v1.DetectionFrame
+	3,  // 21: aegis.agent.v1.BufferedEvent.frame:type_name -> aegis.agent.v1.DetectionFrame
+	8,  // 22: aegis.agent.v1.AgentGateway.ControlStream:input_type -> aegis.agent.v1.AgentUpstream
+	21, // 23: aegis.agent.v1.AgentGateway.StreamLiveFrames:input_type -> aegis.agent.v1.LiveFrameBatch
+	23, // 24: aegis.agent.v1.AgentGateway.ReportBufferedEvents:input_type -> aegis.agent.v1.BufferedEvent
+	12, // 25: aegis.agent.v1.AgentGateway.ControlStream:output_type -> aegis.agent.v1.PlatformDownstream
+	22, // 26: aegis.agent.v1.AgentGateway.StreamLiveFrames:output_type -> aegis.agent.v1.StreamAck
+	24, // 27: aegis.agent.v1.AgentGateway.ReportBufferedEvents:output_type -> aegis.agent.v1.EventAck
+	25, // [25:28] is the sub-list for method output_type
+	22, // [22:25] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_agent_v1_agent_proto_init() }
@@ -1691,15 +2333,16 @@ func file_agent_v1_agent_proto_init() {
 	if File_agent_v1_agent_proto != nil {
 		return
 	}
-	file_agent_v1_agent_proto_msgTypes[4].OneofWrappers = []any{
+	file_agent_v1_agent_proto_msgTypes[8].OneofWrappers = []any{
 		(*AgentUpstream_Register)(nil),
 		(*AgentUpstream_Heartbeat)(nil),
-		(*AgentUpstream_TaskAck)(nil),
+		(*AgentUpstream_CommandAck)(nil),
 	}
-	file_agent_v1_agent_proto_msgTypes[10].OneofWrappers = []any{
-		(*PlatformDownstream_AssignTask)(nil),
-		(*PlatformDownstream_UpdateTask)(nil),
-		(*PlatformDownstream_RevokeTask)(nil),
+	file_agent_v1_agent_proto_msgTypes[12].OneofWrappers = []any{
+		(*PlatformDownstream_DeployOperator)(nil),
+		(*PlatformDownstream_UnloadOperator)(nil),
+		(*PlatformDownstream_UpsertPipeline)(nil),
+		(*PlatformDownstream_RemovePipeline)(nil),
 		(*PlatformDownstream_RenewLease)(nil),
 	}
 	type x struct{}
@@ -1708,7 +2351,7 @@ func file_agent_v1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_v1_agent_proto_rawDesc), len(file_agent_v1_agent_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   20,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

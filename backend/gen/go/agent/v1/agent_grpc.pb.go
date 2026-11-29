@@ -28,7 +28,7 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type AgentGatewayClient interface {
-	// Bidirectional control stream: registration, heartbeats, task commands, and lease renewals.
+	// Bidirectional control stream: registration, heartbeats, operator deployments, and pipeline commands.
 	ControlStream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[AgentUpstream, PlatformDownstream], error)
 	// High-frequency transient live frames (in-memory only, drop-oldest on congestion).
 	StreamLiveFrames(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[LiveFrameBatch, StreamAck], error)
@@ -87,7 +87,7 @@ type AgentGateway_ReportBufferedEventsClient = grpc.BidiStreamingClient[Buffered
 // All implementations must embed UnimplementedAgentGatewayServer
 // for forward compatibility.
 type AgentGatewayServer interface {
-	// Bidirectional control stream: registration, heartbeats, task commands, and lease renewals.
+	// Bidirectional control stream: registration, heartbeats, operator deployments, and pipeline commands.
 	ControlStream(grpc.BidiStreamingServer[AgentUpstream, PlatformDownstream]) error
 	// High-frequency transient live frames (in-memory only, drop-oldest on congestion).
 	StreamLiveFrames(grpc.ClientStreamingServer[LiveFrameBatch, StreamAck]) error

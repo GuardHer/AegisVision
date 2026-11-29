@@ -5,7 +5,7 @@ package aegis.agent.v1;
 option go_package = "aegisvision/backend/gen/go/agent/v1;agentv1";
 
 service AgentGateway {
-  // Bidirectional control stream: registration, heartbeats, task commands, and lease renewals.
+  // Bidirectional control stream: registration, heartbeats, operator deployments, and pipeline commands.
   rpc ControlStream(stream AgentUpstream) returns (stream PlatformDownstream);
 
   // High-frequency transient live frames (in-memory only, drop-oldest on congestion).
@@ -25,7 +25,6 @@ message ROI {
   string name = 2;
   string roi_type = 3;
   repeated Point points = 4;
-  repeated string target_labels = 5;
 }
 
 message Detection {
@@ -35,42 +34,49 @@ message Detection {
   string track_id = 4;
   bool is_abnormal = 5;
   map<string, string> attributes = 6;
+  string pipeline_node_id = 7;
+  string operator_version_id = 8;
 }
 
 message DetectionFrame {
   string task_id = 1;
   string camera_id = 2;
-  string algorithm_version_id = 3;
-  int64 timestamp_ms = 4;
-  int32 frame_width = 5;
-  int32 frame_height = 6;
-  bool is_heartbeat = 7;
-  repeated Detection detections = 8;
-  bytes snapshot_jpeg = 9;
+  int64 timestamp_ms = 3;
+  int32 frame_width = 4;
+  int32 frame_height = 5;
+  bool is_heartbeat = 6;
+  repeated Detection detections = 7;
+  bytes snapshot_jpeg = 8;
+  int64 config_version = 9;
 }
 
-message AgentUpstream {
-  oneof payload {
-    RegisterRequest register = 1;
-    Heartbeat heartbeat = 2;
-    TaskAck task_ack = 3;
-  }
+message NodeHardwareProfile {
+  string arch = 1;
+  string accelerator = 2;
+  string gpu_model = 3;
+  string cuda_version = 4;
+  string runtime_api_version = 5;
+  int32 vram_total_mb = 6;
+  int32 vram_free_mb = 7;
+  int32 max_video_streams = 8;
 }
 
-message RegisterRequest {
-  string node_id = 1;
-  string hostname = 2;
-  string ip_addr = 3;
-  repeated string runtime_keys = 4;
-  int32 max_tasks = 5;
-  string agent_version = 6;
+message LoadedOperatorStatus {
+  string operator_version_id = 1;
+  string operator_key = 2;
+  string version = 3;
+  string state = 4;
+  int32 actual_vram_mb = 5;
+  int32 ref_count = 6;
+  string error_message = 7;
 }
 
-message RunningTaskStatus {
+message RunningPipelineStatus {
   string task_id = 1;
-  string runtime_key = 2;
+  string camera_id = 2;
   string actual_state = 3;
-  string error_message = 4;
+  int64 config_version = 4;
+  string error_message = 5;
 }
 
 message HostMetrics {
@@ -80,65 +86,121 @@ message HostMetrics {
   float gpu_memory_percent = 4;
   bool has_gpu = 5;
   float gpu_temp_c = 6;
+  int32 vram_total_mb = 7;
+  int32 vram_free_mb = 8;
+}
+
+message AgentUpstream {
+  oneof payload {
+    RegisterRequest register = 1;
+    Heartbeat heartbeat = 2;
+    CommandAck command_ack = 3;
+  }
+}
+
+message RegisterRequest {
+  string node_id = 1;
+  string hostname = 2;
+  string ip_addr = 3;
+  string agent_version = 4;
+  NodeHardwareProfile hardware = 5;
+  repeated LoadedOperatorStatus loaded_operators = 6;
+  string runtime_status = 7;
 }
 
 message Heartbeat {
   string node_id = 1;
   int64 timestamp_ms = 2;
-  repeated RunningTaskStatus running_tasks = 3;
-  HostMetrics host_metrics = 4;
+  HostMetrics host_metrics = 3;
+  string runtime_status = 4;
+  repeated LoadedOperatorStatus loaded_operators = 5;
+  repeated RunningPipelineStatus running_pipelines = 6;
 }
 
-message TaskAck {
+message CommandAck {
   string command_id = 1;
-  string task_id = 2;
-  bool accepted = 3;
-  string error_message = 4;
+  string target_id = 2;
+  string kind = 3;
+  bool accepted = 4;
+  string error_message = 5;
+  int32 actual_vram_mb = 6;
 }
 
 message PlatformDownstream {
   oneof payload {
-    AssignTaskCommand assign_task = 1;
-    UpdateTaskCommand update_task = 2;
-    RevokeTaskCommand revoke_task = 3;
-    RenewLeaseCommand renew_lease = 4;
+    DeployOperatorCommand deploy_operator = 1;
+    UnloadOperatorCommand unload_operator = 2;
+    UpsertPipelineCommand upsert_pipeline = 3;
+    RemovePipelineCommand remove_pipeline = 4;
+    RenewLeaseCommand renew_lease = 5;
   }
 }
 
-message AssignTaskCommand {
+message DeployOperatorCommand {
+  string command_id = 1;
+  string operator_version_id = 2;
+  string operator_key = 3;
+  string version = 4;
+  string download_url = 5;
+  string sha256 = 6;
+  int32 estimated_vram_mb = 7;
+}
+
+message UnloadOperatorCommand {
+  string command_id = 1;
+  string operator_version_id = 2;
+}
+
+message DAGNodeSpec {
+  string node_id = 1;
+  string operator_version_id = 2;
+  string params_json = 3;
+  repeated string roi_ids = 4;
+  float min_confidence = 5;
+  int32 max_fps = 6;
+  bool emit_output = 7;
+}
+
+message DAGEdgeSpec {
+  string from_node_id = 1;
+  string from_port = 2;
+  string to_node_id = 3;
+  string to_port = 4;
+  repeated string filter_labels = 5;
+}
+
+message PipelineDAGSpec {
+  int32 target_fps = 1;
+  repeated ROI rois = 2;
+  repeated DAGNodeSpec nodes = 3;
+  repeated DAGEdgeSpec edges = 4;
+}
+
+message UpsertPipelineCommand {
   string command_id = 1;
   string task_id = 2;
   string camera_id = 3;
-  string algorithm_version_id = 4;
-  string runtime_key = 5;
-  string stream_url = 6;
-  string stream_protocol = 7;
-  repeated ROI rois = 8;
-  string algo_params_json = 9;
-  string lease_id = 10;
-  int32 lease_ttl_seconds = 11;
-  int64 config_version = 12;
+  string stream_url = 4;
+  string stream_protocol = 5;
+  PipelineDAGSpec dag = 6;
+  string lease_id = 7;
+  int32 lease_ttl_seconds = 8;
+  int64 config_version = 9;
 }
 
-message UpdateTaskCommand {
+message RemovePipelineCommand {
   string command_id = 1;
   string task_id = 2;
-  repeated ROI rois = 3;
-  string algo_params_json = 4;
-  int64 config_version = 5;
-}
-
-message RevokeTaskCommand {
-  string command_id = 1;
-  string task_id = 2;
-  string reason = 3;
+  string camera_id = 3;
+  string reason = 4;
 }
 
 message RenewLeaseCommand {
   string task_id = 1;
-  string lease_id = 2;
-  int32 lease_ttl_seconds = 3;
-  string refreshed_stream_url = 4;
+  string camera_id = 2;
+  string lease_id = 3;
+  int32 lease_ttl_seconds = 4;
+  string refreshed_stream_url = 5;
 }
 
 message LiveFrameBatch {
