@@ -1,17 +1,32 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { ElMessageBox } from "element-plus";
 import {
   listNodes,
   listTasks,
+  listCameras,
+  listNodeOperators,
+  listAllOperatorVersions,
+  deployNodeOperators,
+  unloadNodeOperator,
+  patchNode,
   rescheduleTask,
   updateNodeStatus,
   type AgentNodeItem,
-  type InferenceTaskItem
+  type CameraPipelineTaskItem,
+  type NodeOperatorDeploymentItem,
+  type OperatorVersionItem
 } from "@/api/aegis";
-import { formatDateTime, shortId } from "@/utils/format";
+import { formatDateTime } from "@/utils/format";
 import { showError, showSuccess } from "@/utils/error";
-import { formatNodeStatus, formatTaskState } from "@/utils/aegisLabels";
+import {
+  formatAccelerator,
+  formatDeployState,
+  formatNodeStatus,
+  formatOperatorRole,
+  formatPipelineState
+} from "@/utils/aegisLabels";
 
 defineOptions({ name: "AegisNodes" });
 
@@ -20,10 +35,20 @@ const activeTab = ref("nodes");
 const loading = ref(false);
 const loadError = ref("");
 const nodes = ref<AgentNodeItem[]>([]);
-const tasks = ref<InferenceTaskItem[]>([]);
+const tasks = ref<CameraPipelineTaskItem[]>([]);
+const cameraNameMap = ref<Record<string, string>>({});
+const allOpVersions = ref<OperatorVersionItem[]>([]);
+
 const failedTaskCount = computed(
-  () => tasks.value.filter(item => item.actual_state === "failed" || item.actual_state === "error" || Boolean(item.error_message)).length
+  () =>
+    tasks.value.filter(
+      item =>
+        item.actual_state === "failed" ||
+        item.actual_state === "waiting_operators" ||
+        Boolean(item.error_message)
+    ).length
 );
+
 const nodesPage = ref(1);
 const nodesPageSize = ref(20);
 const tasksPage = ref(1);
@@ -46,24 +71,64 @@ function nodeStatusType(status: string): "success" | "warning" | "danger" | "inf
   return "info";
 }
 
-function taskStateType(state: string): "success" | "warning" | "danger" | "info" {
+function pipelineStateType(state: string): "success" | "warning" | "danger" | "info" {
   if (state === "running") return "success";
-  if (state === "starting" || state === "pending") return "warning";
-  if (state === "failed" || state === "error") return "danger";
+  if (state === "starting" || state === "pending" || state === "waiting_operators" || state === "degraded") {
+    return "warning";
+  }
+  if (state === "failed") return "danger";
   return "info";
+}
+
+function deployStateType(state: string): "success" | "warning" | "danger" | "info" {
+  if (state === "loaded") return "success";
+  if (state === "failed") return "danger";
+  if (state === "downloading" || state === "loading" || state === "unloading") return "warning";
+  return "info";
+}
+
+function vramPct(part: number, total: number): number {
+  if (!total || total <= 0) return 0;
+  return Math.min(100, Math.max(0, Math.round((part / total) * 100)));
+}
+
+function cameraDisplayName(task: CameraPipelineTaskItem): string {
+  return task.camera_name || cameraNameMap.value[task.camera_id] || task.camera_id;
 }
 
 async function loadData() {
   loading.value = true;
   try {
-    const [nRes, tRes] = await Promise.all([listNodes(), listTasks()]);
+    const [nRes, tRes, cRes, vRes] = await Promise.all([
+      listNodes(),
+      listTasks(),
+      listCameras().catch(() => ({ data: [] })),
+      listAllOperatorVersions().catch(() => ({ data: [] }))
+    ]);
     nodes.value = nRes?.data ?? [];
     tasks.value = tRes?.data ?? [];
+    const cmap: Record<string, string> = {};
+    for (const c of cRes?.data ?? []) {
+      cmap[c.id] = c.name;
+    }
+    cameraNameMap.value = cmap;
+    allOpVersions.value = (vRes?.data ?? []).filter(v => v.status === "active");
     loadError.value = "";
   } catch (err: any) {
     loadError.value = showError(err, t("aegis.common.loadFailed"));
   } finally {
     loading.value = false;
+  }
+}
+
+async function toggleAutoDeploy(node: AgentNodeItem, nextVal: boolean) {
+  try {
+    await patchNode(node.node_id, { auto_deploy_operators: nextVal });
+    node.auto_deploy_operators = nextVal;
+    showSuccess(t("aegis.common.saveSuccess"));
+  } catch (err: any) {
+    showError(err);
+    await loadData();
   }
 }
 
@@ -88,271 +153,387 @@ async function onReschedule(taskId: string) {
   }
 }
 
-function pct(val: any): number {
-  const n = Number(val);
-  if (!Number.isFinite(n) || n < 0) return 0;
-  return Math.min(100, Math.round(n));
+// --- Node Loaded Operators Drawer ---
+const opsDrawerVisible = ref(false);
+const opsDrawerLoading = ref(false);
+const selectedNode = ref<AgentNodeItem | null>(null);
+const nodeOperators = ref<NodeOperatorDeploymentItem[]>([]);
+const deployPickVersionIds = ref<string[]>([]);
+const deploying = ref(false);
+
+async function openOperatorsDrawer(node: AgentNodeItem) {
+  selectedNode.value = node;
+  deployPickVersionIds.value = [];
+  opsDrawerVisible.value = true;
+  await refreshNodeOperators(node.node_id);
 }
 
-function barStatus(val: number): "" | "warning" | "exception" {
-  if (val >= 90) return "exception";
-  if (val >= 75) return "warning";
-  return "";
+async function refreshNodeOperators(nodeId: string) {
+  opsDrawerLoading.value = true;
+  try {
+    const res = await listNodeOperators(nodeId);
+    nodeOperators.value = res?.data ?? [];
+  } catch (err: any) {
+    showError(err);
+  } finally {
+    opsDrawerLoading.value = false;
+  }
+}
+
+async function handleDeployOnNode() {
+  if (!selectedNode.value || deployPickVersionIds.value.length === 0) return;
+  deploying.value = true;
+  try {
+    await deployNodeOperators(selectedNode.value.node_id, deployPickVersionIds.value);
+    showSuccess(t("aegis.operators.deploySuccess"));
+    deployPickVersionIds.value = [];
+    await refreshNodeOperators(selectedNode.value.node_id);
+    await loadData();
+  } catch (err: any) {
+    showError(err);
+  } finally {
+    deploying.value = false;
+  }
+}
+
+async function handleUnloadOperator(dep: NodeOperatorDeploymentItem) {
+  if (!selectedNode.value || dep.ref_count > 0) return;
+  try {
+    await ElMessageBox.confirm(t("aegis.nodes.confirmUnload"), t("aegis.common.confirmTitle"), {
+      type: "warning"
+    });
+    await unloadNodeOperator(selectedNode.value.node_id, dep.operator_version_id);
+    showSuccess(t("aegis.nodes.unloadSuccess"));
+    await refreshNodeOperators(selectedNode.value.node_id);
+    await loadData();
+  } catch (err: any) {
+    if (err !== "cancel") showError(err);
+  }
+}
+
+function openDeployForTask(task: CameraPipelineTaskItem) {
+  const target =
+    nodes.value.find(n => n.node_id === task.assigned_node_id) ??
+    nodes.value.find(n => n.status === "online") ??
+    nodes.value[0];
+  if (target) {
+    openOperatorsDrawer(target);
+  }
 }
 
 onMounted(loadData);
 </script>
 
 <template>
-  <div class="aegis-page aegis-page--fixed">
-    <section class="aegis-panel aegis-panel--fill">
-      <header class="aegis-page-header">
-        <div class="aegis-page-title-group">
-          <h1 class="aegis-page-title">{{ t("menus.aegisNodes") }}</h1>
-        </div>
-        <div class="aegis-header-actions">
-          <el-button @click="loadData">{{ t("aegis.common.refresh") }}</el-button>
-        </div>
-      </header>
+  <div class="aegis-page aegis-page--fixed p-4">
+    <el-card shadow="never">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-base font-semibold m-0">{{ t("menus.aegisNodes") }}</h2>
+        <el-button @click="loadData">{{ t("aegis.common.refresh") }}</el-button>
+      </div>
 
       <el-alert
         v-if="loadError"
         type="error"
+        :title="loadError"
         show-icon
-        closable
-        :title="t('aegis.common.loadFailed')"
-        class="mb-3 shrink-0"
-        @close="loadError = ''"
-      >
-        <template #default>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span>{{ loadError }}</span>
-            <el-button size="small" type="danger" plain @click="loadData">
-              {{ t("aegis.common.retry") }}
-            </el-button>
-          </div>
-        </template>
-      </el-alert>
-
+        :closable="false"
+        class="mb-3"
+      />
       <el-alert
-        v-else-if="!loading && nodes.length === 0"
+        v-if="failedTaskCount > 0"
         type="warning"
-        show-icon
-        :closable="false"
-        :title="t('aegis.nodes.noNodesHint')"
-        class="mb-3 shrink-0"
-      />
-
-      <el-alert
-        v-else-if="!loading && failedTaskCount > 0"
-        type="error"
-        show-icon
-        :closable="false"
         :title="`${t('aegis.nodes.failedTasksBanner')} (${failedTaskCount})`"
-        class="mb-3 shrink-0"
+        show-icon
+        :closable="false"
+        class="mb-3"
       />
 
-      <el-tabs v-model="activeTab" class="aegis-tabs--fill">
+      <el-tabs v-model="activeTab">
+        <!-- TAB 1: Compute Nodes -->
         <el-tab-pane :label="`${t('aegis.nodes.nodesTab')} (${nodes.length})`" name="nodes">
-          <div class="aegis-table-wrap aegis-table-wrap--fill">
-            <el-table v-loading="loading" :data="pagedNodes" height="100%" border stripe>
-              <el-table-column prop="node_id" :label="t('aegis.nodes.nodeId')" min-width="150" show-overflow-tooltip>
-                <template #default="{ row }">
-                  <span class="aegis-mono-id">{{ row.node_id }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column prop="hostname" :label="t('aegis.nodes.hostname')" width="145" show-overflow-tooltip />
-              <el-table-column prop="ip_addr" :label="t('aegis.nodes.ipAddr')" width="132">
-                <template #default="{ row }">
-                  <span class="aegis-mono-id">{{ row.ip_addr || "—" }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column :label="t('aegis.nodes.runtimeKeys')" min-width="165">
-                <template #default="{ row }">
-                  <div class="flex flex-wrap gap-1">
-                    <el-tag v-for="rk in row.runtime_keys ?? []" :key="rk" size="small" effect="plain">
-                      {{ rk }}
-                    </el-tag>
-                  </div>
-                </template>
-              </el-table-column>
-              <el-table-column :label="t('aegis.nodes.telemetry')" min-width="250">
-                <template #default="{ row }">
-                  <div class="space-y-1 text-xs">
-                    <div class="flex items-center gap-2">
-                      <span class="w-10 text-slate-500">{{ t("aegis.nodes.cpu") }}</span>
-                      <el-progress
-                        :percentage="pct(row.meta?.cpu_percent)"
-                        :status="barStatus(pct(row.meta?.cpu_percent))"
-                        :stroke-width="8"
-                        class="flex-1"
-                      />
-                    </div>
-                    <div class="flex items-center gap-2">
-                      <span class="w-10 text-slate-500">{{ t("aegis.nodes.memory") }}</span>
-                      <el-progress
-                        :percentage="pct(row.meta?.memory_percent)"
-                        :status="barStatus(pct(row.meta?.memory_percent))"
-                        :stroke-width="8"
-                        class="flex-1"
-                      />
-                    </div>
-                    <template v-if="row.meta?.has_gpu">
-                      <div class="flex items-center gap-2">
-                        <span class="w-10 text-slate-500">{{ t("aegis.nodes.gpu") }}</span>
-                        <el-progress
-                          :percentage="pct(row.meta?.gpu_percent)"
-                          :status="barStatus(pct(row.meta?.gpu_percent))"
-                          :stroke-width="8"
-                          class="flex-1"
-                        />
-                        <span v-if="row.meta?.gpu_temp_c" class="text-slate-500 aegis-tabular">
-                          {{ Math.round(row.meta.gpu_temp_c) }}°C
-                        </span>
-                      </div>
-                      <div class="flex items-center gap-2">
-                        <span class="w-10 text-slate-500">{{ t("aegis.nodes.vram") }}</span>
-                        <el-progress
-                          :percentage="pct(row.meta?.gpu_memory_percent)"
-                          :status="barStatus(pct(row.meta?.gpu_memory_percent))"
-                          :stroke-width="8"
-                          class="flex-1"
-                        />
-                      </div>
-                    </template>
-                    <div v-else class="text-slate-400">
-                      {{ t("aegis.nodes.noGpuMetrics") }}
-                    </div>
-                  </div>
-                </template>
-              </el-table-column>
-              <el-table-column :label="t('aegis.nodes.load')" width="88" align="center">
-                <template #default="{ row }">
-                  <span class="aegis-tabular font-medium">{{ row.running_tasks }} / {{ row.max_tasks }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column :label="t('aegis.common.status')" width="102">
-                <template #default="{ row }">
-                  <el-tag size="small" :type="nodeStatusType(row.status)">
-                    {{ formatNodeStatus(row.status, t) }}
+          <el-alert
+            v-if="!loading && nodes.length === 0"
+            type="info"
+            :title="t('aegis.nodes.noNodesHint')"
+            show-icon
+            :closable="false"
+            class="mb-3"
+          />
+          <el-table v-loading="loading" :data="pagedNodes" border row-key="node_id">
+            <el-table-column :label="t('aegis.nodes.hostname')" min-width="170">
+              <template #default="{ row }">
+                <div class="font-medium">{{ row.hostname || row.node_id }}</div>
+                <div class="text-xs text-gray-400">{{ row.node_id }} · {{ row.ip_addr }}</div>
+              </template>
+            </el-table-column>
+
+            <el-table-column :label="t('aegis.nodes.hardwareProfile')" min-width="190">
+              <template #default="{ row }">
+                <div class="text-sm font-medium">{{ row.gpu_model || formatAccelerator(row.accelerator, t) }}</div>
+                <div class="flex flex-wrap gap-1 mt-1">
+                  <el-tag size="small" effect="plain">{{ row.arch || "amd64" }}</el-tag>
+                  <el-tag size="small" type="info">{{ formatAccelerator(row.accelerator, t) }}</el-tag>
+                  <el-tag v-if="row.cuda_version" size="small" type="success">
+                    CUDA {{ row.cuda_version }}
                   </el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column :label="t('aegis.nodes.lastHeartbeat')" width="166">
-                <template #default="{ row }">
-                  <span class="aegis-tabular">{{ formatDateTime(row.last_heartbeat_at) }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column :label="t('aegis.common.actions')" width="118" fixed="right">
-                <template #default="{ row }">
-                  <el-popconfirm
-                    :title="row.status === 'draining' ? t('aegis.nodes.confirmResume') : t('aegis.nodes.confirmDrain')"
-                    width="240"
-                    @confirm="toggleDrain(row)"
-                  >
-                    <template #reference>
-                      <el-button link type="warning">
-                        {{ row.status === "draining" ? t("aegis.nodes.resume") : t("aegis.nodes.drain") }}
-                      </el-button>
-                    </template>
-                  </el-popconfirm>
-                </template>
-              </el-table-column>
-            </el-table>
-          </div>
-          <div class="aegis-pagination">
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column :label="t('aegis.nodes.vramLedger')" min-width="210">
+              <template #default="{ row }">
+                <div v-if="row.vram_total_mb > 0">
+                  <div class="flex justify-between text-xs mb-1">
+                    <span>{{ row.vram_used_mb }} MB + {{ row.vram_reserved_mb }} MB</span>
+                    <span class="text-gray-400">/ {{ row.vram_total_mb }} MB</span>
+                  </div>
+                  <div class="h-2.5 w-full bg-gray-200 dark:bg-neutral-700 rounded overflow-hidden flex">
+                    <div
+                      class="bg-blue-500 h-full"
+                      :style="{ width: `${vramPct(row.vram_used_mb, row.vram_total_mb)}%` }"
+                    />
+                    <div
+                      class="bg-amber-400 h-full"
+                      :style="{ width: `${vramPct(row.vram_reserved_mb, row.vram_total_mb)}%` }"
+                    />
+                  </div>
+                </div>
+                <span v-else class="text-xs text-gray-400">{{ t("aegis.nodes.noGpuMetrics") }}</span>
+              </template>
+            </el-table-column>
+
+            <el-table-column :label="t('aegis.nodes.streamLoad')" width="110" align="center">
+              <template #default="{ row }">
+                <span class="font-medium">{{ row.running_streams ?? 0 }} / {{ row.max_video_streams ?? 0 }}</span>
+              </template>
+            </el-table-column>
+
+            <el-table-column :label="t('aegis.nodes.autoDeploy')" width="140" align="center">
+              <template #default="{ row }">
+                <el-tooltip :content="t('aegis.nodes.autoDeployHint')" placement="top">
+                  <el-switch
+                    :model-value="Boolean(row.auto_deploy_operators)"
+                    @change="(v: any) => toggleAutoDeploy(row, Boolean(v))"
+                  />
+                </el-tooltip>
+              </template>
+            </el-table-column>
+
+            <el-table-column :label="t('aegis.common.status')" width="110" align="center">
+              <template #default="{ row }">
+                <el-tag :type="nodeStatusType(row.status)" size="small">
+                  {{ formatNodeStatus(row.status, t) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+
+            <el-table-column :label="t('aegis.nodes.lastHeartbeat')" width="165">
+              <template #default="{ row }">{{ formatDateTime(row.last_heartbeat_at) }}</template>
+            </el-table-column>
+
+            <el-table-column :label="t('aegis.common.actions')" min-width="210" fixed="right">
+              <template #default="{ row }">
+                <el-button
+                  type="primary"
+                  size="small"
+                  link
+                  :data-testid="`manage-ops-${row.node_id}`"
+                  @click="openOperatorsDrawer(row)"
+                >
+                  {{ t("aegis.nodes.viewOperators") }} ({{ row.loaded_operator_count ?? 0 }})
+                </el-button>
+                <el-popconfirm
+                  :title="row.status === 'draining' ? t('aegis.nodes.confirmResume') : t('aegis.nodes.confirmDrain')"
+                  @confirm="toggleDrain(row)"
+                >
+                  <template #reference>
+                    <el-button
+                      size="small"
+                      link
+                      :type="row.status === 'draining' ? 'success' : 'warning'"
+                    >
+                      {{ row.status === "draining" ? t("aegis.nodes.resume") : t("aegis.nodes.drain") }}
+                    </el-button>
+                  </template>
+                </el-popconfirm>
+              </template>
+            </el-table-column>
+          </el-table>
+
+          <div class="mt-3 flex justify-end">
             <el-pagination
               v-model:current-page="nodesPage"
               v-model:page-size="nodesPageSize"
-              :page-sizes="[10, 20, 50, 100]"
-              :total="nodes.length"
               layout="total, sizes, prev, pager, next"
-              @size-change="nodesPage = 1"
+              :total="nodes.length"
             />
           </div>
         </el-tab-pane>
 
+        <!-- TAB 2: Single-Camera Pipeline Tasks -->
         <el-tab-pane :label="`${t('aegis.nodes.tasksTab')} (${tasks.length})`" name="tasks">
-          <div class="aegis-table-wrap aegis-table-wrap--fill">
-            <el-table v-loading="loading" :data="pagedTasks" height="100%" border stripe>
-              <el-table-column :label="t('aegis.nodes.taskId')" width="140">
-                <template #default="{ row }">
-                  <el-tooltip :content="row.id" placement="top">
-                    <span class="aegis-mono-id">{{ shortId(row.id, 12) }}</span>
-                  </el-tooltip>
-                </template>
-              </el-table-column>
-              <el-table-column prop="runtime_key" :label="t('aegis.nodes.runtimeKey')" min-width="140" show-overflow-tooltip>
-                <template #default="{ row }">
-                  <span class="aegis-mono-id">{{ row.runtime_key }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column prop="assigned_node_id" :label="t('aegis.nodes.assignedNode')" min-width="140" show-overflow-tooltip>
-                <template #default="{ row }">
-                  <span class="aegis-mono-id">{{ row.assigned_node_id || "—" }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column :label="t('aegis.nodes.desiredState')" width="102">
-                <template #default="{ row }">
-                  <el-tag size="small" type="info" effect="plain">
-                    {{ formatTaskState(row.desired_state, t) }}
-                  </el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column :label="t('aegis.nodes.actualState')" width="108">
-                <template #default="{ row }">
-                  <el-tag size="small" :type="taskStateType(row.actual_state)">
-                    {{ formatTaskState(row.actual_state, t) }}
-                  </el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column :label="t('aegis.nodes.leaseExpires')" width="166">
-                <template #default="{ row }">
-                  <span class="aegis-tabular">{{ formatDateTime(row.lease_expires_at) }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column :label="t('aegis.nodes.lastFrame')" width="166">
-                <template #default="{ row }">
-                  <span class="aegis-tabular">{{ formatDateTime(row.last_frame_at) }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column :label="t('aegis.nodes.errorMessage')" min-width="180" show-overflow-tooltip>
-                <template #default="{ row }">
-                  <el-tag v-if="row.error_message" size="small" type="danger" effect="plain">
-                    {{ row.error_message }}
-                  </el-tag>
-                  <span v-else class="text-slate-400">—</span>
-                </template>
-              </el-table-column>
-              <el-table-column :label="t('aegis.common.actions')" width="118" fixed="right">
-                <template #default="{ row }">
-                  <el-popconfirm
-                    :title="t('aegis.nodes.confirmReschedule')"
-                    width="240"
-                    @confirm="onReschedule(row.id)"
-                  >
-                    <template #reference>
-                      <el-button link type="primary">
-                        {{ t("aegis.nodes.reschedule") }}
-                      </el-button>
-                    </template>
-                  </el-popconfirm>
-                </template>
-              </el-table-column>
-            </el-table>
-          </div>
-          <div class="aegis-pagination">
+          <el-table v-loading="loading" :data="pagedTasks" border row-key="id">
+            <el-table-column :label="t('aegis.cameras.name')" min-width="170">
+              <template #default="{ row }">
+                <div class="font-medium">{{ cameraDisplayName(row) }}</div>
+                <div class="text-xs text-gray-400">v{{ row.config_version ?? 1 }}</div>
+              </template>
+            </el-table-column>
+
+            <el-table-column :label="t('aegis.nodes.operatorChainCol')" min-width="200">
+              <template #default="{ row }">
+                <div v-if="row.operator_keys && row.operator_keys.length > 0" class="flex flex-wrap gap-1">
+                  <el-tag v-for="k in row.operator_keys" :key="k" size="small" type="info">{{ k }}</el-tag>
+                </div>
+                <span v-else class="text-xs text-gray-400">—</span>
+              </template>
+            </el-table-column>
+
+            <el-table-column :label="t('aegis.nodes.assignedNode')" width="150">
+              <template #default="{ row }">{{ row.assigned_node_id || "—" }}</template>
+            </el-table-column>
+
+            <el-table-column :label="t('aegis.nodes.actualState')" width="150">
+              <template #default="{ row }">
+                <el-tag :type="pipelineStateType(row.actual_state)" size="small">
+                  {{ formatPipelineState(row.actual_state, t) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+
+            <el-table-column :label="t('aegis.nodes.lastFrame')" width="165">
+              <template #default="{ row }">{{ formatDateTime(row.last_frame_at) }}</template>
+            </el-table-column>
+
+            <el-table-column prop="error_message" :label="t('aegis.nodes.errorMessage')" min-width="180" show-overflow-tooltip />
+
+            <el-table-column :label="t('aegis.common.actions')" width="190" fixed="right">
+              <template #default="{ row }">
+                <el-button
+                  v-if="row.actual_state === 'waiting_operators'"
+                  type="warning"
+                  link
+                  size="small"
+                  @click="openDeployForTask(row)"
+                >
+                  {{ t("aegis.nodes.goDeployOperators") }}
+                </el-button>
+                <el-popconfirm
+                  :title="t('aegis.nodes.confirmReschedule')"
+                  @confirm="onReschedule(row.id)"
+                >
+                  <template #reference>
+                    <el-button type="primary" link size="small">
+                      {{ t("aegis.nodes.reschedule") }}
+                    </el-button>
+                  </template>
+                </el-popconfirm>
+              </template>
+            </el-table-column>
+          </el-table>
+
+          <div class="mt-3 flex justify-end">
             <el-pagination
               v-model:current-page="tasksPage"
               v-model:page-size="tasksPageSize"
-              :page-sizes="[10, 20, 50, 100]"
-              :total="tasks.length"
               layout="total, sizes, prev, pager, next"
-              @size-change="tasksPage = 1"
+              :total="tasks.length"
             />
           </div>
         </el-tab-pane>
       </el-tabs>
-    </section>
+    </el-card>
+
+    <!-- Node Loaded Operators Drawer -->
+    <el-drawer
+      v-model="opsDrawerVisible"
+      :title="`${selectedNode?.hostname || selectedNode?.node_id || ''} — ${t('aegis.nodes.loadedOperators')}`"
+      size="680px"
+    >
+      <div class="flex items-center gap-2 mb-4">
+        <el-select
+          v-model="deployPickVersionIds"
+          multiple
+          filterable
+          class="flex-1"
+          :placeholder="t('aegis.nodes.deployOperator')"
+        >
+          <el-option
+            v-for="v in allOpVersions"
+            :key="v.id"
+            :label="`${v.operator_name || v.operator_key} v${v.version} (${v.base_vram_mb} MB)`"
+            :value="v.id"
+          />
+        </el-select>
+        <el-button
+          type="primary"
+          :loading="deploying"
+          :disabled="deployPickVersionIds.length === 0"
+          @click="handleDeployOnNode"
+        >
+          {{ t("aegis.nodes.deployOperator") }}
+        </el-button>
+      </div>
+
+      <el-table v-loading="opsDrawerLoading" :data="nodeOperators" border size="small">
+        <el-table-column :label="t('aegis.operators.name')" min-width="150">
+          <template #default="{ row }">
+            <div class="font-medium">{{ row.operator_name || row.operator_key }}</div>
+            <div class="text-xs text-gray-400">
+              v{{ row.version }} · {{ formatOperatorRole(row.role, t) }}
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('aegis.common.status')" width="110">
+          <template #default="{ row }">
+            <el-tag :type="deployStateType(row.actual_state)" size="small">
+              {{ formatDeployState(row.actual_state, t) }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('aegis.nodes.vram')" width="95" align="right">
+          <template #default="{ row }">{{ row.vram_used_mb || row.base_vram_mb || 0 }} MB</template>
+        </el-table-column>
+        <el-table-column :label="t('aegis.nodes.refCount')" width="90" align="center">
+          <template #default="{ row }">
+            <el-tag :type="row.ref_count > 0 ? 'primary' : 'info'" size="small">
+              {{ row.ref_count }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('aegis.common.actions')" width="90" align="center">
+          <template #default="{ row }">
+            <el-tooltip
+              v-if="row.ref_count > 0"
+              :content="`${t('aegis.nodes.unloadBlockedTooltip')} ${(row.using_cameras ?? []).join(', ')}`"
+              placement="left"
+            >
+              <span>
+                <el-button
+                  type="danger"
+                  link
+                  size="small"
+                  disabled
+                  :data-testid="`unload-${row.operator_version_id}`"
+                >
+                  {{ t("aegis.nodes.unloadOperator") }}
+                </el-button>
+              </span>
+            </el-tooltip>
+            <el-button
+              v-else
+              type="danger"
+              link
+              size="small"
+              :data-testid="`unload-${row.operator_version_id}`"
+              @click="handleUnloadOperator(row)"
+            >
+              {{ t("aegis.nodes.unloadOperator") }}
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </el-drawer>
   </div>
 </template>
