@@ -35,7 +35,7 @@ func TestAnalyticsSummaryZeroSafetySOPComplianceAndCSVExport(t *testing.T) {
 	if err := json.Unmarshal(wEmpty.Body.Bytes(), &emptyEnv); err != nil {
 		t.Fatalf("unmarshal empty analytics: %v", err)
 	}
-	if emptyEnv.Data.Trend == nil || emptyEnv.Data.ByZone == nil || emptyEnv.Data.TopSOPSteps == nil || emptyEnv.Data.AlgoPrecision == nil {
+	if emptyEnv.Data.Trend == nil || emptyEnv.Data.ByZone == nil || emptyEnv.Data.TopSOPSteps == nil || emptyEnv.Data.OperatorPrecision == nil {
 		t.Fatalf("expected non-null arrays in empty analytics: %s", wEmpty.Body.String())
 	}
 	if math.IsNaN(emptyEnv.Data.KPIs.SOPComplianceRate) || math.IsNaN(emptyEnv.Data.KPIs.FalsePositiveRate) {
@@ -51,13 +51,16 @@ func TestAnalyticsSummaryZeroSafetySOPComplianceAndCSVExport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create zone: %v", err)
 	}
-	algoID := uuid.Must(uuid.NewV7())
-	_, _ = store.Queries().CreateAlgorithm(ctx, sqlcgen.CreateAlgorithmParams{
-		ID: algoID, AlgorithmKey: "an_algo_" + suffix, Name: "AnAlgo-" + suffix, SupportedLabels: json.RawMessage(`["smoking"]`),
+	opID := uuid.Must(uuid.NewV7())
+	_, _ = store.Queries().CreateOperator(ctx, sqlcgen.CreateOperatorParams{
+		ID: opID, OperatorKey: "an_op_" + suffix, Name: "AnOp-" + suffix, Role: domain.OperatorRoleTaskAI, Category: "safety",
+		SupportedLabels: json.RawMessage(`["smoking"]`), IoSpec: json.RawMessage(`{}`), DependsOn: json.RawMessage(`[]`),
 	})
 	verID := uuid.Must(uuid.NewV7())
-	_, _ = store.Queries().CreateAlgorithmVersion(ctx, sqlcgen.CreateAlgorithmVersionParams{
-		ID: verID, AlgorithmID: algoID, Version: "2.1.0", RuntimeKey: "mock", LaunchSpec: json.RawMessage(`{}`), DefaultParams: json.RawMessage(`{}`), Status: "active",
+	_, _ = store.Queries().CreateOperatorVersion(ctx, sqlcgen.CreateOperatorVersionParams{
+		ID: verID, OperatorID: opID, Version: "2.1.0", RuntimeApiVersion: "1", Arch: "any", Accelerator: "any",
+		ArtifactObjectKey: "operators/an/2.1.0/pkg.aegisop.tar.gz", ArtifactSha256: "deadbeef",
+		ManifestJson: json.RawMessage(`{}`), ParamsSchema: json.RawMessage(`[]`), DefaultParams: json.RawMessage(`{}`), Status: "active",
 	})
 	camID := uuid.Must(uuid.NewV7())
 	_, _ = store.Queries().CreateCamera(ctx, sqlcgen.CreateCameraParams{
@@ -68,8 +71,9 @@ func TestAnalyticsSummaryZeroSafetySOPComplianceAndCSVExport(t *testing.T) {
 		ID: roiID, CameraID: camID, Name: "Full", RoiType: domain.ROITypeFullFrame, Points: json.RawMessage(`[]`), Enabled: true, Color: "#38bdf8",
 	})
 	ruleID := uuid.Must(uuid.NewV7())
-	_, _ = store.Queries().CreateROIAlgorithmRule(ctx, sqlcgen.CreateROIAlgorithmRuleParams{
-		ID: ruleID, CameraID: camID, RoiID: roiID, AlgorithmVersionID: verID, Name: "SOPRule", RuleMode: domain.RuleModeSOPSequence, Params: json.RawMessage(`{}`), AlgoParamsOverride: json.RawMessage(`{}`), ScheduleMode: "auto", Enabled: true,
+	_, _ = store.Queries().CreateCameraRule(ctx, sqlcgen.CreateCameraRuleParams{
+		ID: ruleID, CameraID: camID, RoiID: roiID, PipelineNodeID: "n_sop", OperatorVersionID: uuid.NullUUID{UUID: verID, Valid: true},
+		Name: "SOPRule", RuleMode: domain.RuleModeSOPSequence, Params: json.RawMessage(`{}`), NodeParamsOverride: json.RawMessage(`{}`), Enabled: true,
 	})
 
 	now := time.Now().UTC()
@@ -89,7 +93,7 @@ func TestAnalyticsSummaryZeroSafetySOPComplianceAndCSVExport(t *testing.T) {
 	} {
 		_, cErr := store.Queries().CreateAlarm(ctx, sqlcgen.CreateAlarmParams{
 			ID: spec.id, CameraID: camID, ZoneID: uuid.NullUUID{UUID: zoneID, Valid: true}, RoiID: uuid.NullUUID{UUID: roiID, Valid: true},
-			RuleID: uuid.NullUUID{UUID: ruleID, Valid: true}, AlgorithmVersionID: uuid.NullUUID{UUID: verID, Valid: true},
+			RuleID: uuid.NullUUID{UUID: ruleID, Valid: true}, OperatorVersionID: uuid.NullUUID{UUID: verID, Valid: true},
 			RuleMode: spec.mode, Title: "AnAlarm", Severity: domain.SeverityWarning, TriggeredAt: now,
 			DetectedCount: 1, DetectionsSnapshot: json.RawMessage(`[]`), RoiSnapshot: json.RawMessage(`{}`),
 			VideoStatus: domain.VideoStatusNone, SopTrace: spec.trace,
@@ -102,8 +106,8 @@ func TestAnalyticsSummaryZeroSafetySOPComplianceAndCSVExport(t *testing.T) {
 
 	for _, outcome := range []string{domain.SOPOutcomeCompliant, domain.SOPOutcomeCompliant, domain.SOPOutcomeCompliant, domain.SOPOutcomeViolated} {
 		_, _ = store.Queries().CreateSOPCycle(ctx, sqlcgen.CreateSOPCycleParams{
-			ID: uuid.Must(uuid.NewV7()), RuleID: ruleID, CameraID: camID, ZoneID: uuid.NullUUID{UUID: zoneID, Valid: true},
-			AlgorithmVersionID: uuid.NullUUID{UUID: verID, Valid: true}, Outcome: outcome, StartedAt: now.Add(-2 * time.Second), EndedAt: now, DurationMs: 2000,
+			ID: uuid.Must(uuid.NewV7()), RuleID: uuid.NullUUID{UUID: ruleID, Valid: true}, CameraID: camID, ZoneID: uuid.NullUUID{UUID: zoneID, Valid: true},
+			OperatorVersionID: uuid.NullUUID{UUID: verID, Valid: true}, Outcome: outcome, StartedAt: now.Add(-2 * time.Second), EndedAt: now, DurationMs: 2000,
 		})
 	}
 
@@ -111,10 +115,10 @@ func TestAnalyticsSummaryZeroSafetySOPComplianceAndCSVExport(t *testing.T) {
 		cleanCtx := context.Background()
 		_, _ = store.Pool().Exec(cleanCtx, `DELETE FROM sop_cycles WHERE camera_id = $1`, camID)
 		_, _ = store.Pool().Exec(cleanCtx, `DELETE FROM alarms WHERE camera_id = $1`, camID)
-		_ = store.Queries().DeleteROIAlgorithmRule(cleanCtx, ruleID)
+		_ = store.Queries().DeleteCameraRule(cleanCtx, ruleID)
 		_ = store.Queries().DeleteCameraROI(cleanCtx, roiID)
 		_ = store.Queries().DeleteCamera(cleanCtx, camID)
-		_ = store.Queries().DeleteAlgorithm(cleanCtx, algoID)
+		_ = store.Queries().DeleteOperator(cleanCtx, opID)
 		_ = store.Queries().DeleteZone(cleanCtx, zoneID)
 	})
 
@@ -135,8 +139,8 @@ func TestAnalyticsSummaryZeroSafetySOPComplianceAndCSVExport(t *testing.T) {
 	if len(sumEnv.Data.TopSOPSteps) != 1 || sumEnv.Data.TopSOPSteps[0].StepName != "=WearESD" {
 		t.Fatalf("expected top SOP violated step =WearESD, got %+v", sumEnv.Data.TopSOPSteps)
 	}
-	if len(sumEnv.Data.AlgoPrecision) != 1 || sumEnv.Data.AlgoPrecision[0].TotalAlarms != 3 {
-		t.Fatalf("expected algo precision total=3, got %+v", sumEnv.Data.AlgoPrecision)
+	if len(sumEnv.Data.OperatorPrecision) != 1 || sumEnv.Data.OperatorPrecision[0].TotalAlarms != 3 {
+		t.Fatalf("expected operator precision total=3, got %+v", sumEnv.Data.OperatorPrecision)
 	}
 
 	// 3. Review Focus #5: CSV export has UTF-8 BOM and neutralizes formula cells

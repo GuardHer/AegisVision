@@ -10,12 +10,14 @@ import (
 
 // Detection is a single model prediction in normalized [0.0, 1.0] coordinates.
 type Detection struct {
-	BBox       [4]float64        `json:"bbox"`
-	Label      string            `json:"label"`
-	Confidence float64           `json:"confidence"`
-	TrackID    string            `json:"track_id,omitempty"`
-	IsAbnormal bool              `json:"is_abnormal"`
-	Attributes map[string]string `json:"attributes,omitempty"`
+	BBox              [4]float64        `json:"bbox"`
+	Label             string            `json:"label"`
+	Confidence        float64           `json:"confidence"`
+	TrackID           string            `json:"track_id,omitempty"`
+	IsAbnormal        bool              `json:"is_abnormal"`
+	Attributes        map[string]string `json:"attributes,omitempty"`
+	PipelineNodeID    string            `json:"pipeline_node_id,omitempty"`
+	OperatorVersionID string            `json:"operator_version_id,omitempty"`
 }
 
 // DetectionFrame is the input frame evaluated by the in-memory rule engine.
@@ -50,13 +52,15 @@ type RuleParams struct {
 	Steps                   []SOPStepSpec `json:"steps,omitempty"`
 }
 
-// Rule is a configured ROI × AlgorithmVersion evaluation rule.
+// Rule is a configured ROI camera evaluation rule (bound optionally to a DAG pipeline_node_id / operator_version_id).
 type Rule struct {
 	ID                 string
 	CameraID           string
 	ROI                ROI
 	CameraROIs         map[string]ROI
 	AlgorithmVersionID string
+	OperatorVersionID  string
+	PipelineNodeID     string
 	AlgorithmKey       string
 	Name               string
 	RuleMode           string
@@ -74,6 +78,8 @@ type TriggeredAlarm struct {
 	CameraID           string
 	ROI                ROI
 	AlgorithmVersionID string
+	OperatorVersionID  string
+	PipelineNodeID     string
 	AlgorithmKey       string
 	RuleMode           string
 	Title              string
@@ -247,6 +253,12 @@ func filterMatchingDetections(dets []Detection, rule Rule) []Detection {
 
 	var matched []Detection
 	for _, d := range dets {
+		if rule.PipelineNodeID != "" && d.PipelineNodeID != "" && d.PipelineNodeID != rule.PipelineNodeID {
+			continue
+		}
+		if rule.OperatorVersionID != "" && d.OperatorVersionID != "" && d.OperatorVersionID != rule.OperatorVersionID {
+			continue
+		}
 		if d.Confidence < rule.Params.MinConfidence {
 			continue
 		}
@@ -368,11 +380,17 @@ func evaluateSingleRule(rule Rule, st *ruleRuntimeState, matched []Detection, co
 func buildTriggeredAlarm(rule Rule, severity string, ts time.Time, count int, matched []Detection, title string) TriggeredAlarm {
 	dets := make([]Detection, len(matched))
 	copy(dets, matched)
+	opVerID := rule.OperatorVersionID
+	if opVerID == "" {
+		opVerID = rule.AlgorithmVersionID
+	}
 	return TriggeredAlarm{
 		RuleID:             rule.ID,
 		CameraID:           rule.CameraID,
 		ROI:                rule.ROI,
-		AlgorithmVersionID: rule.AlgorithmVersionID,
+		AlgorithmVersionID: opVerID,
+		OperatorVersionID:  opVerID,
+		PipelineNodeID:     rule.PipelineNodeID,
 		AlgorithmKey:       rule.AlgorithmKey,
 		RuleMode:           rule.RuleMode,
 		Title:              title,

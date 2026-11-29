@@ -45,9 +45,9 @@ type FalsePositiveSampleItem struct {
 	CameraName          string          `json:"camera_name"`
 	ZoneID              *uuid.UUID      `json:"zone_id"`
 	ZoneName            string          `json:"zone_name"`
-	AlgorithmVersionID  *uuid.UUID      `json:"algorithm_version_id"`
-	AlgorithmName       string          `json:"algorithm_name"`
-	AlgorithmVersion    string          `json:"algorithm_version"`
+	OperatorVersionID   *uuid.UUID      `json:"operator_version_id"`
+	OperatorName        string          `json:"operator_name"`
+	OperatorVersion     string          `json:"operator_version"`
 	RuleMode            string          `json:"rule_mode"`
 	Title               string          `json:"title"`
 	Severity            string          `json:"severity"`
@@ -96,14 +96,14 @@ func (h *DatasetsHandler) ListFalsePositives(c *gin.Context) {
 	}
 	zoneIDs = effectiveZones
 
-	var algoVerID uuid.NullUUID
-	if rawVer := strings.TrimSpace(c.Query("algorithm_version_id")); rawVer != "" {
+	var opVerID uuid.NullUUID
+	if rawVer := strings.TrimSpace(c.Query("operator_version_id")); rawVer != "" {
 		vid, err := uuid.Parse(rawVer)
 		if err != nil {
-			respondErr(c, domain.NewInvalidArgumentError("invalid algorithm_version_id", err))
+			respondErr(c, domain.NewInvalidArgumentError("invalid operator_version_id", err))
 			return
 		}
-		algoVerID = uuid.NullUUID{UUID: vid, Valid: true}
+		opVerID = uuid.NullUUID{UUID: vid, Valid: true}
 	}
 
 	var startTime, endTime *time.Time
@@ -128,7 +128,7 @@ func (h *DatasetsHandler) ListFalsePositives(c *gin.Context) {
 
 	rows, err := h.store.Queries().ListFalsePositiveAlarms(ctx, sqlcgen.ListFalsePositiveAlarmsParams{
 		ZoneIds:             zoneIDs,
-		AlgorithmVersionID:  algoVerID,
+		OperatorVersionID:   opVerID,
 		FalsePositiveReason: reason,
 		StartTime:           startTime,
 		EndTime:             endTime,
@@ -141,7 +141,7 @@ func (h *DatasetsHandler) ListFalsePositives(c *gin.Context) {
 	}
 	total, err := h.store.Queries().CountFalsePositiveAlarms(ctx, sqlcgen.CountFalsePositiveAlarmsParams{
 		ZoneIds:             zoneIDs,
-		AlgorithmVersionID:  algoVerID,
+		OperatorVersionID:   opVerID,
 		FalsePositiveReason: reason,
 		StartTime:           startTime,
 		EndTime:             endTime,
@@ -158,10 +158,10 @@ func (h *DatasetsHandler) ListFalsePositives(c *gin.Context) {
 			v := r.ZoneID.UUID
 			zid = &v
 		}
-		var avid *uuid.UUID
-		if r.AlgorithmVersionID.Valid {
-			v := r.AlgorithmVersionID.UUID
-			avid = &v
+		var ovid *uuid.UUID
+		if r.OperatorVersionID.Valid {
+			v := r.OperatorVersionID.UUID
+			ovid = &v
 		}
 		dets := r.DetectionsSnapshot
 		if len(dets) == 0 {
@@ -177,9 +177,9 @@ func (h *DatasetsHandler) ListFalsePositives(c *gin.Context) {
 			CameraName:          r.CameraName,
 			ZoneID:              zid,
 			ZoneName:            r.ZoneName,
-			AlgorithmVersionID:  avid,
-			AlgorithmName:       r.AlgorithmName,
-			AlgorithmVersion:    r.AlgorithmVersion,
+			OperatorVersionID:   ovid,
+			OperatorName:        r.OperatorName,
+			OperatorVersion:     r.OperatorVersion,
 			RuleMode:            r.RuleMode,
 			Title:               r.Title,
 			Severity:            r.Severity,
@@ -203,7 +203,7 @@ func (h *DatasetsHandler) ListFalsePositives(c *gin.Context) {
 
 type exportDatasetRequest struct {
 	ZoneID              string `json:"zone_id"`
-	AlgorithmVersionID  string `json:"algorithm_version_id"`
+	OperatorVersionID   string `json:"operator_version_id"`
 	FalsePositiveReason string `json:"false_positive_reason"`
 	StartTime           string `json:"start_time"`
 	EndTime             string `json:"end_time"`
@@ -264,14 +264,14 @@ func (h *DatasetsHandler) ExportFalsePositives(c *gin.Context) {
 	effectiveZones, emptyScope := scope.IntersectZoneFilter(zoneIDs)
 	zoneIDs = effectiveZones
 
-	var algoVerID uuid.NullUUID
-	if rawVer := strings.TrimSpace(req.AlgorithmVersionID); rawVer != "" {
+	var opVerID uuid.NullUUID
+	if rawVer := strings.TrimSpace(req.OperatorVersionID); rawVer != "" {
 		vid, err := uuid.Parse(rawVer)
 		if err != nil {
-			respondErr(c, domain.NewInvalidArgumentError("invalid algorithm_version_id", err))
+			respondErr(c, domain.NewInvalidArgumentError("invalid operator_version_id", err))
 			return
 		}
-		algoVerID = uuid.NullUUID{UUID: vid, Valid: true}
+		opVerID = uuid.NullUUID{UUID: vid, Valid: true}
 	}
 
 	var startTime, endTime *time.Time
@@ -297,7 +297,7 @@ func (h *DatasetsHandler) ExportFalsePositives(c *gin.Context) {
 		var err error
 		rows, err = h.store.Queries().ListFalsePositiveAlarmsForExport(ctx, sqlcgen.ListFalsePositiveAlarmsForExportParams{
 			ZoneIds:             zoneIDs,
-			AlgorithmVersionID:  algoVerID,
+			OperatorVersionID:   opVerID,
 			FalsePositiveReason: toNullableText(req.FalsePositiveReason),
 			StartTime:           startTime,
 			EndTime:             endTime,
@@ -326,8 +326,8 @@ func (h *DatasetsHandler) ExportFalsePositives(c *gin.Context) {
 		ImageFile           string          `json:"image_file"`
 		CameraName          string          `json:"camera_name"`
 		ZoneName            string          `json:"zone_name"`
-		AlgorithmName       string          `json:"algorithm_name"`
-		AlgorithmVersion    string          `json:"algorithm_version"`
+		OperatorName        string          `json:"operator_name"`
+		OperatorVersion     string          `json:"operator_version"`
 		RuleMode            string          `json:"rule_mode"`
 		TriggeredAt         string          `json:"triggered_at"`
 		Detections          json.RawMessage `json:"detections"`
@@ -371,8 +371,8 @@ func (h *DatasetsHandler) ExportFalsePositives(c *gin.Context) {
 			ImageFile:           imgFile,
 			CameraName:          r.CameraName,
 			ZoneName:            r.ZoneName,
-			AlgorithmName:       r.AlgorithmName,
-			AlgorithmVersion:    r.AlgorithmVersion,
+			OperatorName:        r.OperatorName,
+			OperatorVersion:     r.OperatorVersion,
 			RuleMode:            r.RuleMode,
 			TriggeredAt:         r.TriggeredAt.UTC().Format(time.RFC3339),
 			Detections:          dets,

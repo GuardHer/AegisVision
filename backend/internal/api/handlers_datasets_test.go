@@ -64,10 +64,17 @@ func TestFalsePositiveDatasetsListAndZIPExport(t *testing.T) {
 
 	zoneID := uuid.Must(uuid.NewV7())
 	_, _ = store.Queries().CreateZone(ctx, sqlcgen.CreateZoneParams{ID: zoneID, Name: "DS-Workshop-" + suffix, ZoneType: domain.ZoneTypeWorkshop})
-	algoID := uuid.Must(uuid.NewV7())
-	_, _ = store.Queries().CreateAlgorithm(ctx, sqlcgen.CreateAlgorithmParams{ID: algoID, AlgorithmKey: "ds_algo_" + suffix, Name: "SmokeAlgo-" + suffix, SupportedLabels: json.RawMessage(`["smoking"]`)})
+	opID := uuid.Must(uuid.NewV7())
+	_, _ = store.Queries().CreateOperator(ctx, sqlcgen.CreateOperatorParams{
+		ID: opID, OperatorKey: "ds_op_" + suffix, Name: "SmokeOp-" + suffix, Role: domain.OperatorRoleTaskAI, Category: "safety",
+		SupportedLabels: json.RawMessage(`["smoking"]`), IoSpec: json.RawMessage(`{}`), DependsOn: json.RawMessage(`[]`),
+	})
 	verID := uuid.Must(uuid.NewV7())
-	_, _ = store.Queries().CreateAlgorithmVersion(ctx, sqlcgen.CreateAlgorithmVersionParams{ID: verID, AlgorithmID: algoID, Version: "3.0.0", RuntimeKey: "mock", LaunchSpec: json.RawMessage(`{}`), DefaultParams: json.RawMessage(`{}`), Status: "active"})
+	_, _ = store.Queries().CreateOperatorVersion(ctx, sqlcgen.CreateOperatorVersionParams{
+		ID: verID, OperatorID: opID, Version: "3.0.0", RuntimeApiVersion: "1", Arch: "any", Accelerator: "any",
+		ArtifactObjectKey: "operators/ds/3.0.0/pkg.aegisop.tar.gz", ArtifactSha256: "deadbeef",
+		ManifestJson: json.RawMessage(`{}`), ParamsSchema: json.RawMessage(`[]`), DefaultParams: json.RawMessage(`{}`), Status: "active",
+	})
 	camID := uuid.Must(uuid.NewV7())
 	_, _ = store.Queries().CreateCamera(ctx, sqlcgen.CreateCameraParams{
 		ID: camID, Name: "DS-Cam-" + suffix, RtspUrl: "rtsp://127.0.0.1/ds", StreamPath: "cam_" + strings.ReplaceAll(camID.String(), "-", ""),
@@ -97,8 +104,8 @@ func TestFalsePositiveDatasetsListAndZIPExport(t *testing.T) {
 	} {
 		_, cErr := store.Queries().CreateAlarm(ctx, sqlcgen.CreateAlarmParams{
 			ID: spec.id, CameraID: camID, ZoneID: uuid.NullUUID{UUID: zoneID, Valid: true},
-			AlgorithmVersionID: uuid.NullUUID{UUID: verID, Valid: true},
-			RuleMode:           domain.RuleModeAnomalyDetect, Title: "Smoke", Severity: domain.SeverityWarning,
+			OperatorVersionID: uuid.NullUUID{UUID: verID, Valid: true},
+			RuleMode:          domain.RuleModeAnomalyDetect, Title: "Smoke", Severity: domain.SeverityWarning,
 			TriggeredAt: now, DetectedCount: 1, DetectionsSnapshot: json.RawMessage(`[{"label":"smoking","confidence":0.82}]`),
 			RoiSnapshot: json.RawMessage(`{"name":"Full"}`), ImageObjectKey: spec.img, VideoStatus: domain.VideoStatusNone,
 		})
@@ -114,7 +121,7 @@ func TestFalsePositiveDatasetsListAndZIPExport(t *testing.T) {
 		cleanCtx := context.Background()
 		_, _ = store.Pool().Exec(cleanCtx, `DELETE FROM alarms WHERE camera_id = $1`, camID)
 		_ = store.Queries().DeleteCamera(cleanCtx, camID)
-		_ = store.Queries().DeleteAlgorithm(cleanCtx, algoID)
+		_ = store.Queries().DeleteOperator(cleanCtx, opID)
 		_ = store.Queries().DeleteZone(cleanCtx, zoneID)
 	})
 
@@ -135,14 +142,14 @@ func TestFalsePositiveDatasetsListAndZIPExport(t *testing.T) {
 	if listEnv.Data.Total != 1 || len(listEnv.Data.Items) != 1 || listEnv.Data.Items[0].AlarmID != fpWithImg {
 		t.Fatalf("expected exactly 1 snapshot-bearing FP item (%s), got total=%d items=%+v", fpWithImg, listEnv.Data.Total, listEnv.Data.Items)
 	}
-	if listEnv.Data.Items[0].AlgorithmVersion != "3.0.0" || listEnv.Data.Items[0].CameraName != "DS-Cam-"+suffix {
+	if listEnv.Data.Items[0].OperatorVersion != "3.0.0" || listEnv.Data.Items[0].CameraName != "DS-Cam-"+suffix {
 		t.Fatalf("unexpected enriched metadata: %+v", listEnv.Data.Items[0])
 	}
 
 	// Export ZIP MUST contain images/<fpWithImg>.jpg and annotations.json.
 	wExp := doAPIReq(t, router, http.MethodPost, "/api/v1/datasets/export", opTok, map[string]any{
 		"zone_id":               zoneID.String(),
-		"algorithm_version_id":  verID.String(),
+		"operator_version_id":   verID.String(),
 		"false_positive_reason": domain.FalsePositiveLighting,
 	})
 	if wExp.Code != http.StatusOK {

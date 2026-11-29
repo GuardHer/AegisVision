@@ -61,14 +61,17 @@ func TestSchedulesCRUDDeleteGuardAndSOPRuleBinding(t *testing.T) {
 	}
 	schedID := schedEnv.Data.ID
 
-	// Seed algorithm + version + camera + ROI to bind a sop_sequence rule
-	algoID := uuid.Must(uuid.NewV7())
-	_, _ = store.Queries().CreateAlgorithm(ctx, sqlcgen.CreateAlgorithmParams{
-		ID: algoID, AlgorithmKey: "sop_api_" + suffix, Name: "SOP Algo " + suffix, SupportedLabels: json.RawMessage(`["wear_esd","scan"]`),
+	// Seed operator + version + camera + ROI to bind a sop_sequence rule
+	opID := uuid.Must(uuid.NewV7())
+	_, _ = store.Queries().CreateOperator(ctx, sqlcgen.CreateOperatorParams{
+		ID: opID, OperatorKey: "sop_api_" + suffix, Name: "SOP Op " + suffix, Role: domain.OperatorRoleTaskAI, Category: "sop",
+		SupportedLabels: json.RawMessage(`["wear_esd","scan"]`), IoSpec: json.RawMessage(`{}`), DependsOn: json.RawMessage(`[]`),
 	})
 	verID := uuid.Must(uuid.NewV7())
-	_, _ = store.Queries().CreateAlgorithmVersion(ctx, sqlcgen.CreateAlgorithmVersionParams{
-		ID: verID, AlgorithmID: algoID, Version: "1.0.0", RuntimeKey: "mock", LaunchSpec: json.RawMessage(`{}`), DefaultParams: json.RawMessage(`{}`), Status: "active",
+	_, _ = store.Queries().CreateOperatorVersion(ctx, sqlcgen.CreateOperatorVersionParams{
+		ID: verID, OperatorID: opID, Version: "1.0.0", RuntimeApiVersion: "1", Arch: "any", Accelerator: "any",
+		ArtifactObjectKey: "operators/sop/1.0.0/pkg.aegisop.tar.gz", ArtifactSha256: "deadbeef",
+		ManifestJson: json.RawMessage(`{}`), ParamsSchema: json.RawMessage(`[]`), DefaultParams: json.RawMessage(`{}`), Status: "active",
 	})
 	camID := uuid.Must(uuid.NewV7())
 	_, _ = store.Queries().CreateCamera(ctx, sqlcgen.CreateCameraParams{
@@ -82,32 +85,33 @@ func TestSchedulesCRUDDeleteGuardAndSOPRuleBinding(t *testing.T) {
 	t.Cleanup(func() {
 		cleanCtx := context.Background()
 		if ruleID != uuid.Nil {
-			_ = store.Queries().DeleteROIAlgorithmRule(cleanCtx, ruleID)
+			_ = store.Queries().DeleteCameraRule(cleanCtx, ruleID)
 		}
+		_, _ = store.Pool().Exec(cleanCtx, `DELETE FROM camera_pipelines WHERE camera_id = $1`, camID)
 		_ = store.Queries().DeleteCameraROI(cleanCtx, roiID)
 		_ = store.Queries().DeleteCamera(cleanCtx, camID)
-		_ = store.Queries().DeleteAlgorithm(cleanCtx, algoID)
+		_ = store.Queries().DeleteOperator(cleanCtx, opID)
 		_ = store.Queries().DeleteArmingSchedule(cleanCtx, schedID)
 	})
 
 	// 3. Invalid sop_sequence (empty steps) rejected with 400
 	if wBadSOP := doAPIReq(t, router, http.MethodPost, "/api/v1/cameras/"+camID.String()+"/rules", adminTok, map[string]any{
-		"roi_id":               roiID.String(),
-		"algorithm_version_id": verID.String(),
-		"name":                 "Empty SOP",
-		"rule_mode":            domain.RuleModeSOPSequence,
-		"params":               map[string]any{"steps": []any{}},
+		"roi_id":              roiID.String(),
+		"operator_version_id": verID.String(),
+		"name":                "Empty SOP",
+		"rule_mode":           domain.RuleModeSOPSequence,
+		"params":              map[string]any{"steps": []any{}},
 	}); wBadSOP.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for empty sop steps, got %d (%s)", wBadSOP.Code, wBadSOP.Body.String())
 	}
 
 	// 4. Create valid sop_sequence rule bound to schedule_id
 	wRule := doAPIReq(t, router, http.MethodPost, "/api/v1/cameras/"+camID.String()+"/rules", adminTok, map[string]any{
-		"roi_id":               roiID.String(),
-		"algorithm_version_id": verID.String(),
-		"name":                 "ESD-Then-Scan",
-		"rule_mode":            domain.RuleModeSOPSequence,
-		"schedule_id":          schedID.String(),
+		"roi_id":              roiID.String(),
+		"operator_version_id": verID.String(),
+		"name":                "ESD-Then-Scan",
+		"rule_mode":           domain.RuleModeSOPSequence,
+		"schedule_id":         schedID.String(),
 		"params": map[string]any{
 			"trigger_mode":    "first_step",
 			"violation_types": []string{"missing_step", "out_of_order", "step_timeout"},

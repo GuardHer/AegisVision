@@ -73,10 +73,9 @@ func TestProcessorSOPProgressBroadcastCyclesAndSnapshotFallback(t *testing.T) {
 	t0 := time.Now().UTC()
 	// 1. Frame s1 -> broadcasts sop_progress with state=in_progress
 	if err := proc.ProcessLiveFrame(ctx, &agentv1.DetectionFrame{
-		CameraId:           camID.String(),
-		AlgorithmVersionId: verID.String(),
-		TimestampMs:        t0.UnixMilli(),
-		Detections:         []*agentv1.Detection{{Bbox: []float32{0.2, 0.2, 0.4, 0.4}, Label: "s1", Confidence: 0.9}},
+		CameraId:    camID.String(),
+		TimestampMs: t0.UnixMilli(),
+		Detections:  []*agentv1.Detection{{Bbox: []float32{0.2, 0.2, 0.4, 0.4}, Label: "s1", Confidence: 0.9, OperatorVersionId: verID.String()}},
 	}); err != nil {
 		t.Fatalf("ProcessLiveFrame s1: %v", err)
 	}
@@ -97,10 +96,9 @@ func TestProcessorSOPProgressBroadcastCyclesAndSnapshotFallback(t *testing.T) {
 
 	// 2. Frame s2 -> records compliant SOP cycle
 	if err := proc.ProcessLiveFrame(ctx, &agentv1.DetectionFrame{
-		CameraId:           camID.String(),
-		AlgorithmVersionId: verID.String(),
-		TimestampMs:        t0.Add(time.Second).UnixMilli(),
-		Detections:         []*agentv1.Detection{{Bbox: []float32{0.2, 0.2, 0.4, 0.4}, Label: "s2", Confidence: 0.9}},
+		CameraId:    camID.String(),
+		TimestampMs: t0.Add(time.Second).UnixMilli(),
+		Detections:  []*agentv1.Detection{{Bbox: []float32{0.2, 0.2, 0.4, 0.4}, Label: "s2", Confidence: 0.9, OperatorVersionId: verID.String()}},
 	}); err != nil {
 		t.Fatalf("ProcessLiveFrame s2: %v", err)
 	}
@@ -110,10 +108,9 @@ func TestProcessorSOPProgressBroadcastCyclesAndSnapshotFallback(t *testing.T) {
 
 	// 3. Out-of-order s2 from idle (no snapshot_jpeg) -> persists alarm with sop_trace AND enqueues async snapshot fallback!
 	if err := proc.ProcessLiveFrame(ctx, &agentv1.DetectionFrame{
-		CameraId:           camID.String(),
-		AlgorithmVersionId: verID.String(),
-		TimestampMs:        t0.Add(2 * time.Second).UnixMilli(),
-		Detections:         []*agentv1.Detection{{Bbox: []float32{0.2, 0.2, 0.4, 0.4}, Label: "s2", Confidence: 0.9}},
+		CameraId:    camID.String(),
+		TimestampMs: t0.Add(2 * time.Second).UnixMilli(),
+		Detections:  []*agentv1.Detection{{Bbox: []float32{0.2, 0.2, 0.4, 0.4}, Label: "s2", Confidence: 0.9, OperatorVersionId: verID.String()}},
 	}); err != nil {
 		t.Fatalf("ProcessLiveFrame violation: %v", err)
 	}

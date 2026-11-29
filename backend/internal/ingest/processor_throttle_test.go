@@ -21,7 +21,11 @@ func (r *countingLastFrameRepo) UpsertAgentNode(context.Context, ingest.NodeRegi
 	return nil
 }
 
-func (r *countingLastFrameRepo) UpdateAgentHeartbeat(context.Context, string, int, []byte) error {
+func (r *countingLastFrameRepo) UpdateAgentHeartbeat(context.Context, ingest.NodeHeartbeatUpdate) error {
+	return nil
+}
+
+func (r *countingLastFrameRepo) UpdateNodeOperatorState(context.Context, string, string, string, int, int, string) error {
 	return nil
 }
 

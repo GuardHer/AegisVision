@@ -101,7 +101,8 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 	presetsH := NewPresetsHandler(deps.Store)
 	dashboardH := NewDashboardHandler(deps.Store)
 	analyticsH := NewAnalyticsHandler(deps.Store, deps.Logger)
-	algosH := NewAlgorithmsHandler(deps.Store, deps.Publisher, deps.Logger)
+	opsH := NewOperatorsHandler(deps.Store, deps.Storage, deps.Signer, deps.Publisher, deps.Logger)
+	pipesH := NewPipelinesHandler(deps.Store, deps.Publisher, deps.Logger)
 	camsH := NewCamerasHandler(deps.Store, deps.Cache, deps.MediaMTX, deps.Publisher, deps.Logger)
 	rulesH := NewRulesHandler(deps.Store, deps.Publisher, deps.Logger)
 	nodesH := NewNodesTasksHandler(deps.Store, deps.Publisher, deps.Logger)
@@ -118,9 +119,10 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 	v1.POST("/auth/login", authH.Login)
 	v1.POST("/auth/refresh", authH.Refresh)
 
-	// Evidence proxy supports either JWT Bearer or HMAC signed URL (?exp=&sig=)
+	// Evidence & operator artifact proxy endpoints (signed HMAC URLs)
 	v1.GET("/evidence/:alarm_id/image", evidenceH.ServeImage)
 	v1.GET("/evidence/:alarm_id/video", evidenceH.ServeVideo)
+	v1.GET("/operator-versions/:version_id/artifact", opsH.ServeArtifact)
 
 	// Authenticated routes
 	authed := v1.Group("")
@@ -143,14 +145,19 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 	authed.GET("/users/:id/zones", adminOnly, usersH.GetZones)
 	authed.PUT("/users/:id/zones", adminOnly, usersH.UpdateZones)
 
-	// Algorithms & versions
-	authed.GET("/algorithms", allRoles, algosH.ListAlgorithms)
-	authed.POST("/algorithms", adminOnly, algosH.CreateAlgorithm)
-	authed.PUT("/algorithms/:id", adminOnly, algosH.UpdateAlgorithm)
-	authed.DELETE("/algorithms/:id", adminOnly, algosH.DeleteAlgorithm)
-	authed.GET("/algorithms/:id/versions", allRoles, algosH.ListVersions)
-	authed.POST("/algorithms/:id/versions", adminOnly, algosH.CreateVersion)
-	authed.PUT("/algorithm-versions/:version_id", adminOnly, algosH.UpdateVersion)
+	// Operator Registry, packages & behavior templates
+	authed.GET("/operators", allRoles, opsH.ListOperators)
+	authed.POST("/operators", adminOnly, opsH.CreateOperator)
+	authed.PUT("/operators/:id", adminOnly, opsH.UpdateOperator)
+	authed.DELETE("/operators/:id", adminOnly, opsH.DeleteOperator)
+	authed.GET("/operators/:id/versions", allRoles, opsH.ListVersions)
+	authed.GET("/operator-versions", allRoles, opsH.ListAllVersions)
+	authed.POST("/operators/upload", adminOnly, opsH.UploadPackage)
+	authed.PATCH("/operator-versions/:version_id", adminOnly, opsH.UpdateVersion)
+	authed.GET("/behavior-templates", allRoles, opsH.ListBehaviorTemplates)
+	authed.POST("/behavior-templates", adminOnly, opsH.CreateBehaviorTemplate)
+	authed.PUT("/behavior-templates/:id", adminOnly, opsH.UpdateBehaviorTemplate)
+	authed.DELETE("/behavior-templates/:id", adminOnly, opsH.DeleteBehaviorTemplate)
 
 	// Operations dashboard, analytics & monitor tour presets
 	authed.GET("/dashboard/overview", allRoles, dashboardH.Overview)
@@ -193,10 +200,19 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 	authed.PUT("/rules/:rule_id", adminOnly, rulesH.Update)
 	authed.DELETE("/rules/:rule_id", adminOnly, rulesH.Delete)
 
-	// Compute nodes & inference tasks (admin only)
+	authed.GET("/cameras/:id/pipeline", allRoles, pipesH.GetPipeline)
+	authed.PUT("/cameras/:id/pipeline", adminOnly, pipesH.SavePipeline)
+	authed.POST("/cameras/:id/pipeline/compile-preview", allRoles, pipesH.CompilePreview)
+
+	// Compute nodes, operator deployments & single-camera pipeline tasks (admin only)
 	authed.GET("/nodes", adminOnly, nodesH.ListNodes)
+	authed.GET("/nodes/compatibility", allRoles, nodesH.CheckNodesCompatibility)
 	authed.GET("/nodes/:node_id", adminOnly, nodesH.GetNode)
-	authed.PUT("/nodes/:node_id/status", adminOnly, nodesH.UpdateNodeStatus)
+	authed.PATCH("/nodes/:node_id", adminOnly, nodesH.UpdateNodeConfig)
+	authed.PUT("/nodes/:node_id/status", adminOnly, nodesH.UpdateNodeConfig)
+	authed.GET("/nodes/:node_id/operators", adminOnly, nodesH.ListNodeOperators)
+	authed.POST("/nodes/:node_id/operators/deploy", adminOnly, nodesH.DeployNodeOperators)
+	authed.POST("/nodes/:node_id/operators/unload", adminOnly, nodesH.UnloadNodeOperator)
 	authed.GET("/tasks", adminOnly, nodesH.ListTasks)
 	authed.POST("/tasks/:id/reschedule", adminOnly, nodesH.RescheduleTask)
 

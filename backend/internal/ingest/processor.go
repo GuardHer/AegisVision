@@ -17,14 +17,31 @@ import (
 	"aegisvision/backend/internal/rules"
 )
 
-// NodeRegistration carries compute host registration metadata.
+// NodeRegistration carries compute host registration metadata and hardware profile.
 type NodeRegistration struct {
-	NodeID      string
-	Hostname    string
-	IPAddr      string
-	RuntimeKeys []string
-	MaxTasks    int
-	Meta        []byte
+	NodeID            string
+	Hostname          string
+	IPAddr            string
+	Arch              string
+	Accelerator       string
+	GPUModel          string
+	CUDAVersion       string
+	RuntimeAPIVersion string
+	RuntimeStatus     string
+	VRAMTotalMB       int
+	VRAMFreeMB        int
+	MaxVideoStreams   int
+	Meta              []byte
+}
+
+// NodeHeartbeatUpdate carries periodic compute host telemetry and runtime state.
+type NodeHeartbeatUpdate struct {
+	NodeID         string
+	RunningStreams int
+	VRAMTotalMB    int
+	VRAMFreeMB     int
+	RuntimeStatus  string
+	Meta           []byte
 }
 
 // AlarmChannelBinding links a persisted alarm to an enabled notification channel.
@@ -35,41 +52,43 @@ type AlarmChannelBinding struct {
 
 // PersistedAlarm holds the alarm record created by aegis-ingest.
 type PersistedAlarm struct {
-	ID                 uuid.UUID
-	EventDedupKey      string
-	CameraID           uuid.UUID
-	ROIID              uuid.NullUUID
-	RuleID             uuid.NullUUID
-	AlgorithmVersionID uuid.NullUUID
-	RuleMode           string
-	Title              string
-	Severity           string
-	TriggeredAt        time.Time
-	DetectedCount      int
+	ID                uuid.UUID
+	EventDedupKey     string
+	CameraID          uuid.UUID
+	ROIID             uuid.NullUUID
+	RuleID            uuid.NullUUID
+	OperatorVersionID uuid.NullUUID
+	PipelineNodeID    string
+	RuleMode          string
+	Title             string
+	Severity          string
+	TriggeredAt       time.Time
+	DetectedCount     int
 	DetectionsSnapshot []byte
-	ROISnapshot        []byte
-	ImageObjectKey     string
-	VideoStatus        string
-	SOPTrace           []byte
-	ViolationType      string
-	SOPStartedAt       time.Time
-	SOPDurationMs      int64
+	ROISnapshot       []byte
+	ImageObjectKey    string
+	VideoStatus       string
+	SOPTrace          []byte
+	ViolationType     string
+	SOPStartedAt      time.Time
+	SOPDurationMs     int64
 }
 
 // PersistedSOPCycle holds a compliant SOP cycle completion to write into sop_cycles.
 type PersistedSOPCycle struct {
-	RuleID             uuid.UUID
-	CameraID           uuid.UUID
-	AlgorithmVersionID uuid.NullUUID
-	StartedAt          time.Time
-	EndedAt            time.Time
-	DurationMs         int64
+	RuleID            uuid.UUID
+	CameraID          uuid.UUID
+	OperatorVersionID uuid.NullUUID
+	StartedAt         time.Time
+	EndedAt           time.Time
+	DurationMs        int64
 }
 
 // Repository abstracts PostgreSQL operations needed by aegis-ingest.
 type Repository interface {
 	UpsertAgentNode(ctx context.Context, node NodeRegistration) error
-	UpdateAgentHeartbeat(ctx context.Context, nodeID string, runningTasks int, meta []byte) error
+	UpdateAgentHeartbeat(ctx context.Context, hb NodeHeartbeatUpdate) error
+	UpdateNodeOperatorState(ctx context.Context, nodeID, operatorVersionID, actualState string, refCount, actualVRAMMB int, errMsg string) error
 	UpdateTaskState(ctx context.Context, taskID, actualState, errMsg string) error
 	UpdateTaskLastFrame(ctx context.Context, taskID string, ts time.Time) error
 	CreateAlarmIdempotent(ctx context.Context, alarm PersistedAlarm) (created bool, channels []AlarmChannelBinding, err error)
@@ -213,12 +232,12 @@ func (p *Processor) ProcessLiveFrame(ctx context.Context, pbFrame *agentv1.Detec
 			cID, err2 := uuid.Parse(cycle.CameraID)
 			if err1 == nil && err2 == nil {
 				if recErr := p.repo.RecordCompliantSOPCycle(ctx, PersistedSOPCycle{
-					RuleID:             rID,
-					CameraID:           cID,
-					AlgorithmVersionID: parseNullUUID(cycle.AlgorithmVersionID),
-					StartedAt:          cycle.StartedAt,
-					EndedAt:            cycle.EndedAt,
-					DurationMs:         cycle.DurationMs,
+					RuleID:            rID,
+					CameraID:          cID,
+					OperatorVersionID: parseNullUUID(cycle.AlgorithmVersionID),
+					StartedAt:         cycle.StartedAt,
+					EndedAt:           cycle.EndedAt,
+					DurationMs:        cycle.DurationMs,
 				}); recErr != nil {
 					p.log.Warn("record compliant sop cycle failed", "rule_id", cycle.RuleID, "err", recErr)
 				}
@@ -316,13 +335,18 @@ func (p *Processor) persistAndDispatchAlarm(ctx context.Context, triggered rules
 		sopDurationMs = triggered.SOPTrace.DurationMs
 	}
 
+	opVerID := triggered.OperatorVersionID
+	if opVerID == "" {
+		opVerID = triggered.AlgorithmVersionID
+	}
 	persisted := PersistedAlarm{
 		ID:                 alarmID,
 		EventDedupKey:      dedupKey,
 		CameraID:           camID,
 		ROIID:              parseNullUUID(triggered.ROI.ID),
 		RuleID:             parseNullUUID(triggered.RuleID),
-		AlgorithmVersionID: parseNullUUID(triggered.AlgorithmVersionID),
+		OperatorVersionID:  parseNullUUID(opVerID),
+		PipelineNodeID:     triggered.PipelineNodeID,
 		RuleMode:           triggered.RuleMode,
 		Title:              triggered.Title,
 		Severity:           triggered.Severity,
@@ -434,21 +458,22 @@ func toRulesFrame(pb *agentv1.DetectionFrame) rules.DetectionFrame {
 			bbox = [4]float64{float64(coords[0]), float64(coords[1]), float64(coords[2]), float64(coords[3])}
 		}
 		dets = append(dets, rules.Detection{
-			BBox:       bbox,
-			Label:      d.GetLabel(),
-			Confidence: float64(d.GetConfidence()),
-			TrackID:    d.GetTrackId(),
-			IsAbnormal: d.GetIsAbnormal(),
-			Attributes: d.GetAttributes(),
+			BBox:              bbox,
+			Label:             d.GetLabel(),
+			Confidence:        float64(d.GetConfidence()),
+			TrackID:           d.GetTrackId(),
+			IsAbnormal:        d.GetIsAbnormal(),
+			Attributes:        d.GetAttributes(),
+			PipelineNodeID:    d.GetPipelineNodeId(),
+			OperatorVersionID: d.GetOperatorVersionId(),
 		})
 	}
 	return rules.DetectionFrame{
-		TaskID:             pb.GetTaskId(),
-		CameraID:           pb.GetCameraId(),
-		AlgorithmVersionID: pb.GetAlgorithmVersionId(),
-		Timestamp:          ts,
-		IsHeartbeat:        pb.GetIsHeartbeat(),
-		Detections:         dets,
+		TaskID:      pb.GetTaskId(),
+		CameraID:    pb.GetCameraId(),
+		Timestamp:   ts,
+		IsHeartbeat: pb.GetIsHeartbeat(),
+		Detections:  dets,
 	}
 }
 

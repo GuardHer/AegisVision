@@ -25,33 +25,42 @@ func TestDashboardOverviewShapeAndZeroSafety(t *testing.T) {
 		t.Fatalf("expected 400 for invalid tz, got %d", wBad.Code)
 	}
 
-	// Seed algorithm + version + camera + ROI + rule + 4 sop_cycles (3 compliant, 1 violated)
+	// Seed operator + version + camera + ROI + rule + 4 sop_cycles (3 compliant, 1 violated)
 	// to verify non-zero SOP compliance math.
 	ctx := context.Background()
 	suffix := uuid.Must(uuid.NewV7()).String()[24:]
-	algoID := uuid.Must(uuid.NewV7())
-	_, err := store.Queries().CreateAlgorithm(ctx, sqlcgen.CreateAlgorithmParams{
-		ID:              algoID,
-		AlgorithmKey:    "dash_sop_" + suffix,
+	opID := uuid.Must(uuid.NewV7())
+	_, err := store.Queries().CreateOperator(ctx, sqlcgen.CreateOperatorParams{
+		ID:              opID,
+		OperatorKey:     "dash_sop_" + suffix,
 		Name:            "Dash SOP " + suffix,
+		Role:            domain.OperatorRoleTaskAI,
+		Category:        "sop",
 		Description:     "test",
 		SupportedLabels: json.RawMessage(`["step_a"]`),
+		IoSpec:          json.RawMessage(`{}`),
+		DependsOn:       json.RawMessage(`[]`),
 	})
 	if err != nil {
-		t.Fatalf("create algorithm: %v", err)
+		t.Fatalf("create operator: %v", err)
 	}
 	verID := uuid.Must(uuid.NewV7())
-	_, err = store.Queries().CreateAlgorithmVersion(ctx, sqlcgen.CreateAlgorithmVersionParams{
-		ID:            verID,
-		AlgorithmID:   algoID,
-		Version:       "1.0.0",
-		RuntimeKey:    "mock_rt",
-		LaunchSpec:    json.RawMessage(`{}`),
-		DefaultParams: json.RawMessage(`{}`),
-		Status:        "active",
+	_, err = store.Queries().CreateOperatorVersion(ctx, sqlcgen.CreateOperatorVersionParams{
+		ID:                verID,
+		OperatorID:        opID,
+		Version:           "1.0.0",
+		RuntimeApiVersion: "1",
+		Arch:              "any",
+		Accelerator:       "any",
+		ArtifactObjectKey: "operators/dash/1.0.0/pkg.aegisop.tar.gz",
+		ArtifactSha256:    "deadbeef",
+		ManifestJson:      json.RawMessage(`{}`),
+		ParamsSchema:      json.RawMessage(`[]`),
+		DefaultParams:     json.RawMessage(`{}`),
+		Status:            "active",
 	})
 	if err != nil {
-		t.Fatalf("create algorithm version: %v", err)
+		t.Fatalf("create operator version: %v", err)
 	}
 	camID := uuid.Must(uuid.NewV7())
 	_, err = store.Queries().CreateCamera(ctx, sqlcgen.CreateCameraParams{
@@ -81,16 +90,16 @@ func TestDashboardOverviewShapeAndZeroSafety(t *testing.T) {
 		t.Fatalf("create roi: %v", err)
 	}
 	ruleID := uuid.Must(uuid.NewV7())
-	_, err = store.Queries().CreateROIAlgorithmRule(ctx, sqlcgen.CreateROIAlgorithmRuleParams{
+	_, err = store.Queries().CreateCameraRule(ctx, sqlcgen.CreateCameraRuleParams{
 		ID:                 ruleID,
 		CameraID:           camID,
 		RoiID:              roiID,
-		AlgorithmVersionID: verID,
+		PipelineNodeID:     "n_sop",
+		OperatorVersionID:  uuid.NullUUID{UUID: verID, Valid: true},
 		Name:               "Dash SOP Rule",
 		RuleMode:           domain.RuleModeSOPSequence,
 		Params:             json.RawMessage(`{}`),
-		AlgoParamsOverride: json.RawMessage(`{}`),
-		ScheduleMode:       "auto",
+		NodeParamsOverride: json.RawMessage(`{}`),
 		Enabled:            true,
 	})
 	if err != nil {
@@ -107,7 +116,7 @@ func TestDashboardOverviewShapeAndZeroSafety(t *testing.T) {
 	} {
 		cid := uuid.Must(uuid.NewV7())
 		_, execErr := store.Pool().Exec(ctx,
-			`INSERT INTO sop_cycles (id, rule_id, camera_id, algorithm_version_id, outcome, started_at, ended_at, duration_ms)
+			`INSERT INTO sop_cycles (id, rule_id, camera_id, operator_version_id, outcome, started_at, ended_at, duration_ms)
 			 VALUES ($1, $2, $3, $4, $5, $6, $7, 1500)`,
 			cid, ruleID, camID, verID, outcome, now.Add(-2*time.Second), now,
 		)
@@ -121,10 +130,10 @@ func TestDashboardOverviewShapeAndZeroSafety(t *testing.T) {
 		for _, cid := range cycleIDs {
 			_, _ = store.Pool().Exec(cleanCtx, `DELETE FROM sop_cycles WHERE id = $1`, cid)
 		}
-		_ = store.Queries().DeleteROIAlgorithmRule(cleanCtx, ruleID)
+		_ = store.Queries().DeleteCameraRule(cleanCtx, ruleID)
 		_ = store.Queries().DeleteCameraROI(cleanCtx, roiID)
 		_ = store.Queries().DeleteCamera(cleanCtx, camID)
-		_ = store.Queries().DeleteAlgorithm(cleanCtx, algoID)
+		_ = store.Queries().DeleteOperator(cleanCtx, opID)
 	})
 
 	// Review Focus #2: Overview must always return 7 contiguous trend days, non-null arrays, and finite rates.

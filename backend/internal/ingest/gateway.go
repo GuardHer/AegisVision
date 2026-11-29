@@ -81,7 +81,7 @@ func (g *Gateway) authenticateMetadata(ctx context.Context) (string, error) {
 	return nodeID, nil
 }
 
-// ControlStream handles bidirectional Agent registration, heartbeats, task ACKs, and downstream commands.
+// ControlStream handles bidirectional Agent registration, heartbeats, command ACKs, and downstream commands.
 func (g *Gateway) ControlStream(stream grpc.BidiStreamingServer[agentv1.AgentUpstream, agentv1.PlatformDownstream]) error {
 	ctx := stream.Context()
 	nodeID, err := g.authenticateMetadata(ctx)
@@ -153,16 +153,27 @@ func (g *Gateway) ControlStream(stream grpc.BidiStreamingServer[agentv1.AgentUps
 			reg := p.Register
 			registerStream(reg.GetNodeId())
 			if g.repo != nil {
+				hw := reg.GetHardware()
 				metaBytes, _ := json.Marshal(map[string]any{"agent_version": reg.GetAgentVersion()})
 				if err := g.repo.UpsertAgentNode(ctx, NodeRegistration{
-					NodeID:      reg.GetNodeId(),
-					Hostname:    reg.GetHostname(),
-					IPAddr:      reg.GetIpAddr(),
-					RuntimeKeys: reg.GetRuntimeKeys(),
-					MaxTasks:    int(reg.GetMaxTasks()),
-					Meta:        metaBytes,
+					NodeID:            reg.GetNodeId(),
+					Hostname:          reg.GetHostname(),
+					IPAddr:            reg.GetIpAddr(),
+					Arch:              hw.GetArch(),
+					Accelerator:       hw.GetAccelerator(),
+					GPUModel:          hw.GetGpuModel(),
+					CUDAVersion:       hw.GetCudaVersion(),
+					RuntimeAPIVersion: hw.GetRuntimeApiVersion(),
+					RuntimeStatus:     reg.GetRuntimeStatus(),
+					VRAMTotalMB:       int(hw.GetVramTotalMb()),
+					VRAMFreeMB:        int(hw.GetVramFreeMb()),
+					MaxVideoStreams:   int(hw.GetMaxVideoStreams()),
+					Meta:              metaBytes,
 				}); err != nil {
 					g.log.Warn("upsert agent node failed", "node_id", reg.GetNodeId(), "err", err)
+				}
+				for _, op := range reg.GetLoadedOperators() {
+					_ = g.repo.UpdateNodeOperatorState(ctx, reg.GetNodeId(), op.GetOperatorVersionId(), op.GetState(), int(op.GetRefCount()), int(op.GetActualVramMb()), op.GetErrorMessage())
 				}
 			}
 			if g.redis != nil && reg.GetNodeId() != "" {
@@ -179,7 +190,10 @@ func (g *Gateway) ControlStream(stream grpc.BidiStreamingServer[agentv1.AgentUps
 			}
 			if g.repo != nil {
 				var metaBytes []byte
+				vramTotal, vramFree := 0, 0
 				if hm := hb.GetHostMetrics(); hm != nil {
+					vramTotal = int(hm.GetVramTotalMb())
+					vramFree = int(hm.GetVramFreeMb())
 					metaBytes, _ = json.Marshal(map[string]any{
 						"cpu_percent":        hm.GetCpuPercent(),
 						"memory_percent":     hm.GetMemoryPercent(),
@@ -191,20 +205,50 @@ func (g *Gateway) ControlStream(stream grpc.BidiStreamingServer[agentv1.AgentUps
 				} else {
 					metaBytes = []byte(`{}`)
 				}
-				_ = g.repo.UpdateAgentHeartbeat(ctx, hb.GetNodeId(), len(hb.GetRunningTasks()), metaBytes)
-				for _, t := range hb.GetRunningTasks() {
-					_ = g.repo.UpdateTaskState(ctx, t.GetTaskId(), t.GetActualState(), t.GetErrorMessage())
+				_ = g.repo.UpdateAgentHeartbeat(ctx, NodeHeartbeatUpdate{
+					NodeID:         hb.GetNodeId(),
+					RunningStreams: len(hb.GetRunningPipelines()),
+					VRAMTotalMB:    vramTotal,
+					VRAMFreeMB:     vramFree,
+					RuntimeStatus:  hb.GetRuntimeStatus(),
+					Meta:           metaBytes,
+				})
+				for _, op := range hb.GetLoadedOperators() {
+					_ = g.repo.UpdateNodeOperatorState(ctx, hb.GetNodeId(), op.GetOperatorVersionId(), op.GetState(), int(op.GetRefCount()), int(op.GetActualVramMb()), op.GetErrorMessage())
+				}
+				for _, pipe := range hb.GetRunningPipelines() {
+					_ = g.repo.UpdateTaskState(ctx, pipe.GetTaskId(), pipe.GetActualState(), pipe.GetErrorMessage())
 				}
 			}
 
-		case *agentv1.AgentUpstream_TaskAck:
-			ack := p.TaskAck
-			if g.repo != nil {
-				state := "running"
+		case *agentv1.AgentUpstream_CommandAck:
+			ack := p.CommandAck
+			if g.repo == nil {
+				continue
+			}
+			switch ack.GetKind() {
+			case "deploy_operator":
+				st := "loaded"
 				if !ack.GetAccepted() {
-					state = "failed"
+					st = "failed"
 				}
-				_ = g.repo.UpdateTaskState(ctx, ack.GetTaskId(), state, ack.GetErrorMessage())
+				_ = g.repo.UpdateNodeOperatorState(ctx, registeredNode, ack.GetTargetId(), st, 0, int(ack.GetActualVramMb()), ack.GetErrorMessage())
+			case "unload_operator":
+				if ack.GetAccepted() {
+					_ = g.repo.UpdateNodeOperatorState(ctx, registeredNode, ack.GetTargetId(), "unloaded", 0, 0, "")
+				} else {
+					_ = g.repo.UpdateNodeOperatorState(ctx, registeredNode, ack.GetTargetId(), "loaded", 1, 0, ack.GetErrorMessage())
+				}
+			case "upsert_pipeline":
+				st := "running"
+				if !ack.GetAccepted() {
+					st = "failed"
+				}
+				_ = g.repo.UpdateTaskState(ctx, ack.GetTargetId(), st, ack.GetErrorMessage())
+			case "remove_pipeline":
+				if ack.GetAccepted() {
+					_ = g.repo.UpdateTaskState(ctx, ack.GetTargetId(), "stopped", "")
+				}
 			}
 		}
 	}
@@ -271,54 +315,51 @@ func (g *Gateway) ReportBufferedEvents(stream grpc.BidiStreamingServer[agentv1.B
 
 // routedCommandEnvelope mirrors the RabbitMQ aegis.control JSON contract without importing internal/scheduler.
 type routedCommandEnvelope struct {
-	CommandID   string `json:"command_id"`
-	NodeID      string `json:"node_id"`
-	CommandType string `json:"command_type"`
-	AssignTask  *struct {
-		TaskID             string `json:"task_id"`
-		CameraID           string `json:"camera_id"`
-		AlgorithmVersionID string `json:"algorithm_version_id"`
-		RuntimeKey         string `json:"runtime_key"`
-		StreamURL          string `json:"stream_url"`
-		StreamProtocol     string `json:"stream_protocol"`
-		ROIs               []struct {
-			ROIID        string          `json:"roi_id"`
-			Name         string          `json:"name"`
-			ROIType      string          `json:"roi_type"`
-			Points       json.RawMessage `json:"points"`
-			TargetLabels []string        `json:"target_labels"`
+	CommandID      string `json:"command_id"`
+	NodeID         string `json:"node_id"`
+	CommandType    string `json:"command_type"`
+	DeployOperator *struct {
+		OperatorVersionID string `json:"operator_version_id"`
+		OperatorKey       string `json:"operator_key"`
+		Version           string `json:"version"`
+		DownloadURL       string `json:"download_url"`
+		SHA256            string `json:"sha256"`
+		EstimatedVRAMMB   int32  `json:"estimated_vram_mb"`
+	} `json:"deploy_operator"`
+	UnloadOperator *struct {
+		OperatorVersionID string `json:"operator_version_id"`
+	} `json:"unload_operator"`
+	UpsertPipeline *struct {
+		TaskID         string `json:"task_id"`
+		CameraID       string `json:"camera_id"`
+		StreamURL      string `json:"stream_url"`
+		StreamProtocol string `json:"stream_protocol"`
+		ROIs           []struct {
+			ROIID   string          `json:"roi_id"`
+			Name    string          `json:"name"`
+			ROIType string          `json:"roi_type"`
+			Points  json.RawMessage `json:"points"`
 		} `json:"rois"`
-		AlgoParamsJSON  string `json:"algo_params_json"`
-		LeaseID         string `json:"lease_id"`
-		LeaseTTLSeconds int32  `json:"lease_ttl_seconds"`
-		ConfigVersion   int64  `json:"config_version"`
-	} `json:"assign_task"`
-	UpdateTask *struct {
-		TaskID string `json:"task_id"`
-		ROIs   []struct {
-			ROIID        string          `json:"roi_id"`
-			Name         string          `json:"name"`
-			ROIType      string          `json:"roi_type"`
-			Points       json.RawMessage `json:"points"`
-			TargetLabels []string        `json:"target_labels"`
-		} `json:"rois"`
-		AlgoParamsJSON string `json:"algo_params_json"`
-		ConfigVersion  int64  `json:"config_version"`
-	} `json:"update_task"`
-	RevokeTask *struct {
-		TaskID string `json:"task_id"`
-		Reason string `json:"reason"`
-	} `json:"revoke_task"`
+		DAGSpec         json.RawMessage `json:"dag_spec"`
+		LeaseID         string          `json:"lease_id"`
+		LeaseTTLSeconds int32           `json:"lease_ttl_seconds"`
+		ConfigVersion   int64           `json:"config_version"`
+	} `json:"upsert_pipeline"`
+	RemovePipeline *struct {
+		TaskID   string `json:"task_id"`
+		CameraID string `json:"camera_id"`
+		Reason   string `json:"reason"`
+	} `json:"remove_pipeline"`
 	RenewLease *struct {
 		TaskID             string `json:"task_id"`
+		CameraID           string `json:"camera_id"`
 		LeaseID            string `json:"lease_id"`
 		LeaseTTLSeconds    int32  `json:"lease_ttl_seconds"`
 		RefreshedStreamURL string `json:"refreshed_stream_url"`
 	} `json:"renew_lease"`
 }
 
-// HandleRoutedCommand translates a RabbitMQ aegis.control message into a PlatformDownstream protobuf
-// and pushes it onto the target Agent's active ControlStream.
+// HandleRoutedCommand translates a RabbitMQ aegis.control message into PlatformDownstream protobuf.
 func (g *Gateway) HandleRoutedCommand(_ context.Context, raw []byte) error {
 	var env routedCommandEnvelope
 	if err := json.Unmarshal(raw, &env); err != nil {
@@ -327,61 +368,70 @@ func (g *Gateway) HandleRoutedCommand(_ context.Context, raw []byte) error {
 
 	var down *agentv1.PlatformDownstream
 	switch env.CommandType {
-	case "assign_task":
-		if env.AssignTask == nil {
+	case "deploy_operator":
+		if env.DeployOperator == nil {
 			return nil
 		}
-		pbROIs := make([]*agentv1.ROI, 0, len(env.AssignTask.ROIs))
-		for _, r := range env.AssignTask.ROIs {
-			pbROIs = append(pbROIs, toProtoROI(r.ROIID, r.Name, r.ROIType, r.Points, r.TargetLabels))
-		}
 		down = &agentv1.PlatformDownstream{
-			Payload: &agentv1.PlatformDownstream_AssignTask{
-				AssignTask: &agentv1.AssignTaskCommand{
-					CommandId:          env.CommandID,
-					TaskId:             env.AssignTask.TaskID,
-					CameraId:           env.AssignTask.CameraID,
-					AlgorithmVersionId: env.AssignTask.AlgorithmVersionID,
-					RuntimeKey:         env.AssignTask.RuntimeKey,
-					StreamUrl:          env.AssignTask.StreamURL,
-					StreamProtocol:     env.AssignTask.StreamProtocol,
-					Rois:               pbROIs,
-					AlgoParamsJson:     env.AssignTask.AlgoParamsJSON,
-					LeaseId:            env.AssignTask.LeaseID,
-					LeaseTtlSeconds:    env.AssignTask.LeaseTTLSeconds,
-					ConfigVersion:      env.AssignTask.ConfigVersion,
+			Payload: &agentv1.PlatformDownstream_DeployOperator{
+				DeployOperator: &agentv1.DeployOperatorCommand{
+					CommandId:         env.CommandID,
+					OperatorVersionId: env.DeployOperator.OperatorVersionID,
+					OperatorKey:       env.DeployOperator.OperatorKey,
+					Version:           env.DeployOperator.Version,
+					DownloadUrl:       env.DeployOperator.DownloadURL,
+					Sha256:            env.DeployOperator.SHA256,
+					EstimatedVramMb:   env.DeployOperator.EstimatedVRAMMB,
 				},
 			},
 		}
-	case "update_task":
-		if env.UpdateTask == nil {
+	case "unload_operator":
+		if env.UnloadOperator == nil {
 			return nil
 		}
-		pbROIs := make([]*agentv1.ROI, 0, len(env.UpdateTask.ROIs))
-		for _, r := range env.UpdateTask.ROIs {
-			pbROIs = append(pbROIs, toProtoROI(r.ROIID, r.Name, r.ROIType, r.Points, r.TargetLabels))
-		}
 		down = &agentv1.PlatformDownstream{
-			Payload: &agentv1.PlatformDownstream_UpdateTask{
-				UpdateTask: &agentv1.UpdateTaskCommand{
-					CommandId:      env.CommandID,
-					TaskId:         env.UpdateTask.TaskID,
-					Rois:           pbROIs,
-					AlgoParamsJson: env.UpdateTask.AlgoParamsJSON,
-					ConfigVersion:  env.UpdateTask.ConfigVersion,
+			Payload: &agentv1.PlatformDownstream_UnloadOperator{
+				UnloadOperator: &agentv1.UnloadOperatorCommand{
+					CommandId:         env.CommandID,
+					OperatorVersionId: env.UnloadOperator.OperatorVersionID,
 				},
 			},
 		}
-	case "revoke_task":
-		if env.RevokeTask == nil {
+	case "upsert_pipeline":
+		if env.UpsertPipeline == nil {
+			return nil
+		}
+		pbROIs := make([]*agentv1.ROI, 0, len(env.UpsertPipeline.ROIs))
+		for _, r := range env.UpsertPipeline.ROIs {
+			pbROIs = append(pbROIs, toProtoROI(r.ROIID, r.Name, r.ROIType, r.Points))
+		}
+		pbDAG := toProtoPipelineDAG(env.UpsertPipeline.DAGSpec, pbROIs)
+		down = &agentv1.PlatformDownstream{
+			Payload: &agentv1.PlatformDownstream_UpsertPipeline{
+				UpsertPipeline: &agentv1.UpsertPipelineCommand{
+					CommandId:       env.CommandID,
+					TaskId:          env.UpsertPipeline.TaskID,
+					CameraId:        env.UpsertPipeline.CameraID,
+					StreamUrl:       env.UpsertPipeline.StreamURL,
+					StreamProtocol:  env.UpsertPipeline.StreamProtocol,
+					Dag:             pbDAG,
+					LeaseId:         env.UpsertPipeline.LeaseID,
+					LeaseTtlSeconds: env.UpsertPipeline.LeaseTTLSeconds,
+					ConfigVersion:   env.UpsertPipeline.ConfigVersion,
+				},
+			},
+		}
+	case "remove_pipeline":
+		if env.RemovePipeline == nil {
 			return nil
 		}
 		down = &agentv1.PlatformDownstream{
-			Payload: &agentv1.PlatformDownstream_RevokeTask{
-				RevokeTask: &agentv1.RevokeTaskCommand{
+			Payload: &agentv1.PlatformDownstream_RemovePipeline{
+				RemovePipeline: &agentv1.RemovePipelineCommand{
 					CommandId: env.CommandID,
-					TaskId:    env.RevokeTask.TaskID,
-					Reason:    env.RevokeTask.Reason,
+					TaskId:    env.RemovePipeline.TaskID,
+					CameraId:  env.RemovePipeline.CameraID,
+					Reason:    env.RemovePipeline.Reason,
 				},
 			},
 		}
@@ -393,6 +443,7 @@ func (g *Gateway) HandleRoutedCommand(_ context.Context, raw []byte) error {
 			Payload: &agentv1.PlatformDownstream_RenewLease{
 				RenewLease: &agentv1.RenewLeaseCommand{
 					TaskId:             env.RenewLease.TaskID,
+					CameraId:           env.RenewLease.CameraID,
 					LeaseId:            env.RenewLease.LeaseID,
 					LeaseTtlSeconds:    env.RenewLease.LeaseTTLSeconds,
 					RefreshedStreamUrl: env.RenewLease.RefreshedStreamURL,
@@ -419,7 +470,7 @@ func (g *Gateway) HandleRoutedCommand(_ context.Context, raw []byte) error {
 	}
 }
 
-func toProtoROI(id, name, roiType string, rawPoints json.RawMessage, targetLabels []string) *agentv1.ROI {
+func toProtoROI(id, name, roiType string, rawPoints json.RawMessage) *agentv1.ROI {
 	var pts []struct {
 		X float32 `json:"x"`
 		Y float32 `json:"y"`
@@ -430,10 +481,67 @@ func toProtoROI(id, name, roiType string, rawPoints json.RawMessage, targetLabel
 		pbPts = append(pbPts, &agentv1.Point{X: pt.X, Y: pt.Y})
 	}
 	return &agentv1.ROI{
-		RoiId:        id,
-		Name:         name,
-		RoiType:      roiType,
-		Points:       pbPts,
-		TargetLabels: append([]string(nil), targetLabels...),
+		RoiId:   id,
+		Name:    name,
+		RoiType: roiType,
+		Points:  pbPts,
+	}
+}
+
+func toProtoPipelineDAG(raw json.RawMessage, rois []*agentv1.ROI) *agentv1.PipelineDAGSpec {
+	var parsed struct {
+		TargetFPS int32 `json:"target_fps"`
+		Nodes     []struct {
+			NodeID            string         `json:"node_id"`
+			OperatorVersionID string         `json:"operator_version_id"`
+			Params            map[string]any `json:"params"`
+			ROIIDs            []string       `json:"roi_ids"`
+			MinConfidence     float32        `json:"min_confidence"`
+			MaxFPS            int32          `json:"max_fps"`
+			EmitOutput        bool           `json:"emit_output"`
+		} `json:"nodes"`
+		Edges []struct {
+			FromNodeID   string   `json:"from_node_id"`
+			FromPort     string   `json:"from_port"`
+			ToNodeID     string   `json:"to_node_id"`
+			ToPort       string   `json:"to_port"`
+			FilterLabels []string `json:"filter_labels"`
+		} `json:"edges"`
+	}
+	_ = json.Unmarshal(raw, &parsed)
+	if parsed.TargetFPS <= 0 {
+		parsed.TargetFPS = 5
+	}
+	pbNodes := make([]*agentv1.DAGNodeSpec, 0, len(parsed.Nodes))
+	for _, n := range parsed.Nodes {
+		paramsBytes, _ := json.Marshal(n.Params)
+		if len(paramsBytes) == 0 || string(paramsBytes) == "null" {
+			paramsBytes = []byte(`{}`)
+		}
+		pbNodes = append(pbNodes, &agentv1.DAGNodeSpec{
+			NodeId:            n.NodeID,
+			OperatorVersionId: n.OperatorVersionID,
+			ParamsJson:        string(paramsBytes),
+			RoiIds:            n.ROIIDs,
+			MinConfidence:     n.MinConfidence,
+			MaxFps:            n.MaxFPS,
+			EmitOutput:        n.EmitOutput,
+		})
+	}
+	pbEdges := make([]*agentv1.DAGEdgeSpec, 0, len(parsed.Edges))
+	for _, e := range parsed.Edges {
+		pbEdges = append(pbEdges, &agentv1.DAGEdgeSpec{
+			FromNodeId:   e.FromNodeID,
+			FromPort:     e.FromPort,
+			ToNodeId:     e.ToNodeID,
+			ToPort:       e.ToPort,
+			FilterLabels: e.FilterLabels,
+		})
+	}
+	return &agentv1.PipelineDAGSpec{
+		TargetFps: parsed.TargetFPS,
+		Rois:      rois,
+		Nodes:     pbNodes,
+		Edges:     pbEdges,
 	}
 }

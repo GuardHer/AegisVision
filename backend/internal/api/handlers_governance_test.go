@@ -97,14 +97,17 @@ func TestGovernanceAuditRedactionSettingsHealthAndAlgoStats(t *testing.T) {
 	}
 	_ = json.Unmarshal(wChan.Body.Bytes(), &chanEnv)
 
-	// Seed algorithm + version + 2 alarms (1 confirmed, 1 false_positive) for 30d stats.
-	algoID := uuid.Must(uuid.NewV7())
-	_, _ = store.Queries().CreateAlgorithm(ctx, sqlcgen.CreateAlgorithmParams{
-		ID: algoID, AlgorithmKey: "gov_algo_" + suffix, Name: "GovAlgo-" + suffix, SupportedLabels: json.RawMessage(`["smoking"]`),
+	// Seed operator + version + 2 alarms (1 confirmed, 1 false_positive) for 30d stats.
+	opID := uuid.Must(uuid.NewV7())
+	_, _ = store.Queries().CreateOperator(ctx, sqlcgen.CreateOperatorParams{
+		ID: opID, OperatorKey: "gov_op_" + suffix, Name: "GovOp-" + suffix, Role: domain.OperatorRoleTaskAI, Category: "safety",
+		SupportedLabels: json.RawMessage(`["smoking"]`), IoSpec: json.RawMessage(`{}`), DependsOn: json.RawMessage(`[]`),
 	})
 	verID := uuid.Must(uuid.NewV7())
-	_, _ = store.Queries().CreateAlgorithmVersion(ctx, sqlcgen.CreateAlgorithmVersionParams{
-		ID: verID, AlgorithmID: algoID, Version: "1.0.0", RuntimeKey: "mock", LaunchSpec: json.RawMessage(`{}`), DefaultParams: json.RawMessage(`{}`), Status: "active",
+	_, _ = store.Queries().CreateOperatorVersion(ctx, sqlcgen.CreateOperatorVersionParams{
+		ID: verID, OperatorID: opID, Version: "1.0.0", RuntimeApiVersion: "1", Arch: "any", Accelerator: "any",
+		ArtifactObjectKey: "operators/gov/1.0.0/pkg.aegisop.tar.gz", ArtifactSha256: "deadbeef",
+		ManifestJson: json.RawMessage(`{}`), ParamsSchema: json.RawMessage(`[]`), DefaultParams: json.RawMessage(`{}`), Status: "active",
 	})
 	camID := uuid.Must(uuid.NewV7())
 	_, _ = store.Queries().CreateCamera(ctx, sqlcgen.CreateCameraParams{
@@ -114,7 +117,7 @@ func TestGovernanceAuditRedactionSettingsHealthAndAlgoStats(t *testing.T) {
 	for _, st := range []string{domain.HandleStatusConfirmed, domain.HandleStatusFalsePositive} {
 		aid := uuid.Must(uuid.NewV7())
 		_, _ = store.Queries().CreateAlarm(ctx, sqlcgen.CreateAlarmParams{
-			ID: aid, CameraID: camID, AlgorithmVersionID: uuid.NullUUID{UUID: verID, Valid: true},
+			ID: aid, CameraID: camID, OperatorVersionID: uuid.NullUUID{UUID: verID, Valid: true},
 			RuleMode: domain.RuleModeAnomalyDetect, Title: "GovAlarm", Severity: domain.SeverityWarning,
 			TriggeredAt: time.Now().UTC(), DetectedCount: 1, DetectionsSnapshot: json.RawMessage(`[]`), RoiSnapshot: json.RawMessage(`{}`), VideoStatus: domain.VideoStatusNone,
 		})
@@ -126,7 +129,7 @@ func TestGovernanceAuditRedactionSettingsHealthAndAlgoStats(t *testing.T) {
 		_, _ = store.Pool().Exec(cleanCtx, `DELETE FROM alarms WHERE camera_id = $1`, camID)
 		_, _ = store.Pool().Exec(cleanCtx, `DELETE FROM audit_logs WHERE actor_username = $1`, adminName)
 		_ = store.Queries().DeleteCamera(cleanCtx, camID)
-		_ = store.Queries().DeleteAlgorithm(cleanCtx, algoID)
+		_ = store.Queries().DeleteOperator(cleanCtx, opID)
 		_ = store.Queries().DeleteAlarmChannel(cleanCtx, chanEnv.Data.ID)
 		_ = store.Queries().DeleteUser(cleanCtx, userEnv.Data.ID)
 		_ = store.Queries().DeleteUser(cleanCtx, adminUser.ID)
@@ -179,19 +182,19 @@ func TestGovernanceAuditRedactionSettingsHealthAndAlgoStats(t *testing.T) {
 		t.Fatalf("GET system/health unexpected: status=%d body=%s", wHealth.Code, wHealth.Body.String())
 	}
 
-	// 5. Verify GET /api/v1/algorithms/:id/versions includes 30d FP stats (2 total, 1 confirmed, 1 fp -> 50.0%)
-	wVers := doAPIReq(t, router, http.MethodGet, "/api/v1/algorithms/"+algoID.String()+"/versions", viewerTok, nil)
+	// 5. Verify GET /api/v1/operators/:id/versions includes 30d FP stats (2 total, 1 confirmed, 1 fp -> 50.0%)
+	wVers := doAPIReq(t, router, http.MethodGet, "/api/v1/operators/"+opID.String()+"/versions", viewerTok, nil)
 	if wVers.Code != http.StatusOK {
-		t.Fatalf("GET algorithm versions failed: status=%d body=%s", wVers.Code, wVers.Body.String())
+		t.Fatalf("GET operator versions failed: status=%d body=%s", wVers.Code, wVers.Body.String())
 	}
 	var versEnv struct {
-		Data []api.AlgorithmVersionWithStats `json:"data"`
+		Data []api.OperatorVersionWithStats `json:"data"`
 	}
 	if err := json.Unmarshal(wVers.Body.Bytes(), &versEnv); err != nil || len(versEnv.Data) != 1 {
 		t.Fatalf("unmarshal versions: err=%v body=%s", err, wVers.Body.String())
 	}
 	st := versEnv.Data[0].Stats30d
 	if st.TotalAlarms != 2 || st.ConfirmedCount != 1 || st.FalsePositiveCount != 1 || st.FalsePositiveRate != 50.0 {
-		t.Fatalf("unexpected 30d algo stats: %+v", st)
+		t.Fatalf("unexpected 30d operator stats: %+v", st)
 	}
 }

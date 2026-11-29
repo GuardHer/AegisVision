@@ -51,10 +51,14 @@ func (r *spyIngestRepo) UpsertAgentNode(_ context.Context, node ingest.NodeRegis
 	return nil
 }
 
-func (r *spyIngestRepo) UpdateAgentHeartbeat(_ context.Context, nodeID string, _ int, _ []byte) error {
+func (r *spyIngestRepo) UpdateAgentHeartbeat(_ context.Context, hb ingest.NodeHeartbeatUpdate) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.nodes[nodeID] = "heartbeat"
+	r.nodes[hb.NodeID] = "heartbeat"
+	return nil
+}
+
+func (r *spyIngestRepo) UpdateNodeOperatorState(_ context.Context, _, _, _ string, _, _ int, _ string) error {
 	return nil
 }
 
@@ -219,12 +223,11 @@ func TestIngestBufferedEventIdempotency(t *testing.T) {
 		EventId:    "evt-offline-001",
 		CachedAtMs: time.Now().UnixMilli(),
 		Frame: &agentv1.DetectionFrame{
-			TaskId:             uuid.Must(uuid.NewV7()).String(),
-			CameraId:           camID.String(),
-			AlgorithmVersionId: verID.String(),
-			TimestampMs:        time.Now().UnixMilli(),
+			TaskId:      uuid.Must(uuid.NewV7()).String(),
+			CameraId:    camID.String(),
+			TimestampMs: time.Now().UnixMilli(),
 			Detections: []*agentv1.Detection{
-				{Bbox: []float32{0.1, 0.1, 0.4, 0.6}, Label: "no_helmet", Confidence: 0.92, IsAbnormal: true},
+				{Bbox: []float32{0.1, 0.1, 0.4, 0.6}, Label: "no_helmet", Confidence: 0.92, IsAbnormal: true, OperatorVersionId: verID.String()},
 			},
 			SnapshotJpeg: []byte{0xFF, 0xD8, 0xFF, 0xE0, 'J', 'P', 'G', 0xFF, 0xD9},
 		},
@@ -325,11 +328,14 @@ func TestIngestControlStreamRoutingAndLiveFrameBroadcast(t *testing.T) {
 	if err := ctrl.Send(&agentv1.AgentUpstream{
 		Payload: &agentv1.AgentUpstream_Register{
 			Register: &agentv1.RegisterRequest{
-				NodeId:      "gpu-01",
-				Hostname:    "gpu-host-01",
-				IpAddr:      "192.168.0.50",
-				RuntimeKeys: []string{"py-yolo-v2"},
-				MaxTasks:    8,
+				NodeId:   "gpu-01",
+				Hostname: "gpu-host-01",
+				IpAddr:   "192.168.0.50",
+				Hardware: &agentv1.NodeHardwareProfile{
+					Arch:            "amd64",
+					Accelerator:     "nvidia_cuda",
+					MaxVideoStreams: 8,
+				},
 			},
 		},
 	}); err != nil {
@@ -354,15 +360,16 @@ func TestIngestControlStreamRoutingAndLiveFrameBroadcast(t *testing.T) {
 	cmdRaw, _ := json.Marshal(map[string]any{
 		"command_id":   "cmd-1",
 		"node_id":      "gpu-01",
-		"command_type": "assign_task",
-		"assign_task": map[string]any{
+		"command_type": "upsert_pipeline",
+		"upsert_pipeline": map[string]any{
 			"task_id":           "task-1",
 			"camera_id":         camID.String(),
-			"runtime_key":       "py-yolo-v2",
 			"stream_url":        "rtsp://mediamtx:8554/cam1?token=abc",
 			"stream_protocol":   "rtsp",
+			"dag_spec":          map[string]any{"target_fps": 5, "nodes": []map[string]any{{"node_id": "n1", "operator_version_id": verID.String(), "emit_output": true}}},
 			"lease_id":          "lease-1",
 			"lease_ttl_seconds": 30,
+			"config_version":    1,
 		},
 	})
 	if err := gw.HandleRoutedCommand(ctx, cmdRaw); err != nil {
@@ -373,8 +380,8 @@ func TestIngestControlStreamRoutingAndLiveFrameBroadcast(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ctrl.Recv(): %v", err)
 	}
-	if down.GetAssignTask().GetTaskId() != "task-1" || down.GetAssignTask().GetStreamProtocol() != "rtsp" {
-		t.Fatalf("unexpected downstream AssignTask: %+v", down)
+	if down.GetUpsertPipeline().GetTaskId() != "task-1" || down.GetUpsertPipeline().GetStreamProtocol() != "rtsp" {
+		t.Fatalf("unexpected downstream UpsertPipeline: %+v", down)
 	}
 
 	// 2. StreamLiveFrames publishes transient frame_detections to Redis Pub/Sub
@@ -392,12 +399,11 @@ func TestIngestControlStreamRoutingAndLiveFrameBroadcast(t *testing.T) {
 		NodeId: "gpu-01",
 		Frames: []*agentv1.DetectionFrame{
 			{
-				TaskId:             "task-1",
-				CameraId:           camID.String(),
-				AlgorithmVersionId: verID.String(),
-				TimestampMs:        time.Now().UnixMilli(),
+				TaskId:      "task-1",
+				CameraId:    camID.String(),
+				TimestampMs: time.Now().UnixMilli(),
 				Detections: []*agentv1.Detection{
-					{Bbox: []float32{0.1, 0.2, 0.3, 0.7}, Label: "person", Confidence: 0.91},
+					{Bbox: []float32{0.1, 0.2, 0.3, 0.7}, Label: "person", Confidence: 0.91, OperatorVersionId: verID.String()},
 				},
 			},
 		},

@@ -61,11 +61,11 @@ func (p *PostgresDeliveryStore) GetAlarmContext(ctx context.Context, alarmID uui
 			out.ROI = ROIRef{ID: snap.ID, Name: snap.Name}
 		}
 	}
-	if a.AlgorithmVersionID.Valid {
-		if ver, verErr := q.GetAlgorithmVersionByID(ctx, a.AlgorithmVersionID.UUID); verErr == nil {
+	if a.OperatorVersionID.Valid {
+		if ver, verErr := q.GetOperatorVersionByID(ctx, a.OperatorVersionID.UUID); verErr == nil {
 			out.Algorithm.Version = ver.Version
-			if algo, algoErr := q.GetAlgorithmByID(ctx, ver.AlgorithmID); algoErr == nil {
-				out.Algorithm.Key = algo.AlgorithmKey
+			if op, opErr := q.GetOperatorByID(ctx, ver.OperatorID); opErr == nil {
+				out.Algorithm.Key = op.OperatorKey
 			}
 		}
 	}

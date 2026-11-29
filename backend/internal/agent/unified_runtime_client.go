@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -143,7 +144,7 @@ func (c *UnifiedRuntimeClient) pumpResults(ctx context.Context) {
 		for {
 			res, err := stream.Recv()
 			if err != nil {
-				if !isContextCanceled(err) && err != io.EOF {
+				if !isContextCanceled(err) && !errors.Is(err, io.EOF) {
 					c.log.Warn("unified runtime StreamResults ended", "err", err)
 				}
 				c.setHealthy(false)
@@ -446,5 +447,5 @@ func agentPipelineCmdToRuntimeReq(cmd *agentv1.UpsertPipelineCommand) *runtimev1
 }
 
 func isContextCanceled(err error) bool {
-	return err != nil && (err == context.Canceled || err == context.DeadlineExceeded)
+	return err != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded))
 }

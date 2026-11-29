@@ -28,65 +28,108 @@ func NewPostgresRepo(store *postgres.Store) *PostgresRepo {
 	return &PostgresRepo{store: store}
 }
 
-// UpsertAgentNode registers or refreshes an online compute host.
+// UpsertAgentNode registers or refreshes an online compute host with hardware profile.
 func (r *PostgresRepo) UpsertAgentNode(ctx context.Context, node NodeRegistration) error {
-	keysJSON, _ := json.Marshal(node.RuntimeKeys)
-	if len(keysJSON) == 0 || string(keysJSON) == "null" {
-		keysJSON = []byte(`[]`)
-	}
 	meta := node.Meta
 	if len(meta) == 0 {
 		meta = []byte(`{}`)
 	}
-	maxTasks := int32(node.MaxTasks) // #nosec G115 -- task count is small positive int
-	if maxTasks <= 0 {
-		maxTasks = 8
+	maxStreams := int32(node.MaxVideoStreams) // #nosec G115 -- stream cap
+	if maxStreams <= 0 {
+		maxStreams = 8
+	}
+	arch := node.Arch
+	if arch == "" {
+		arch = "amd64"
+	}
+	accel := node.Accelerator
+	if accel == "" {
+		accel = "cpu"
+	}
+	rtAPI := node.RuntimeAPIVersion
+	if rtAPI == "" {
+		rtAPI = "1.0"
+	}
+	rtStatus := node.RuntimeStatus
+	if rtStatus == "" {
+		rtStatus = "ready"
 	}
 	_, err := r.store.Queries().UpsertAgentNode(ctx, sqlcgen.UpsertAgentNodeParams{
-		NodeID:       node.NodeID,
-		Hostname:     node.Hostname,
-		IpAddr:       node.IPAddr,
-		RuntimeKeys:  keysJSON,
-		MaxTasks:     maxTasks,
-		RunningTasks: 0,
-		Status:       domain.NodeStatusOnline,
-		Meta:         meta,
+		NodeID:            node.NodeID,
+		Hostname:          node.Hostname,
+		IpAddr:            node.IPAddr,
+		Status:            domain.NodeStatusOnline,
+		Meta:              meta,
+		Arch:              arch,
+		Accelerator:       accel,
+		GpuModel:          node.GPUModel,
+		CudaVersion:       node.CUDAVersion,
+		RuntimeApiVersion: rtAPI,
+		RuntimeStatus:     rtStatus,
+		VramTotalMb:       int32(node.VRAMTotalMB), // #nosec G115 -- vram MB
+		VramFreeMb:        int32(node.VRAMFreeMB),  // #nosec G115 -- vram MB
+		MaxVideoStreams:   maxStreams,
+		RunningStreams:    0,
 	})
 	return err
 }
 
-// UpdateAgentHeartbeat records node heartbeat load metrics.
-func (r *PostgresRepo) UpdateAgentHeartbeat(ctx context.Context, nodeID string, runningTasks int, meta []byte) error {
+// UpdateAgentHeartbeat records node heartbeat load, VRAM, and runtime status.
+func (r *PostgresRepo) UpdateAgentHeartbeat(ctx context.Context, hb NodeHeartbeatUpdate) error {
+	meta := hb.Meta
 	if len(meta) == 0 {
 		meta = []byte(`{}`)
 	}
+	rtStatus := hb.RuntimeStatus
+	if rtStatus == "" {
+		rtStatus = "ready"
+	}
 	return r.store.Queries().UpdateAgentNodeHeartbeat(ctx, sqlcgen.UpdateAgentNodeHeartbeatParams{
-		NodeID:       nodeID,
-		RunningTasks: int32(runningTasks), // #nosec G115 -- task count
-		Meta:         meta,
+		NodeID:         hb.NodeID,
+		RunningStreams: int32(hb.RunningStreams), // #nosec G115 -- stream count
+		VramTotalMb:    int32(hb.VRAMTotalMB),    // #nosec G115 -- vram MB
+		VramFreeMb:     int32(hb.VRAMFreeMB),     // #nosec G115 -- vram MB
+		RuntimeStatus:  rtStatus,
+		Meta:           meta,
 	})
 }
 
-// UpdateTaskState updates inference_tasks.actual_state and error_message.
+// UpdateNodeOperatorState updates node_operator_deployments actual state, ref_count, and actual_vram_mb.
+func (r *PostgresRepo) UpdateNodeOperatorState(ctx context.Context, nodeID, operatorVersionID, actualState string, refCount, actualVRAMMB int, errMsg string) error {
+	verID, err := uuid.Parse(operatorVersionID)
+	if err != nil || nodeID == "" {
+		return nil
+	}
+	return r.store.Queries().UpdateNodeOperatorActualState(ctx, sqlcgen.UpdateNodeOperatorActualStateParams{
+		NodeID:            nodeID,
+		OperatorVersionID: verID,
+		ActualState:       actualState,
+		RefCount:          int32(refCount),     // #nosec G115 -- ref count
+		ActualVramMb:      int32(actualVRAMMB), // #nosec G115 -- vram MB
+		ErrorMessage:      errMsg,
+	})
+}
+
+// UpdateTaskState updates camera_pipeline_tasks.actual_state and error_message.
 func (r *PostgresRepo) UpdateTaskState(ctx context.Context, taskID, actualState, errMsg string) error {
 	id, err := uuid.Parse(taskID)
 	if err != nil {
 		return nil
 	}
-	return r.store.Queries().UpdateInferenceTaskState(ctx, sqlcgen.UpdateInferenceTaskStateParams{
+	return r.store.Queries().UpdateCameraPipelineTaskState(ctx, sqlcgen.UpdateCameraPipelineTaskStateParams{
 		ID:           id,
 		ActualState:  actualState,
 		ErrorMessage: errMsg,
 	})
 }
 
-// UpdateTaskLastFrame updates inference_tasks.last_frame_at.
+// UpdateTaskLastFrame updates camera_pipeline_tasks.last_frame_at.
 func (r *PostgresRepo) UpdateTaskLastFrame(ctx context.Context, taskID string, ts time.Time) error {
 	id, err := uuid.Parse(taskID)
 	if err != nil {
 		return nil
 	}
-	return r.store.Queries().UpdateInferenceTaskLastFrame(ctx, sqlcgen.UpdateInferenceTaskLastFrameParams{
+	return r.store.Queries().UpdateCameraPipelineTaskLastFrame(ctx, sqlcgen.UpdateCameraPipelineTaskLastFrameParams{
 		ID:          id,
 		LastFrameAt: &ts,
 	})
@@ -121,7 +164,8 @@ func (r *PostgresRepo) CreateAlarmIdempotent(ctx context.Context, alarm Persiste
 			ZoneID:             zoneID,
 			RoiID:              alarm.ROIID,
 			RuleID:             alarm.RuleID,
-			AlgorithmVersionID: alarm.AlgorithmVersionID,
+			OperatorVersionID:  alarm.OperatorVersionID,
+			PipelineNodeID:     alarm.PipelineNodeID,
 			RuleMode:           alarm.RuleMode,
 			Title:              alarm.Title,
 			Severity:           alarm.Severity,
@@ -147,17 +191,17 @@ func (r *PostgresRepo) CreateAlarmIdempotent(ctx context.Context, alarm Persiste
 				durMs = 0
 			}
 			if _, sopErr := q.CreateSOPCycle(ctx, sqlcgen.CreateSOPCycleParams{
-				ID:                 uuid.Must(uuid.NewV7()),
-				RuleID:             alarm.RuleID.UUID,
-				CameraID:           alarm.CameraID,
-				ZoneID:             zoneID,
-				AlgorithmVersionID: alarm.AlgorithmVersionID,
-				Outcome:            domain.SOPOutcomeViolated,
-				ViolationType:      alarm.ViolationType,
-				AlarmID:            uuid.NullUUID{UUID: alarm.ID, Valid: true},
-				StartedAt:          startedAt,
-				EndedAt:            alarm.TriggeredAt,
-				DurationMs:         int32(min(durMs, 2147483647)), // #nosec G115 -- bounded int32 ms
+				ID:                uuid.Must(uuid.NewV7()),
+				RuleID:            alarm.RuleID,
+				CameraID:          alarm.CameraID,
+				ZoneID:            zoneID,
+				OperatorVersionID: alarm.OperatorVersionID,
+				Outcome:           domain.SOPOutcomeViolated,
+				ViolationType:     alarm.ViolationType,
+				AlarmID:           uuid.NullUUID{UUID: alarm.ID, Valid: true},
+				StartedAt:         startedAt,
+				EndedAt:           alarm.TriggeredAt,
+				DurationMs:        int32(min(durMs, 2147483647)), // #nosec G115 -- bounded int32 ms
 			}); sopErr != nil {
 				return sopErr
 			}
@@ -241,17 +285,17 @@ func (r *PostgresRepo) RecordCompliantSOPCycle(ctx context.Context, cycle Persis
 		durMs = 0
 	}
 	_, err := q.CreateSOPCycle(ctx, sqlcgen.CreateSOPCycleParams{
-		ID:                 uuid.Must(uuid.NewV7()),
-		RuleID:             cycle.RuleID,
-		CameraID:           cycle.CameraID,
-		ZoneID:             zoneID,
-		AlgorithmVersionID: cycle.AlgorithmVersionID,
-		Outcome:            domain.SOPOutcomeCompliant,
-		ViolationType:      "",
-		AlarmID:            uuid.NullUUID{},
-		StartedAt:          cycle.StartedAt,
-		EndedAt:            cycle.EndedAt,
-		DurationMs:         int32(min(durMs, 2147483647)), // #nosec G115 -- bounded int32 ms
+		ID:                uuid.Must(uuid.NewV7()),
+		RuleID:            uuid.NullUUID{UUID: cycle.RuleID, Valid: true},
+		CameraID:          cycle.CameraID,
+		ZoneID:            zoneID,
+		OperatorVersionID: cycle.OperatorVersionID,
+		Outcome:           domain.SOPOutcomeCompliant,
+		ViolationType:     "",
+		AlarmID:           uuid.NullUUID{},
+		StartedAt:         cycle.StartedAt,
+		EndedAt:           cycle.EndedAt,
+		DurationMs:        int32(min(durMs, 2147483647)), // #nosec G115 -- bounded int32 ms
 	})
 	return err
 }
@@ -342,12 +386,18 @@ func (r *PostgresRepo) ReloadRules(ctx context.Context, eng *rules.Engine) error
 		if dr.ScheduleID.Valid {
 			sched = schedByID[dr.ScheduleID.UUID]
 		}
+		opVerStr := ""
+		if dr.OperatorVersionID.Valid {
+			opVerStr = dr.OperatorVersionID.UUID.String()
+		}
 		grouped[dr.CameraID.String()] = append(grouped[dr.CameraID.String()], rules.Rule{
 			ID:                 dr.ID.String(),
 			CameraID:           dr.CameraID.String(),
 			ROI:                roi,
 			CameraROIs:         roisByCamera[dr.CameraID],
-			AlgorithmVersionID: dr.AlgorithmVersionID.String(),
+			AlgorithmVersionID: opVerStr,
+			OperatorVersionID:  opVerStr,
+			PipelineNodeID:     dr.PipelineNodeID,
 			Name:               dr.Name,
 			RuleMode:           dr.RuleMode,
 			Params:             params,

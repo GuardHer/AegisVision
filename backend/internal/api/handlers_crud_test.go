@@ -195,11 +195,14 @@ func TestCameraROIRuleCRUDAndConfigEvent(t *testing.T) {
 
 	_, adminTok := seedTestUserToken(t, store, tm, domain.RoleAdmin)
 
-	var createdCamID, createdAlgoID, createdVerID, createdROIID, createdRuleID string
+	var createdCamID, createdOpID, createdVerID, createdROIID, createdRuleID string
 	t.Cleanup(func() {
 		ctx := context.Background()
 		if createdRuleID != "" {
-			_, _ = store.Pool().Exec(ctx, "DELETE FROM roi_algorithm_rules WHERE id = $1", createdRuleID)
+			_, _ = store.Pool().Exec(ctx, "DELETE FROM camera_rules WHERE id = $1", createdRuleID)
+		}
+		if createdCamID != "" {
+			_, _ = store.Pool().Exec(ctx, "DELETE FROM camera_pipelines WHERE camera_id = $1", createdCamID)
 		}
 		if createdROIID != "" {
 			_, _ = store.Pool().Exec(ctx, "DELETE FROM camera_rois WHERE id = $1", createdROIID)
@@ -208,47 +211,52 @@ func TestCameraROIRuleCRUDAndConfigEvent(t *testing.T) {
 			_, _ = store.Pool().Exec(ctx, "DELETE FROM cameras WHERE id = $1", createdCamID)
 		}
 		if createdVerID != "" {
-			_, _ = store.Pool().Exec(ctx, "DELETE FROM algorithm_versions WHERE id = $1", createdVerID)
+			_, _ = store.Pool().Exec(ctx, "DELETE FROM operator_versions WHERE id = $1", createdVerID)
 		}
-		if createdAlgoID != "" {
-			_, _ = store.Pool().Exec(ctx, "DELETE FROM algorithms WHERE id = $1", createdAlgoID)
+		if createdOpID != "" {
+			_, _ = store.Pool().Exec(ctx, "DELETE FROM operators WHERE id = $1", createdOpID)
 		}
 	})
 
-	// 1. Create algorithm & version
-	algoKey := "crud_algo_" + uuid.Must(uuid.NewV7()).String()[24:]
-	w := doJSONReq(t, r, http.MethodPost, "/api/v1/algorithms", adminTok, map[string]any{
-		"algorithm_key":    algoKey,
+	// 1. Create operator & version
+	opKey := "crud_op_" + uuid.Must(uuid.NewV7()).String()[24:]
+	w := doJSONReq(t, r, http.MethodPost, "/api/v1/operators", adminTok, map[string]any{
+		"operator_key":     opKey,
 		"name":             "Helmet Detect",
+		"role":             domain.OperatorRoleTaskAI,
+		"category":         "safety",
 		"supported_labels": []string{"person", "no_helmet"},
 	})
 	if w.Code != http.StatusCreated {
-		t.Fatalf("create algorithm status=%d body=%s", w.Code, w.Body.String())
+		t.Fatalf("create operator status=%d body=%s", w.Code, w.Body.String())
 	}
-	var algoResp struct {
+	var opResp struct {
 		Data struct {
 			ID string `json:"id"`
 		} `json:"data"`
 	}
-	_ = json.Unmarshal(w.Body.Bytes(), &algoResp)
-	createdAlgoID = algoResp.Data.ID
+	_ = json.Unmarshal(w.Body.Bytes(), &opResp)
+	createdOpID = opResp.Data.ID
 
-	w = doJSONReq(t, r, http.MethodPost, "/api/v1/algorithms/"+createdAlgoID+"/versions", adminTok, map[string]any{
-		"version":        "v1.0.0",
-		"runtime_key":    "py-yolo-v1",
-		"default_params": map[string]any{"target_fps": 5},
-		"status":         "active",
-	})
-	if w.Code != http.StatusCreated {
-		t.Fatalf("create version status=%d body=%s", w.Code, w.Body.String())
+	verUUID := uuid.Must(uuid.NewV7())
+	opUUID, _ := uuid.Parse(createdOpID)
+	if _, err := store.Queries().CreateOperatorVersion(context.Background(), sqlcgen.CreateOperatorVersionParams{
+		ID:                verUUID,
+		OperatorID:        opUUID,
+		Version:           "1.0.0",
+		RuntimeApiVersion: "1",
+		Arch:              "any",
+		Accelerator:       "any",
+		ArtifactObjectKey: "operators/" + opKey + "/1.0.0/pkg.aegisop.tar.gz",
+		ArtifactSha256:    "deadbeef",
+		ManifestJson:      json.RawMessage(`{}`),
+		ParamsSchema:      json.RawMessage(`[]`),
+		DefaultParams:     json.RawMessage(`{"conf_threshold":0.5}`),
+		Status:            "active",
+	}); err != nil {
+		t.Fatalf("create operator version: %v", err)
 	}
-	var verResp struct {
-		Data struct {
-			ID string `json:"id"`
-		} `json:"data"`
-	}
-	_ = json.Unmarshal(w.Body.Bytes(), &verResp)
-	createdVerID = verResp.Data.ID
+	createdVerID = verUUID.String()
 
 	// 2. Create camera
 	w = doJSONReq(t, r, http.MethodPost, "/api/v1/cameras", adminTok, map[string]any{
@@ -303,12 +311,12 @@ func TestCameraROIRuleCRUDAndConfigEvent(t *testing.T) {
 	_ = json.Unmarshal(w.Body.Bytes(), &roiResp)
 	createdROIID = roiResp.Data.ID
 
-	// 5. Bind algorithm rule to ROI
+	// 5. Bind operator rule to ROI (auto-compiles standard pipeline)
 	w = doJSONReq(t, r, http.MethodPost, "/api/v1/cameras/"+createdCamID+"/rules", adminTok, map[string]any{
-		"roi_id":               createdROIID,
-		"algorithm_version_id": createdVerID,
-		"name":                 "No Helmet Rule",
-		"rule_mode":            "anomaly_detect",
+		"roi_id":              createdROIID,
+		"operator_version_id": createdVerID,
+		"name":                "No Helmet Rule",
+		"rule_mode":           "anomaly_detect",
 		"params": map[string]any{
 			"labels":             []string{"no_helmet"},
 			"min_confidence":     0.6,

@@ -69,10 +69,10 @@ type AnalyticsSOPStepRow struct {
 	Count         int64  `json:"count"`
 }
 
-// AnalyticsAlgoPrecisionRow reports trigger count and false-positive rate per algorithm version.
-type AnalyticsAlgoPrecisionRow struct {
-	AlgorithmVersionID uuid.UUID `json:"algorithm_version_id"`
-	AlgorithmName      string    `json:"algorithm_name"`
+// AnalyticsOperatorPrecisionRow reports trigger count and false-positive rate per operator version.
+type AnalyticsOperatorPrecisionRow struct {
+	OperatorVersionID  uuid.UUID `json:"operator_version_id"`
+	OperatorName       string    `json:"operator_name"`
 	Version            string    `json:"version"`
 	TotalAlarms        int64     `json:"total_alarms"`
 	ConfirmedCount     int64     `json:"confirmed_count"`
@@ -82,11 +82,11 @@ type AnalyticsAlgoPrecisionRow struct {
 
 // AnalyticsSummaryPayload bundles all analytics sections for JSON and CSV rendering.
 type AnalyticsSummaryPayload struct {
-	KPIs          AnalyticsKPIs               `json:"kpis"`
-	Trend         []AnalyticsTrendPoint       `json:"trend"`
-	ByZone        []AnalyticsZoneRow          `json:"by_zone"`
-	TopSOPSteps   []AnalyticsSOPStepRow       `json:"top_sop_steps"`
-	AlgoPrecision []AnalyticsAlgoPrecisionRow `json:"algo_precision"`
+	KPIs              AnalyticsKPIs                   `json:"kpis"`
+	Trend             []AnalyticsTrendPoint           `json:"trend"`
+	ByZone            []AnalyticsZoneRow              `json:"by_zone"`
+	TopSOPSteps       []AnalyticsSOPStepRow           `json:"top_sop_steps"`
+	OperatorPrecision []AnalyticsOperatorPrecisionRow `json:"operator_precision"`
 }
 
 type analyticsFilter struct {
@@ -175,10 +175,10 @@ func (h *AnalyticsHandler) parseFilter(c *gin.Context) (analyticsFilter, error) 
 func (h *AnalyticsHandler) computeSummary(ctx context.Context, f analyticsFilter) (AnalyticsSummaryPayload, error) {
 	if f.emptyScope {
 		return AnalyticsSummaryPayload{
-			Trend:         []AnalyticsTrendPoint{},
-			ByZone:        []AnalyticsZoneRow{},
-			TopSOPSteps:   []AnalyticsSOPStepRow{},
-			AlgoPrecision: []AnalyticsAlgoPrecisionRow{},
+			Trend:             []AnalyticsTrendPoint{},
+			ByZone:            []AnalyticsZoneRow{},
+			TopSOPSteps:       []AnalyticsSOPStepRow{},
+			OperatorPrecision: []AnalyticsOperatorPrecisionRow{},
 		}, nil
 	}
 	q := h.store.Queries()
@@ -281,7 +281,7 @@ func (h *AnalyticsHandler) computeSummary(ctx context.Context, f analyticsFilter
 		})
 	}
 
-	algoRows, err := q.GetAnalyticsAlgoPrecision(ctx, sqlcgen.GetAnalyticsAlgoPrecisionParams{
+	opRows, err := q.GetAnalyticsOperatorPrecision(ctx, sqlcgen.GetAnalyticsOperatorPrecisionParams{
 		Tz:        f.tzName,
 		StartTime: f.startTime,
 		EndTime:   f.endTime,
@@ -291,11 +291,11 @@ func (h *AnalyticsHandler) computeSummary(ctx context.Context, f analyticsFilter
 	if err != nil {
 		return AnalyticsSummaryPayload{}, err
 	}
-	algoPrecision := make([]AnalyticsAlgoPrecisionRow, 0, len(algoRows))
-	for _, a := range algoRows {
-		algoPrecision = append(algoPrecision, AnalyticsAlgoPrecisionRow{
-			AlgorithmVersionID: a.AlgorithmVersionID,
-			AlgorithmName:      a.AlgorithmName,
+	opPrecision := make([]AnalyticsOperatorPrecisionRow, 0, len(opRows))
+	for _, a := range opRows {
+		opPrecision = append(opPrecision, AnalyticsOperatorPrecisionRow{
+			OperatorVersionID:  a.OperatorVersionID,
+			OperatorName:       a.OperatorName,
 			Version:            a.Version,
 			TotalAlarms:        a.TotalAlarms,
 			ConfirmedCount:     a.ConfirmedCount,
@@ -318,11 +318,11 @@ func (h *AnalyticsHandler) computeSummary(ctx context.Context, f analyticsFilter
 	}
 
 	return AnalyticsSummaryPayload{
-		KPIs:          kpis,
-		Trend:         trend,
-		ByZone:        byZone,
-		TopSOPSteps:   topSteps,
-		AlgoPrecision: algoPrecision,
+		KPIs:              kpis,
+		Trend:             trend,
+		ByZone:            byZone,
+		TopSOPSteps:       topSteps,
+		OperatorPrecision: opPrecision,
 	}, nil
 }
 
@@ -379,10 +379,10 @@ func (h *AnalyticsHandler) Export(c *gin.Context) {
 	for _, s := range payload.TopSOPSteps {
 		_ = w.Write([]string{"sop_step", sanitizeCSVCell(s.StepName), sanitizeCSVCell(s.ViolationType), strconv.FormatInt(s.Count, 10), "", ""})
 	}
-	for _, a := range payload.AlgoPrecision {
+	for _, a := range payload.OperatorPrecision {
 		_ = w.Write([]string{
-			"algorithm_version",
-			sanitizeCSVCell(a.AlgorithmName + " " + a.Version),
+			"operator_version",
+			sanitizeCSVCell(a.OperatorName + " " + a.Version),
 			strconv.FormatInt(a.TotalAlarms, 10),
 			strconv.FormatInt(a.ConfirmedCount, 10),
 			strconv.FormatInt(a.FalsePositiveCount, 10),

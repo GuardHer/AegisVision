@@ -1,21 +1,26 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"aegisvision/backend/internal/dagcompiler"
 	"aegisvision/backend/internal/domain"
 	"aegisvision/backend/internal/platform/postgres"
 	"aegisvision/backend/internal/platform/postgres/sqlcgen"
 )
 
-// RulesHandler manages ROI × AlgorithmVersion rules and linked alarm channels.
+// RulesHandler manages per-camera business rules (ROI + behavior template or DAG node binding)
+// and automatically recompiles the camera's standard-mode shared DAG pipeline on rule changes.
 type RulesHandler struct {
 	store *postgres.Store
 	pub   EventPublisher
@@ -29,13 +34,13 @@ func NewRulesHandler(store *postgres.Store, pub EventPublisher, log *slog.Logger
 
 type createRuleRequest struct {
 	ROIID              string          `json:"roi_id" binding:"required"`
-	AlgorithmVersionID string          `json:"algorithm_version_id" binding:"required"`
+	BehaviorTemplateID string          `json:"behavior_template_id"`
+	PipelineNodeID     string          `json:"pipeline_node_id"`
+	OperatorVersionID  string          `json:"operator_version_id"`
 	Name               string          `json:"name" binding:"required"`
 	RuleMode           string          `json:"rule_mode" binding:"required"`
 	Params             json.RawMessage `json:"params" binding:"required"`
-	AlgoParamsOverride json.RawMessage `json:"algo_params_override"`
-	ScheduleMode       string          `json:"schedule_mode"`
-	PinnedNodeID       string          `json:"pinned_node_id"`
+	NodeParamsOverride json.RawMessage `json:"node_params_override"`
 	ScheduleID         string          `json:"schedule_id"`
 	RecordVideo        bool            `json:"record_video"`
 	VideoPreSeconds    *int32          `json:"video_pre_seconds"`
@@ -45,12 +50,14 @@ type createRuleRequest struct {
 }
 
 type updateRuleRequest struct {
+	ROIID              string          `json:"roi_id"`
+	BehaviorTemplateID string          `json:"behavior_template_id"`
+	PipelineNodeID     string          `json:"pipeline_node_id"`
+	OperatorVersionID  string          `json:"operator_version_id"`
 	Name               string          `json:"name" binding:"required"`
 	RuleMode           string          `json:"rule_mode" binding:"required"`
 	Params             json.RawMessage `json:"params" binding:"required"`
-	AlgoParamsOverride json.RawMessage `json:"algo_params_override"`
-	ScheduleMode       string          `json:"schedule_mode"`
-	PinnedNodeID       string          `json:"pinned_node_id"`
+	NodeParamsOverride json.RawMessage `json:"node_params_override"`
 	ScheduleID         string          `json:"schedule_id"`
 	RecordVideo        bool            `json:"record_video"`
 	VideoPreSeconds    *int32          `json:"video_pre_seconds"`
@@ -213,7 +220,7 @@ func (h *RulesHandler) ListByCamera(c *gin.Context) {
 	respondOK(c, rules)
 }
 
-// Create creates a new ROI × algorithm_version rule and links any alarm channels atomically.
+// Create creates a new camera rule and automatically recompiles the camera's standard-mode DAG pipeline.
 func (h *RulesHandler) Create(c *gin.Context) {
 	camID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -229,8 +236,9 @@ func (h *RulesHandler) Create(c *gin.Context) {
 		respondErr(c, domain.NewInvalidArgumentError("invalid rule_mode", nil))
 		return
 	}
+	ctx := c.Request.Context()
 	if req.RuleMode == domain.RuleModeSOPSequence {
-		camROIs, roiErr := h.store.Queries().ListCameraROIsByCamera(c.Request.Context(), camID)
+		camROIs, roiErr := h.store.Queries().ListCameraROIsByCamera(ctx, camID)
 		if roiErr != nil {
 			respondErr(c, roiErr)
 			return
@@ -254,27 +262,19 @@ func (h *RulesHandler) Create(c *gin.Context) {
 		respondErr(c, domain.NewInvalidArgumentError("invalid roi_id", err))
 		return
 	}
-	verID, err := uuid.Parse(req.AlgorithmVersionID)
+	tplID, err := parseOptionalUUID(req.BehaviorTemplateID)
 	if err != nil {
-		respondErr(c, domain.NewInvalidArgumentError("invalid algorithm_version_id", err))
+		respondErr(c, domain.NewInvalidArgumentError("invalid behavior_template_id", err))
+		return
+	}
+	opVerID, err := parseOptionalUUID(req.OperatorVersionID)
+	if err != nil {
+		respondErr(c, domain.NewInvalidArgumentError("invalid operator_version_id", err))
 		return
 	}
 	channelIDs, err := parseUUIDSlice(req.ChannelIDs)
 	if err != nil {
 		respondErr(c, domain.NewInvalidArgumentError("invalid channel_ids", err))
-		return
-	}
-
-	schedMode := strings.TrimSpace(req.ScheduleMode)
-	if schedMode == "" {
-		schedMode = "auto"
-	}
-	if schedMode != "auto" && schedMode != "pinned" {
-		respondErr(c, domain.NewInvalidArgumentError("schedule_mode must be auto or pinned", nil))
-		return
-	}
-	if schedMode == "pinned" && strings.TrimSpace(req.PinnedNodeID) == "" {
-		respondErr(c, domain.NewInvalidArgumentError("pinned_node_id is required when schedule_mode=pinned", nil))
 		return
 	}
 
@@ -291,26 +291,25 @@ func (h *RulesHandler) Create(c *gin.Context) {
 		enabled = *req.Enabled
 	}
 
-	ctx := c.Request.Context()
-	var created sqlcgen.RoiAlgorithmRule
+	var created sqlcgen.CameraRule
 	if err := h.store.WithTx(ctx, func(q *sqlcgen.Queries) error {
 		var txErr error
-		created, txErr = q.CreateROIAlgorithmRule(ctx, sqlcgen.CreateROIAlgorithmRuleParams{
+		created, txErr = q.CreateCameraRule(ctx, sqlcgen.CreateCameraRuleParams{
 			ID:                 uuid.Must(uuid.NewV7()),
 			CameraID:           camID,
 			RoiID:              roiID,
-			AlgorithmVersionID: verID,
+			BehaviorTemplateID: tplID,
+			PipelineNodeID:     strings.TrimSpace(req.PipelineNodeID),
+			OperatorVersionID:  opVerID,
 			Name:               req.Name,
 			RuleMode:           req.RuleMode,
 			Params:             req.Params,
-			AlgoParamsOverride: defaultJSONObject(req.AlgoParamsOverride),
-			ScheduleMode:       schedMode,
-			PinnedNodeID:       toNullableText(req.PinnedNodeID),
+			NodeParamsOverride: defaultJSONObject(req.NodeParamsOverride),
+			ScheduleID:         scheduleID,
 			RecordVideo:        req.RecordVideo,
 			VideoPreSeconds:    preSec,
 			VideoPostSeconds:   postSec,
 			Enabled:            enabled,
-			ScheduleID:         scheduleID,
 		})
 		if txErr != nil {
 			return txErr
@@ -329,12 +328,13 @@ func (h *RulesHandler) Create(c *gin.Context) {
 		return
 	}
 
+	h.syncStandardCameraPipeline(ctx, camID)
 	emitConfigEvent(ctx, h.pub, h.log, "rule", "created", created.ID.String())
 	recordAudit(c, h.store, h.log, "rule.create", "rule", created.ID.String(), "Created rule "+created.Name, map[string]any{"rule_mode": created.RuleMode, "camera_id": created.CameraID.String()})
 	respondCreated(c, created)
 }
 
-// Update modifies an existing rule and replaces its channel bindings if channel_ids is supplied.
+// Update modifies an existing rule and recompiles the camera's standard-mode DAG pipeline.
 func (h *RulesHandler) Update(c *gin.Context) {
 	ruleID, err := uuid.Parse(c.Param("rule_id"))
 	if err != nil {
@@ -351,7 +351,7 @@ func (h *RulesHandler) Update(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	existingRule, err := h.store.Queries().GetROIAlgorithmRuleByID(ctx, ruleID)
+	existingRule, err := h.store.Queries().GetCameraRuleByID(ctx, ruleID)
 	if err != nil {
 		respondErr(c, err)
 		return
@@ -371,21 +371,34 @@ func (h *RulesHandler) Update(c *gin.Context) {
 			return
 		}
 	}
+	roiID := existingRule.RoiID
+	if strings.TrimSpace(req.ROIID) != "" {
+		parsed, pErr := uuid.Parse(req.ROIID)
+		if pErr != nil {
+			respondErr(c, domain.NewInvalidArgumentError("invalid roi_id", pErr))
+			return
+		}
+		roiID = parsed
+	}
+	tplID := existingRule.BehaviorTemplateID
+	if req.BehaviorTemplateID != "" {
+		tplID, err = parseOptionalUUID(req.BehaviorTemplateID)
+		if err != nil {
+			respondErr(c, domain.NewInvalidArgumentError("invalid behavior_template_id", err))
+			return
+		}
+	}
+	opVerID := existingRule.OperatorVersionID
+	if req.OperatorVersionID != "" {
+		opVerID, err = parseOptionalUUID(req.OperatorVersionID)
+		if err != nil {
+			respondErr(c, domain.NewInvalidArgumentError("invalid operator_version_id", err))
+			return
+		}
+	}
 	scheduleID, err := parseOptionalUUID(req.ScheduleID)
 	if err != nil {
 		respondErr(c, domain.NewInvalidArgumentError("invalid schedule_id", err))
-		return
-	}
-	schedMode := strings.TrimSpace(req.ScheduleMode)
-	if schedMode == "" {
-		schedMode = "auto"
-	}
-	if schedMode != "auto" && schedMode != "pinned" {
-		respondErr(c, domain.NewInvalidArgumentError("schedule_mode must be auto or pinned", nil))
-		return
-	}
-	if schedMode == "pinned" && strings.TrimSpace(req.PinnedNodeID) == "" {
-		respondErr(c, domain.NewInvalidArgumentError("pinned_node_id is required when schedule_mode=pinned", nil))
 		return
 	}
 	channelIDs, err := parseUUIDSlice(req.ChannelIDs)
@@ -402,27 +415,33 @@ func (h *RulesHandler) Update(c *gin.Context) {
 	if req.VideoPostSeconds != nil && *req.VideoPostSeconds >= 0 {
 		postSec = *req.VideoPostSeconds
 	}
-	algoOverride := existingRule.AlgoParamsOverride
-	if len(req.AlgoParamsOverride) > 0 {
-		algoOverride = defaultJSONObject(req.AlgoParamsOverride)
+	nodeOverride := existingRule.NodeParamsOverride
+	if len(req.NodeParamsOverride) > 0 {
+		nodeOverride = defaultJSONObject(req.NodeParamsOverride)
+	}
+	pipeNodeID := existingRule.PipelineNodeID
+	if strings.TrimSpace(req.PipelineNodeID) != "" {
+		pipeNodeID = strings.TrimSpace(req.PipelineNodeID)
 	}
 
-	var updated sqlcgen.RoiAlgorithmRule
+	var updated sqlcgen.CameraRule
 	if err := h.store.WithTx(ctx, func(q *sqlcgen.Queries) error {
 		var txErr error
-		updated, txErr = q.UpdateROIAlgorithmRule(ctx, sqlcgen.UpdateROIAlgorithmRuleParams{
+		updated, txErr = q.UpdateCameraRule(ctx, sqlcgen.UpdateCameraRuleParams{
 			ID:                 ruleID,
+			RoiID:              roiID,
+			BehaviorTemplateID: tplID,
+			PipelineNodeID:     pipeNodeID,
+			OperatorVersionID:  opVerID,
 			Name:               req.Name,
 			RuleMode:           req.RuleMode,
 			Params:             req.Params,
-			AlgoParamsOverride: algoOverride,
-			ScheduleMode:       schedMode,
-			PinnedNodeID:       toNullableText(req.PinnedNodeID),
+			NodeParamsOverride: nodeOverride,
+			ScheduleID:         scheduleID,
 			RecordVideo:        req.RecordVideo,
 			VideoPreSeconds:    preSec,
 			VideoPostSeconds:   postSec,
 			Enabled:            req.Enabled,
-			ScheduleID:         scheduleID,
 		})
 		if txErr != nil {
 			return txErr
@@ -446,23 +465,143 @@ func (h *RulesHandler) Update(c *gin.Context) {
 		return
 	}
 
+	h.syncStandardCameraPipeline(ctx, updated.CameraID)
 	emitConfigEvent(ctx, h.pub, h.log, "rule", "updated", updated.ID.String())
 	recordAudit(c, h.store, h.log, "rule.update", "rule", updated.ID.String(), "Updated rule "+updated.Name, map[string]any{"rule_mode": updated.RuleMode, "enabled": updated.Enabled})
 	respondOK(c, updated)
 }
 
-// Delete removes a rule and notifies scheduler/ingest to reconcile.
+// Delete removes a rule and recompiles the camera's standard-mode DAG pipeline.
 func (h *RulesHandler) Delete(c *gin.Context) {
 	ruleID, err := uuid.Parse(c.Param("rule_id"))
 	if err != nil {
 		respondErr(c, domain.NewInvalidArgumentError("invalid rule id", err))
 		return
 	}
-	if err := h.store.Queries().DeleteROIAlgorithmRule(c.Request.Context(), ruleID); err != nil {
+	ctx := c.Request.Context()
+	existing, _ := h.store.Queries().GetCameraRuleByID(ctx, ruleID)
+	if err := h.store.Queries().DeleteCameraRule(ctx, ruleID); err != nil {
 		respondErr(c, err)
 		return
 	}
-	emitConfigEvent(c.Request.Context(), h.pub, h.log, "rule", "deleted", ruleID.String())
+	if existing.CameraID != uuid.Nil {
+		h.syncStandardCameraPipeline(ctx, existing.CameraID)
+	}
+	emitConfigEvent(ctx, h.pub, h.log, "rule", "deleted", ruleID.String())
 	recordAudit(c, h.store, h.log, "rule.delete", "rule", ruleID.String(), "Deleted rule", nil)
 	respondOK(c, gin.H{"deleted": true})
+}
+
+// syncStandardCameraPipeline automatically compiles all enabled template-backed rules for a camera
+// into a single deduplicated DAG whenever the camera is in standard mode (preserving advanced mode untouched).
+func (h *RulesHandler) syncStandardCameraPipeline(ctx context.Context, camID uuid.UUID) {
+	existingPipe, err := h.store.Queries().GetCameraPipelineByCameraID(ctx, camID)
+	if err == nil && existingPipe.Mode == "advanced" {
+		return
+	}
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return
+	}
+
+	camRules, err := h.store.Queries().ListRulesByCamera(ctx, camID)
+	if err != nil {
+		return
+	}
+	bindings := make([]dagcompiler.RuleBindingInput, 0)
+	for _, r := range camRules {
+		if !r.Enabled || !r.BehaviorTemplateID.Valid {
+			continue
+		}
+		var rp struct {
+			MinConfidence float64 `json:"min_confidence"`
+		}
+		_ = json.Unmarshal(r.Params, &rp)
+		var override map[string]any
+		_ = json.Unmarshal(r.NodeParamsOverride, &override)
+		bindings = append(bindings, dagcompiler.RuleBindingInput{
+			RuleID:             r.ID,
+			ROIID:              r.RoiID,
+			BehaviorTemplateID: r.BehaviorTemplateID.UUID,
+			MinConfidence:      rp.MinConfidence,
+			NodeParamsOverride: override,
+		})
+	}
+
+	if len(bindings) == 0 {
+		if err == nil {
+			_, _ = h.store.Queries().UpsertCameraPipeline(ctx, sqlcgen.UpsertCameraPipelineParams{
+				CameraID:                   camID,
+				Mode:                       "standard",
+				DagSpec:                    json.RawMessage(`{"target_fps":5,"nodes":[],"edges":[]}`),
+				RequiredOperatorVersionIds: []uuid.UUID{},
+				ScheduleMode:               existingPipe.ScheduleMode,
+				PinnedNodeID:               existingPipe.PinnedNodeID,
+				Enabled:                    false,
+			})
+		}
+		return
+	}
+
+	templates, err := loadBehaviorTemplateSpecs(ctx, h.store)
+	if err != nil {
+		return
+	}
+	activeByKey, err := loadActiveOperatorMetaByKey(ctx, h.store)
+	if err != nil {
+		return
+	}
+	compiled, err := dagcompiler.CompileStandardPipeline(dagcompiler.StandardCompileInput{
+		Rules:            bindings,
+		Templates:        templates,
+		ActiveOpsByKey:   activeByKey,
+		DefaultTargetFPS: 5,
+	})
+	if err != nil {
+		if h.log != nil {
+			h.log.Warn("standard pipeline auto-compile skipped (missing active operators?)", "camera_id", camID, "err", err)
+		}
+		return
+	}
+
+	dagJSON, _ := json.Marshal(compiled.DAG)
+	schedMode := "auto"
+	var pinnedNode pgtype.Text
+	if existingPipe.CameraID != uuid.Nil {
+		schedMode = existingPipe.ScheduleMode
+		pinnedNode = existingPipe.PinnedNodeID
+	}
+	_, _ = h.store.Queries().UpsertCameraPipeline(ctx, sqlcgen.UpsertCameraPipelineParams{
+		CameraID:                   camID,
+		Mode:                       "standard",
+		DagSpec:                    dagJSON,
+		RequiredOperatorVersionIds: compiled.RequiredOperatorVersionIDs,
+		ScheduleMode:               schedMode,
+		PinnedNodeID:               pinnedNode,
+		Enabled:                    true,
+	})
+
+	// Backfill resolved pipeline_node_id & operator_version_id onto each rule for exact ingest routing.
+	for _, r := range camRules {
+		nodeID := compiled.RuleOutputNodeID[r.ID]
+		opVerID := compiled.RuleOutputOpVersionID[r.ID]
+		if nodeID == "" {
+			continue
+		}
+		_, _ = h.store.Queries().UpdateCameraRule(ctx, sqlcgen.UpdateCameraRuleParams{
+			ID:                 r.ID,
+			RoiID:              r.RoiID,
+			BehaviorTemplateID: r.BehaviorTemplateID,
+			PipelineNodeID:     nodeID,
+			OperatorVersionID:  uuid.NullUUID{UUID: opVerID, Valid: opVerID != uuid.Nil},
+			Name:               r.Name,
+			RuleMode:           r.RuleMode,
+			Params:             r.Params,
+			NodeParamsOverride: r.NodeParamsOverride,
+			ScheduleID:         r.ScheduleID,
+			RecordVideo:        r.RecordVideo,
+			VideoPreSeconds:    r.VideoPreSeconds,
+			VideoPostSeconds:   r.VideoPostSeconds,
+			Enabled:            r.Enabled,
+		})
+	}
 }

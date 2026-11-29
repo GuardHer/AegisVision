@@ -63,7 +63,8 @@ func (c *OperatorCache) EnsureDownloaded(ctx context.Context, operatorVersionID,
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if existing, err := os.ReadFile(markerPath); err == nil { // #nosec G304 -- marker inside managed cache root
+	// #nosec G304 -- markerPath is strictly inside managed cache root using sanitized version ID
+	if existing, err := os.ReadFile(markerPath); err == nil {
 		got := strings.ToLower(strings.TrimSpace(string(existing)))
 		if got != "" && (wantSHA == "" || got == wantSHA) {
 			if _, statErr := os.Stat(filepath.Join(targetDir, "operator.yaml")); statErr == nil {

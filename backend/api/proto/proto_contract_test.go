@@ -11,34 +11,28 @@ import (
 )
 
 func TestAgentAndRuntimeProtoRoundTrip(t *testing.T) {
-	// 1. Verify PlatformDownstream AssignTaskCommand carries all required fields.
+	// 1. Verify PlatformDownstream UpsertPipelineCommand round-trip.
 	down := &agentv1.PlatformDownstream{
-		Payload: &agentv1.PlatformDownstream_AssignTask{
-			AssignTask: &agentv1.AssignTaskCommand{
-				CommandId:          "cmd-001",
-				TaskId:             "task-001",
-				CameraId:           "cam-001",
-				AlgorithmVersionId: "ver-001",
-				RuntimeKey:         "py-yolo-v2",
-				StreamUrl:          "rtsp://mediamtx:8554/cam_001?token=short-lived",
-				StreamProtocol:     "rtsp",
-				Rois: []*agentv1.ROI{
-					{
-						RoiId:   "roi-001",
-						Name:    "Zone A",
-						RoiType: "polygon",
-						Points: []*agentv1.Point{
-							{X: 0.1, Y: 0.2},
-							{X: 0.8, Y: 0.2},
-							{X: 0.8, Y: 0.9},
-							{X: 0.1, Y: 0.9},
+		Payload: &agentv1.PlatformDownstream_UpsertPipeline{
+			UpsertPipeline: &agentv1.UpsertPipelineCommand{
+				CommandId:       "cmd-001",
+				TaskId:          "task-001",
+				CameraId:        "cam-001",
+				StreamUrl:       "rtsp://mediamtx:8554/cam_001?token=short-lived",
+				StreamProtocol:  "rtsp",
+				ConfigVersion:   2,
+				LeaseId:         "lease-001",
+				LeaseTtlSeconds: 30,
+				Dag: &agentv1.PipelineDAGSpec{
+					TargetFps: 5,
+					Nodes: []*agentv1.DAGNodeSpec{
+						{
+							NodeId:            "n_person",
+							OperatorVersionId: "ver-person-1",
+							ParamsJson:        `{"conf_threshold":0.45}`,
 						},
 					},
 				},
-				AlgoParamsJson:  `{"target_fps":5,"conf_threshold":0.5}`,
-				LeaseId:         "lease-001",
-				LeaseTtlSeconds: 30,
-				ConfigVersion:   2,
 			},
 		},
 	}
@@ -51,40 +45,40 @@ func TestAgentAndRuntimeProtoRoundTrip(t *testing.T) {
 	if err := proto.Unmarshal(rawDown, &gotDown); err != nil {
 		t.Fatalf("unmarshal PlatformDownstream: %v", err)
 	}
-	assign := gotDown.GetAssignTask()
-	if assign == nil {
-		t.Fatal("expected AssignTask payload, got nil")
+	upsert := gotDown.GetUpsertPipeline()
+	if upsert == nil {
+		t.Fatal("expected UpsertPipeline payload, got nil")
 	}
-	if assign.GetStreamUrl() != "rtsp://mediamtx:8554/cam_001?token=short-lived" ||
-		assign.GetStreamProtocol() != "rtsp" ||
-		assign.GetLeaseId() != "lease-001" ||
-		assign.GetLeaseTtlSeconds() != 30 ||
-		assign.GetAlgoParamsJson() != `{"target_fps":5,"conf_threshold":0.5}` ||
-		len(assign.GetRois()) != 1 || len(assign.GetRois()[0].GetPoints()) != 4 {
-		t.Fatalf("unexpected AssignTaskCommand after round-trip: %+v", assign)
+	if upsert.GetStreamUrl() != "rtsp://mediamtx:8554/cam_001?token=short-lived" ||
+		upsert.GetStreamProtocol() != "rtsp" ||
+		upsert.GetLeaseId() != "lease-001" ||
+		upsert.GetLeaseTtlSeconds() != 30 ||
+		len(upsert.GetDag().GetNodes()) != 1 {
+		t.Fatalf("unexpected UpsertPipelineCommand after round-trip: %+v", upsert)
 	}
 
-	// 2. Verify BufferedEvent preserves event_id and raw snapshot_jpeg bytes losslessly.
+	// 2. Verify BufferedEvent preserves event_id, pipeline_node_id, operator_version_id, and snapshot_jpeg bytes losslessly.
 	jpegBytes := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0xFF, 0xD9}
 	evt := &agentv1.BufferedEvent{
 		EventId:    "evt-uuid-1234",
 		CachedAtMs: 1795700000123,
 		Frame: &agentv1.DetectionFrame{
-			TaskId:             "task-001",
-			CameraId:           "cam-001",
-			AlgorithmVersionId: "ver-001",
-			TimestampMs:        1795700000100,
-			FrameWidth:         1920,
-			FrameHeight:        1080,
-			IsHeartbeat:        false,
+			TaskId:      "task-001",
+			CameraId:    "cam-001",
+			TimestampMs: 1795700000100,
+			FrameWidth:  1920,
+			FrameHeight: 1080,
+			IsHeartbeat: false,
 			Detections: []*agentv1.Detection{
 				{
-					Bbox:       []float32{0.1, 0.2, 0.3, 0.8},
-					Label:      "no_helmet",
-					Confidence: 0.93,
-					TrackId:    "trk-7",
-					IsAbnormal: true,
-					Attributes: map[string]string{"color": "red"},
+					Bbox:              []float32{0.1, 0.2, 0.3, 0.8},
+					Label:             "no_helmet",
+					Confidence:        0.93,
+					TrackId:           "trk-7",
+					IsAbnormal:        true,
+					Attributes:        map[string]string{"color": "red"},
+					PipelineNodeId:    "n_helmet",
+					OperatorVersionId: "ver-helmet-1",
 				},
 			},
 			SnapshotJpeg: jpegBytes,
@@ -105,47 +99,53 @@ func TestAgentAndRuntimeProtoRoundTrip(t *testing.T) {
 	if !bytes.Equal(gotEvt.GetFrame().GetSnapshotJpeg(), jpegBytes) {
 		t.Errorf("SnapshotJpeg corrupted during round-trip")
 	}
+	if gotEvt.GetFrame().GetDetections()[0].GetPipelineNodeId() != "n_helmet" {
+		t.Errorf("PipelineNodeId mismatch")
+	}
 
-	// 3. Verify RuntimeAssignTaskRequest & RuntimeResult round-trip.
-	rtReq := &runtimev1.RuntimeAssignTaskRequest{
-		TaskId:             "task-001",
-		CameraId:           "cam-001",
-		AlgorithmVersionId: "ver-001",
-		StreamUrl:          "rtsp://mediamtx:8554/cam_001?token=short-lived",
-		StreamProtocol:     "rtsp",
-		LeaseId:            "lease-001",
-		LeaseTtlSeconds:    30,
-		AlgoParamsJson:     `{"target_fps":5}`,
-		ConfigVersion:      1,
+	// 3. Verify Runtime UpsertPipelineRequest & PipelineFrameResult round-trip.
+	rtReq := &runtimev1.UpsertPipelineRequest{
+		TaskId:          "task-001",
+		CameraId:        "cam-001",
+		StreamUrl:       "rtsp://mediamtx:8554/cam_001?token=short-lived",
+		StreamProtocol:  "rtsp",
+		LeaseId:         "lease-001",
+		LeaseTtlSeconds: 30,
+		ConfigVersion:   1,
+		Dag: &runtimev1.RuntimePipelineDAG{
+			TargetFps: 5,
+			Nodes: []*runtimev1.RuntimeDAGNode{
+				{NodeId: "n_person", OperatorVersionId: "ver-person-1"},
+			},
+		},
 	}
 	rawRT, err := proto.Marshal(rtReq)
 	if err != nil {
-		t.Fatalf("marshal RuntimeAssignTaskRequest: %v", err)
+		t.Fatalf("marshal UpsertPipelineRequest: %v", err)
 	}
-	var gotRT runtimev1.RuntimeAssignTaskRequest
+	var gotRT runtimev1.UpsertPipelineRequest
 	if err := proto.Unmarshal(rawRT, &gotRT); err != nil {
-		t.Fatalf("unmarshal RuntimeAssignTaskRequest: %v", err)
+		t.Fatalf("unmarshal UpsertPipelineRequest: %v", err)
 	}
 	if gotRT.GetLeaseId() != "lease-001" || gotRT.GetLeaseTtlSeconds() != 30 {
-		t.Fatalf("unexpected RuntimeAssignTaskRequest after round-trip: %+v", &gotRT)
+		t.Fatalf("unexpected UpsertPipelineRequest after round-trip: %+v", &gotRT)
 	}
 
-	rtRes := &runtimev1.RuntimeResult{
-		TaskId:             "task-001",
-		CameraId:           "cam-001",
-		AlgorithmVersionId: "ver-001",
-		TimestampMs:        1795700000500,
-		IsHeartbeat:        true,
+	rtRes := &runtimev1.PipelineFrameResult{
+		TaskId:      "task-001",
+		CameraId:    "cam-001",
+		TimestampMs: 1795700000500,
+		IsHeartbeat: true,
 	}
 	rawRes, err := proto.Marshal(rtRes)
 	if err != nil {
-		t.Fatalf("marshal RuntimeResult: %v", err)
+		t.Fatalf("marshal PipelineFrameResult: %v", err)
 	}
-	var gotRes runtimev1.RuntimeResult
+	var gotRes runtimev1.PipelineFrameResult
 	if err := proto.Unmarshal(rawRes, &gotRes); err != nil {
-		t.Fatalf("unmarshal RuntimeResult: %v", err)
+		t.Fatalf("unmarshal PipelineFrameResult: %v", err)
 	}
 	if !gotRes.GetIsHeartbeat() || gotRes.GetTaskId() != "task-001" {
-		t.Fatalf("unexpected RuntimeResult after round-trip: %+v", &gotRes)
+		t.Fatalf("unexpected PipelineFrameResult after round-trip: %+v", &gotRes)
 	}
 }
