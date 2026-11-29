@@ -43,6 +43,11 @@ const KNOWN_BEHAVIOR_LABELS = new Set<string>([
   "smoke",
   "forklift",
   "vehicle",
+  "truck",
+  "car",
+  "non_smoking",
+  "forklift_proximity",
+  "person_vehicle_proximity",
   "wear_esd_strap",
   "esd_strap",
   "scan_barcode",
@@ -160,7 +165,41 @@ export function formatNodeStatus(status: string | null | undefined, t?: Translat
   return formatEnum("nodeStatus", status, t);
 }
 
-/** 推理任务状态: running / starting / pending / stopped / failed / error */
+/** 算子角色: base_ai / task_ai / logic */
+export function formatOperatorRole(role: string | null | undefined, t?: TranslateFn): string {
+  return formatEnum("operatorRole", role, t);
+}
+
+/** 节点算子部署状态: pending / downloading / loading / loaded / unloading / failed / unloaded */
+export function formatDeployState(state: string | null | undefined, t?: TranslateFn): string {
+  return formatEnum("deployState", state, t);
+}
+
+/** 单路摄像头管道状态: pending / waiting_operators / starting / running / degraded / stopped / failed */
+export function formatPipelineState(state: string | null | undefined, t?: TranslateFn): string {
+  return formatEnum("pipelineState", state, t);
+}
+
+/** 硬件加速器类型: cuda / cpu / ascend / tensorrt / openvino / any */
+export function formatAccelerator(acc: string | null | undefined, t?: TranslateFn): string {
+  return formatEnum("accelerator", acc, t);
+}
+
+/** 从算子参数 schema 的多语言对象 ({ "zh-CN": ..., "en": ... }) 或纯字符串解析本地化文案 */
+export function resolveLocalizedText(
+  value: Record<string, string> | string | undefined | null,
+  locale = "zh-CN"
+): string {
+  if (!value) return "";
+  if (typeof value === "string") return value;
+  const norm = locale.toLowerCase();
+  if (norm.startsWith("zh")) {
+    return value["zh-CN"] || value["zh"] || value["en"] || Object.values(value)[0] || "";
+  }
+  return value["en"] || value["en-US"] || value["zh-CN"] || Object.values(value)[0] || "";
+}
+
+/** 推理任务状态: running / starting / pending / waiting_operators / degraded / stopped / failed / error */
 export function formatTaskState(state: string | null | undefined, t?: TranslateFn): string {
   return formatEnum("taskState", state, t);
 }

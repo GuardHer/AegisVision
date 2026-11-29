@@ -84,6 +84,7 @@ menus:
   aegisCameraConfig: Camera AI Config
   aegisSchedules: Arming Schedules
   aegisAlgorithms: Algorithm Hub
+  aegisOperators: Operators & Templates
   aegisDatasets: False-Positive Datasets
   aegisNodes: Compute Cluster & Tasks
   aegisChannels: Notification Channels
@@ -184,9 +185,38 @@ aegis:
       running: Running
       starting: Starting
       pending: Pending
+      waiting_operators: Waiting Operators
+      degraded: Degraded
       stopped: Stopped
       failed: Failed
       error: Error
+    operatorRole:
+      base_ai: Base AI
+      task_ai: Task AI
+      logic: Logic Fusion
+    deployState:
+      pending: Pending
+      downloading: Downloading
+      loading: Loading
+      loaded: Loaded
+      unloading: Unloading
+      unloaded: Unloaded
+      failed: Failed
+    pipelineState:
+      pending: Pending
+      waiting_operators: Waiting Operators
+      starting: Starting
+      running: Running
+      degraded: Degraded
+      stopped: Stopped
+      failed: Failed
+    accelerator:
+      cuda: NVIDIA CUDA
+      cpu: CPU
+      ascend: Huawei Ascend NPU
+      tensorrt: TensorRT
+      openvino: OpenVINO
+      any: Any Hardware
     deliveryStatus:
       pending: Pending
       retrying: Retrying
@@ -213,6 +243,10 @@ aegis:
       rule: Detection Rule
       schedule: Arming Schedule
       algorithm: Algorithm
+      operator: Operator
+      operator_version: Operator Version
+      behavior_template: Behavior Template
+      pipeline: Camera Pipeline
       node: Compute Node
       alarm: Alarm
       alarm_channel: Notification Channel
@@ -254,6 +288,11 @@ aegis:
     smoke: Smoke
     forklift: Forklift
     vehicle: Vehicle
+    truck: Truck
+    car: Car
+    non_smoking: Non-Smoking
+    forklift_proximity: Forklift Proximity Hazard
+    person_vehicle_proximity: Person-Vehicle Proximity
     wear_esd_strap: Wear ESD Strap
     esd_strap: ESD Strap
     scan_barcode: Scan Barcode
@@ -562,12 +601,103 @@ aegis:
     detectionsCount: Detections
     allReasons: All Reasons
     exportSuccess: Training dataset ZIP exported
+  operators:
+    operatorsTab: Operator Registry
+    templatesTab: Behavior Templates
+    allRoles: All Roles
+    key: Operator Key
+    name: Operator Name
+    role: Role
+    category: Category
+    dependencies: Base Dependencies
+    noDependencies: Standalone (no dependencies)
+    labels: Supported Labels
+    versions: Versions & VRAM
+    version: Version
+    arch: Arch
+    accelerator: Accelerator
+    vramBudget: VRAM Budget
+    baseVram: Base VRAM
+    perStreamVram: Per-Stream VRAM
+    loadedNodes: Loaded Nodes
+    paramsSchema: Self-Described Parameters
+    noParams: No configurable parameters
+    advancedParams: Advanced Parameters
+    uploadPackage: Upload Package (.aegisop.tar.gz)
+    uploadTitle: Upload & Register Operator Package
+    uploadHint: Drop .aegisop.tar.gz here or click to select. The platform validates operator.yaml, extracts params_schema, and stores it in Object Storage.
+    uploadSuccess: Operator package uploaded and registered
+    deployToNodes: Deploy to Nodes
+    deployDrawerTitle: Deploy Operator to Compute Nodes
+    deploySuccess: Operator deployment commands dispatched
+    selectTargetNodes: Select at least one compatible node
+    compatible: Compatible
+    incompatible: Incompatible
+    alreadyLoaded: Loaded
+    vramPreview: Projected VRAM
+    templateName: Template Name
+    templateKey: Template Key
+    alertLabels: Alert Labels
+    operatorChain: Operator Chain
+    defaultRuleMode: Default Rule Mode
+    addTemplate: New Behavior Template
+    editTemplate: Edit Behavior Template
+    dagTemplateJson: DAG Template Spec
+  pipeline:
+    standardMode: Simple Mode (By Behavior)
+    advancedMode: Advanced Mode (DAG Canvas)
+    modeSwitchHint: Simple mode auto-deduplicates shared base operators; Advanced mode enables custom DAG wiring
+    selectBehavior: Select Behavior Template
+    behaviorParams: Operator Parameters (Per-Camera)
+    sharedBaseBannerTitle: Shared Base Operators Deduplicated
+    sharedBaseBannerDesc: "Multiple behaviors share one decoded stream and base inference pass with zero duplicate compute:"
+    sharedByTimes: behaviors sharing
+    estimatedVram: Estimated VRAM Delta
+    savePipeline: Save & Hot-Swap Pipeline
+    hotSwapSuccess: Camera pipeline saved and queued for zero-downtime hot-swap
+    addNodePalette: Operator Palette
+    autoLayout: Auto Layout
+    validateDag: Validate DAG
+    checkNodes: Check Compatible Nodes
+    inspectorTitle: Node Inspector & Parameters
+    selectNodeHint: Click a node on the canvas to configure per-camera parameters
+    outputFpsLimit: Branch FPS Limit
+    targetFps: Base Decode FPS
+    scheduleMode: Scheduling
+    pinnedNode: Pinned Node
+    cycleError: Cycle detected; pipeline must be a directed acyclic graph
+    portTypeError: Incompatible port types cannot be connected
+    compatibleNodesTitle: Node Compatibility & Operator Readiness
+    missingOperators: Missing Operators
+    oneClickDeployMissing: Deploy Missing Operators
+    emptyPipelineHint: Drag a base or task operator from the left palette to begin
   nodes:
     nodesTab: Compute Nodes (aegis-agent)
-    tasksTab: Inference Tasks & Leases
+    tasksTab: Camera Pipeline Tasks
     nodeId: Node ID
     hostname: Hostname
     ipAddr: IP Address
+    hardwareProfile: Hardware & Runtime
+    vramLedger: VRAM Used / Reserved / Free
+    streamLoad: Video Streams
+    autoDeploy: Auto-Deploy Operators
+    autoDeployHint: When enabled, scheduler auto-deploys missing operators if VRAM suffices; when disabled, only manually deployed operators run
+    loadedOperators: Loaded Operators
+    loadedOperatorsCount: operators
+    viewOperators: Manage Operators
+    deployOperator: Deploy Operator
+    unloadOperator: Unload
+    unloadBlockedTooltip: "Operator is in use by active cameras and cannot be unloaded:"
+    confirmUnload: Unload this operator from the node and release VRAM?
+    unloadSuccess: Operator unload command dispatched
+    deploySourceManual: Manual
+    deploySourceAuto: Auto
+    refCount: Active Streams
+    usingCameras: Active Cameras
+    pipelineVersion: Config Ver
+    operatorChainCol: Operator Chain
+    waitingOperatorsHint: Missing operators — click to deploy
+    goDeployOperators: Deploy Operators
     runtimeKeys: Runtime Keys
     telemetry: Host Telemetry
     cpu: CPU

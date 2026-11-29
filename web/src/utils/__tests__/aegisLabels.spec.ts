@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatAccelerator,
   formatBehaviorLabel,
   formatBehaviorLabelWithCode,
+  formatDeployState,
   formatHandleStatus,
+  formatOperatorRole,
+  formatPipelineState,
   formatRuleMode,
   formatSeverity,
   formatVideoStatus,
-  formatZoneType
+  formatZoneType,
+  resolveLocalizedText
 } from "../aegisLabels";
 
 const mockZhMap: Record<string, string> = {
@@ -16,8 +21,13 @@ const mockZhMap: Record<string, string> = {
   "aegis.enums.severity.critical": "严重",
   "aegis.enums.videoStatus.recording": "录制中",
   "aegis.enums.zoneType.workshop": "车间",
+  "aegis.enums.operatorRole.base_ai": "基础算法",
+  "aegis.enums.deployState.loaded": "已就绪",
+  "aegis.enums.pipelineState.waiting_operators": "等待部署算子",
+  "aegis.enums.accelerator.cuda": "NVIDIA CUDA",
   "aegis.labels.no_helmet": "未佩戴安全帽",
   "aegis.labels.smoking": "违规抽烟",
+  "aegis.labels.forklift_proximity": "人车过近风险",
   "aegis.labels.wear_esd_strap": "佩戴防静电手环"
 };
 
@@ -42,5 +52,15 @@ describe("aegisLabels formatters", () => {
     expect(formatBehaviorLabel("weld_spark:焊接火花", tZh)).toBe("焊接火花");
     expect(formatBehaviorLabelWithCode("weld_spark:焊接火花", tZh)).toBe("焊接火花 (weld_spark)");
     expect(formatBehaviorLabelWithCode("unknown_custom", tZh)).toBe("unknown_custom");
+    expect(formatBehaviorLabel("forklift_proximity", tZh)).toBe("人车过近风险");
+  });
+
+  it("formats operator roles, deploy/pipeline states, accelerators, and localized schema text", () => {
+    expect(formatOperatorRole("base_ai", tZh)).toBe("基础算法");
+    expect(formatDeployState("loaded", tZh)).toBe("已就绪");
+    expect(formatPipelineState("waiting_operators", tZh)).toBe("等待部署算子");
+    expect(formatAccelerator("cuda", tZh)).toBe("NVIDIA CUDA");
+    expect(resolveLocalizedText({ "zh-CN": "灵敏度", en: "Confidence" }, "zh-CN")).toBe("灵敏度");
+    expect(resolveLocalizedText({ "zh-CN": "灵敏度", en: "Confidence" }, "en")).toBe("Confidence");
   });
 });

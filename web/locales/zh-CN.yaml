@@ -84,6 +84,7 @@ menus:
   aegisCameraConfig: 点位智能配置
   aegisSchedules: 布防排班模板
   aegisAlgorithms: 算法仓库
+  aegisOperators: 算子与行为模板
   aegisDatasets: 误报样本集
   aegisNodes: 算力集群与任务
   aegisChannels: 联动通知通道
@@ -184,9 +185,38 @@ aegis:
       running: 运行中
       starting: 启动中
       pending: 待调度
+      waiting_operators: 等待部署算子
+      degraded: 降级运行
       stopped: 已停止
       failed: 异常失败
       error: 异常错误
+    operatorRole:
+      base_ai: 基础算法
+      task_ai: 专项识别
+      logic: 逻辑融合
+    deployState:
+      pending: 等待下发
+      downloading: 下载算子包
+      loading: 加载权重中
+      loaded: 已就绪
+      unloading: 卸载中
+      unloaded: 已卸载
+      failed: 加载失败
+    pipelineState:
+      pending: 待调度
+      waiting_operators: 等待部署算子
+      starting: 启动中
+      running: 运行中
+      degraded: 降级运行
+      stopped: 已停止
+      failed: 异常失败
+    accelerator:
+      cuda: NVIDIA CUDA
+      cpu: CPU 通用计算
+      ascend: 华为昇腾 NPU
+      tensorrt: TensorRT
+      openvino: OpenVINO
+      any: 通用架构
     deliveryStatus:
       pending: 待投递
       retrying: 重试中
@@ -213,6 +243,10 @@ aegis:
       rule: 检测规则
       schedule: 布防排班
       algorithm: 算法模型
+      operator: 算子模型
+      operator_version: 算子版本
+      behavior_template: 检测行为模板
+      pipeline: 摄像头管道
       node: 算力节点
       alarm: 告警记录
       alarm_channel: 联动通道
@@ -254,6 +288,11 @@ aegis:
     smoke: 烟雾报警
     forklift: 叉车
     vehicle: 车辆
+    truck: 货车
+    car: 小客车
+    non_smoking: 未抽烟
+    forklift_proximity: 人车过近风险
+    person_vehicle_proximity: 人车过近风险
     wear_esd_strap: 佩戴防静电手环
     esd_strap: 防静电手环
     scan_barcode: 扫描条码
@@ -562,12 +601,103 @@ aegis:
     detectionsCount: 检测框数
     allReasons: 全部误报原因
     exportSuccess: 训练样本包导出成功
+  operators:
+    operatorsTab: 算子仓库
+    templatesTab: 场景检测行为模板
+    allRoles: 全部角色
+    key: 算子标识
+    name: 算子名称
+    role: 算子角色
+    category: 业务分类
+    dependencies: 依赖的基础算子
+    noDependencies: 独立运行（无上游依赖）
+    labels: 支持标签
+    versions: 版本与显存
+    version: 版本号
+    arch: 架构
+    accelerator: 加速器
+    vramBudget: 显存占用
+    baseVram: 基础显存
+    perStreamVram: 单路增量显存
+    loadedNodes: 已部署节点数
+    paramsSchema: 算子自描述参数
+    noParams: 该算子无可调参数
+    advancedParams: 高级参数
+    uploadPackage: 上传算子包 (.aegisop.tar.gz)
+    uploadTitle: 上传并注册标准算子包
+    uploadHint: 拖拽 .aegisop.tar.gz 到此处，或点击选择文件。平台将自动校验 operator.yaml、提取参数表单定义并存入对象存储。
+    uploadSuccess: 算子包上传并注册成功
+    deployToNodes: 一键部署到节点
+    deployDrawerTitle: 部署算子到算力节点
+    deploySuccess: 已下发算子部署指令
+    selectTargetNodes: 请至少选择一个兼容的算力节点
+    compatible: 架构与显存兼容
+    incompatible: 不兼容
+    alreadyLoaded: 已加载
+    vramPreview: 部署后预计显存
+    templateName: 行为模板名称
+    templateKey: 模板标识
+    alertLabels: 报警输出标签
+    operatorChain: 内部算子链
+    defaultRuleMode: 默认规则模式
+    addTemplate: 新增行为模板
+    editTemplate: 编辑行为模板
+    dagTemplateJson: 编排模板结构
+  pipeline:
+    standardMode: 简单模式（按行为勾选）
+    advancedMode: 高级模式（DAG 编排画布）
+    modeSwitchHint: 简单模式自动合并共享基础算子；高级模式支持自由连线构建自定义多算子管道
+    selectBehavior: 选择检测行为模板
+    behaviorParams: 算子识别参数（按当前摄像头定制）
+    sharedBaseBannerTitle: 基础算子自动复用已生效
+    sharedBaseBannerDesc: 同摄像头多项检测共享同一份基础推理结果，零重复拉流、零重复计算：
+    sharedByTimes: 项行为复用
+    estimatedVram: 管道预计显存增量
+    savePipeline: 保存并热更新管道
+    hotSwapSuccess: 摄像头管道已保存并下发零中断热更新
+    addNodePalette: 算子组件库
+    autoLayout: 自动排版
+    validateDag: 校验拓扑
+    checkNodes: 检查兼容节点
+    inspectorTitle: 节点属性与参数
+    selectNodeHint: 点击画布上的算子节点以配置该摄像头专属参数
+    outputFpsLimit: 支路帧率上限 (FPS)
+    targetFps: 摄像头基础抽帧 (FPS)
+    scheduleMode: 调度策略
+    pinnedNode: 指定算力节点
+    cycleError: 检测到循环依赖，DAG 必须为有向无环图
+    portTypeError: 端口类型不匹配，无法连接
+    compatibleNodesTitle: 节点兼容性与算子就绪检查
+    missingOperators: 缺少算子
+    oneClickDeployMissing: 一键部署缺失算子
+    emptyPipelineHint: 从左侧拖入基础算法或专项算子开始编排
   nodes:
     nodesTab: 算力主机 (aegis-agent)
-    tasksTab: 推理任务与租约
+    tasksTab: 单路摄像头管道任务
     nodeId: 节点 ID
     hostname: 主机名
     ipAddr: 内网 IP
+    hardwareProfile: 硬件与 Runtime
+    vramLedger: 显存使用 / 预留 / 空闲
+    streamLoad: 视频流路数
+    autoDeploy: 自动按需部署算子
+    autoDeployHint: 开启后，调度器在显存充足时自动为本节点下发缺失的算子包；关闭则仅运行已手动部署的算子
+    loadedOperators: 已加载算子
+    loadedOperatorsCount: 个算子
+    viewOperators: 管理已加载算子
+    deployOperator: 部署算子
+    unloadOperator: 卸载
+    unloadBlockedTooltip: 该算子正被以下摄像头使用，无法卸载：
+    confirmUnload: 确认从该节点卸载此算子并释放显存？
+    unloadSuccess: 已提交算子卸载指令
+    deploySourceManual: 手动部署
+    deploySourceAuto: 自动下发
+    refCount: 引用路数
+    usingCameras: 使用中的摄像头
+    pipelineVersion: 管道版本
+    operatorChainCol: 管道算子链
+    waitingOperatorsHint: 缺少算子，点击前往部署
+    goDeployOperators: 去部署算子
     runtimeKeys: 可用 Runtime
     telemetry: 主机资源监控
     cpu: CPU

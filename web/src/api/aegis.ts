@@ -8,32 +8,169 @@ export interface ApiEnvelope<T> {
   data: T;
 }
 
-export interface AlgorithmItem {
-  id: string;
-  algorithm_key: string;
+export type OperatorRole = "base_ai" | "task_ai" | "logic";
+
+export interface ParamOption {
+  value: string;
+  label: Record<string, string> | string;
+}
+
+export interface ParamSpec {
+  key: string;
+  label: Record<string, string> | string;
+  description?: Record<string, string> | string;
+  type: "number" | "integer" | "boolean" | "string" | "select" | "multi_select";
+  default?: any;
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  options?: ParamOption[];
+  merge_strategy?: "min" | "max" | "or" | "override";
+  group?: "basic" | "advanced";
+}
+
+export interface OperatorPortSpec {
   name: string;
+  type: "video_frame" | "detection_list" | "region_list" | string;
+  labels?: string[];
+  required?: boolean;
+}
+
+export interface OperatorIOSpec {
+  inputs?: OperatorPortSpec[];
+  outputs?: OperatorPortSpec[];
+}
+
+export interface OperatorDependencySpec {
+  operator_key: string;
+  min_version?: string;
+}
+
+export interface OperatorItem {
+  id: string;
+  operator_key: string;
+  name: string;
+  role: OperatorRole;
+  category: string;
   description: string;
   supported_labels: string[];
+  io_spec: OperatorIOSpec;
+  depends_on: OperatorDependencySpec[];
   created_at: string;
 }
 
-export interface AlgorithmVersionStats30d {
+export interface OperatorVersionStats30d {
   total_alarms: number;
   confirmed_count: number;
   false_positive_count: number;
   false_positive_rate: number;
 }
 
-export interface AlgorithmVersionItem {
+export interface OperatorVersionItem {
   id: string;
-  algorithm_id: string;
+  operator_id: string;
   version: string;
-  runtime_key: string;
-  launch_spec: Record<string, any>;
+  arch: string;
+  accelerator: string;
+  runtime_api_version: string;
+  artifact_object_key: string;
+  artifact_sha256: string;
+  artifact_size_bytes: number;
+  manifest_json: Record<string, any>;
+  params_schema: ParamSpec[];
   default_params: Record<string, any>;
+  base_vram_mb: number;
+  per_stream_vram_mb: number;
   status: "draft" | "active" | "deprecated";
   created_at: string;
-  stats_30d?: AlgorithmVersionStats30d;
+  stats_30d?: OperatorVersionStats30d;
+  loaded_nodes?: number;
+  // Enriched fields from /api/v1/operator-versions
+  operator_key?: string;
+  operator_name?: string;
+  role?: OperatorRole;
+  supported_labels?: string[];
+  io_spec?: OperatorIOSpec;
+  depends_on?: OperatorDependencySpec[];
+}
+
+export interface BehaviorTemplateItem {
+  id: string;
+  template_key: string;
+  name: string;
+  category: string;
+  description: string;
+  icon: string;
+  default_rule_mode: "anomaly_detect" | "count_threshold" | "absence_detect" | "sop_sequence";
+  dag_template: {
+    target_fps?: number;
+    nodes: Array<{
+      node_id: string;
+      operator_key: string;
+      params?: Record<string, any>;
+    }>;
+    edges: Array<{
+      from_node: string;
+      from_port: string;
+      to_node: string;
+      to_port: string;
+      filter_labels?: string[];
+    }>;
+  };
+  alert_node_id: string;
+  alert_labels: string[];
+  default_rule_params: Record<string, any>;
+  enabled: boolean;
+  created_at: string;
+}
+
+export interface DAGNodeSpec {
+  node_id: string;
+  operator_version_id: string;
+  operator_key?: string;
+  params?: Record<string, any>;
+  output_fps_limit?: number;
+  position?: { x: number; y: number };
+}
+
+export interface DAGEdgeSpec {
+  from_node: string;
+  from_port: string;
+  to_node: string;
+  to_port: string;
+  filter_labels?: string[];
+}
+
+export interface DAGSpec {
+  target_fps: number;
+  nodes: DAGNodeSpec[];
+  edges: DAGEdgeSpec[];
+}
+
+export interface CameraPipelineItem {
+  id?: string;
+  camera_id: string;
+  mode: "standard" | "advanced";
+  dag_spec: DAGSpec;
+  required_operator_version_ids: string[];
+  schedule_mode: "auto" | "pinned";
+  pinned_node_id?: string | null;
+  config_version: number;
+  enabled: boolean;
+  updated_at?: string;
+}
+
+export interface CompilePreviewResult {
+  dag_spec: DAGSpec;
+  required_operator_version_ids: string[];
+  shared_base_operators: Array<{
+    operator_key: string;
+    operator_version_id: string;
+    shared_by_count: number;
+    merged_params: Record<string, any>;
+  }>;
+  estimated_vram_mb: number;
 }
 
 export interface ZoneTreeNode {
@@ -217,9 +354,9 @@ export interface AnalyticsSummary {
     false_positive_count: number;
   }>;
   top_sop_steps: Array<{ step_name: string; violation_type: string; count: number }>;
-  algo_precision: Array<{
-    algorithm_version_id: string;
-    algorithm_name: string;
+  operator_precision: Array<{
+    operator_version_id: string;
+    operator_name: string;
     version: string;
     total_alarms: number;
     confirmed_count: number;
@@ -228,17 +365,17 @@ export interface AnalyticsSummary {
   }>;
 }
 
-export interface ROIAlgorithmRuleItem {
+export interface CameraRuleItem {
   id: string;
   camera_id: string;
   roi_id: string;
-  algorithm_version_id: string;
+  behavior_template_id?: string | null;
+  pipeline_node_id: string;
+  operator_version_id?: string | null;
   name: string;
   rule_mode: "anomaly_detect" | "count_threshold" | "absence_detect" | "sop_sequence";
   params: Record<string, any>;
-  algo_params_override: Record<string, any>;
-  schedule_mode: "auto" | "pinned";
-  pinned_node_id?: string | null;
+  node_params_override: Record<string, any>;
   schedule_id?: string | null;
   record_video: boolean;
   video_pre_seconds: number;
@@ -250,25 +387,76 @@ export interface AgentNodeItem {
   node_id: string;
   hostname: string;
   ip_addr: string;
-  runtime_keys: string[];
-  max_tasks: number;
-  running_tasks: number;
+  arch: string;
+  accelerator: string;
+  gpu_model: string;
+  cuda_version: string;
+  runtime_api_version: string;
+  vram_total_mb: number;
+  vram_used_mb: number;
+  vram_free_mb: number;
+  vram_reserved_mb: number;
+  max_video_streams: number;
+  running_streams: number;
+  auto_deploy_operators: boolean;
   status: "online" | "offline" | "draining";
   meta: Record<string, any>;
   last_heartbeat_at?: string | null;
+  loaded_operator_count?: number;
 }
 
-export interface InferenceTaskItem {
+export interface NodeOperatorDeploymentItem {
+  id: string;
+  node_id: string;
+  operator_version_id: string;
+  desired_state: string;
+  actual_state: string;
+  deploy_source: "manual" | "auto" | string;
+  ref_count: number;
+  vram_used_mb: number;
+  error_message: string;
+  operator_key?: string;
+  operator_name?: string;
+  role?: OperatorRole;
+  version?: string;
+  base_vram_mb?: number;
+  using_cameras?: string[];
+  updated_at?: string;
+}
+
+export interface NodeCompatibilityItem {
+  node_id: string;
+  hostname: string;
+  status: string;
+  arch: string;
+  accelerator: string;
+  gpu_model: string;
+  vram_total_mb: number;
+  vram_used_mb: number;
+  vram_free_mb: number;
+  vram_reserved_mb: number;
+  auto_deploy_operators: boolean;
+  compatible: boolean;
+  reasons: string[];
+  loaded_version_ids: string[];
+  missing_version_ids: string[];
+  missing_vram_mb: number;
+}
+
+export interface CameraPipelineTaskItem {
   id: string;
   camera_id: string;
-  algorithm_version_id: string;
-  runtime_key: string;
+  camera_name?: string;
+  pipeline_id: string;
   assigned_node_id?: string | null;
   desired_state: string;
   actual_state: string;
+  config_version: number;
   lease_expires_at?: string | null;
   last_frame_at?: string | null;
   error_message: string;
+  operator_keys?: string[];
+  waiting_operator_version_ids?: string[];
 }
 
 export interface DetectionBox {
@@ -277,6 +465,8 @@ export interface DetectionBox {
   confidence: number;
   track_id?: string;
   is_abnormal?: boolean;
+  pipeline_node_id?: string;
+  operator_version_id?: string;
 }
 
 export interface AlarmItem {
@@ -285,7 +475,8 @@ export interface AlarmItem {
   zone_id?: string | null;
   roi_id?: string | null;
   rule_id?: string | null;
-  algorithm_version_id?: string | null;
+  operator_version_id?: string | null;
+  pipeline_node_id?: string;
   rule_mode: string;
   title: string;
   severity: "info" | "warning" | "critical";
@@ -356,9 +547,9 @@ export interface FalsePositiveSampleItem {
   camera_name: string;
   zone_id?: string | null;
   zone_name: string;
-  algorithm_version_id?: string | null;
-  algorithm_name: string;
-  algorithm_version: string;
+  operator_version_id?: string | null;
+  operator_name: string;
+  operator_version: string;
   rule_mode: string;
   title: string;
   severity: "info" | "warning" | "critical";
@@ -412,38 +603,55 @@ export interface SystemHealthPayload {
   };
 }
 
-// Algorithms & Versions
-export const listAlgorithms = () =>
-  http.request<ApiEnvelope<AlgorithmItem[]>>("get", "/api/v1/algorithms");
-export const createAlgorithm = (data: Record<string, any>) =>
-  http.request<ApiEnvelope<AlgorithmItem>>("post", "/api/v1/algorithms", { data });
-export const updateAlgorithm = (id: string, data: Record<string, any>) =>
-  http.request<ApiEnvelope<AlgorithmItem>>("put", `/api/v1/algorithms/${id}`, { data });
-export const deleteAlgorithm = (id: string) =>
-  http.request<ApiEnvelope<any>>("delete", `/api/v1/algorithms/${id}`);
-export const listAlgorithmVersions = (algorithmId: string) =>
-  http.request<ApiEnvelope<AlgorithmVersionItem[]>>(
+// Operators, Versions & Behavior Templates
+export const listOperators = (role?: OperatorRole | "") =>
+  http.request<ApiEnvelope<OperatorItem[]>>("get", "/api/v1/operators", {
+    params: role ? { role } : undefined
+  });
+export const createOperator = (data: Record<string, any>) =>
+  http.request<ApiEnvelope<OperatorItem>>("post", "/api/v1/operators", { data });
+export const updateOperator = (id: string, data: Record<string, any>) =>
+  http.request<ApiEnvelope<OperatorItem>>("put", `/api/v1/operators/${id}`, { data });
+export const deleteOperator = (id: string) =>
+  http.request<ApiEnvelope<any>>("delete", `/api/v1/operators/${id}`);
+export const listOperatorVersions = (operatorId: string) =>
+  http.request<ApiEnvelope<OperatorVersionItem[]>>(
     "get",
-    `/api/v1/algorithms/${algorithmId}/versions`
+    `/api/v1/operators/${operatorId}/versions`
   );
-export const createAlgorithmVersion = (
-  algorithmId: string,
-  data: Record<string, any>
-) =>
-  http.request<ApiEnvelope<AlgorithmVersionItem>>(
-    "post",
-    `/api/v1/algorithms/${algorithmId}/versions`,
-    { data }
-  );
-export const updateAlgorithmVersion = (
+export const listAllOperatorVersions = () =>
+  http.request<ApiEnvelope<OperatorVersionItem[]>>("get", "/api/v1/operator-versions");
+export const uploadOperatorPackage = (file: File) => {
+  const fd = new FormData();
+  fd.append("file", file);
+  return http.request<
+    ApiEnvelope<{ operator: OperatorItem; version: OperatorVersionItem }>
+  >("post", "/api/v1/operators/upload", {
+    data: fd,
+    headers: { "Content-Type": "multipart/form-data" },
+    timeout: 180000
+  });
+};
+export const updateOperatorVersion = (
   versionId: string,
-  data: Record<string, any>
+  data: { status: "draft" | "active" | "deprecated"; default_params?: Record<string, any> }
 ) =>
-  http.request<ApiEnvelope<AlgorithmVersionItem>>(
+  http.request<ApiEnvelope<OperatorVersionItem>>(
     "put",
-    `/api/v1/algorithm-versions/${versionId}`,
+    `/api/v1/operator-versions/${versionId}`,
     { data }
   );
+
+export const listBehaviorTemplates = () =>
+  http.request<ApiEnvelope<BehaviorTemplateItem[]>>("get", "/api/v1/behavior-templates");
+export const createBehaviorTemplate = (data: Record<string, any>) =>
+  http.request<ApiEnvelope<BehaviorTemplateItem>>("post", "/api/v1/behavior-templates", { data });
+export const updateBehaviorTemplate = (id: string, data: Record<string, any>) =>
+  http.request<ApiEnvelope<BehaviorTemplateItem>>("put", `/api/v1/behavior-templates/${id}`, {
+    data
+  });
+export const deleteBehaviorTemplate = (id: string) =>
+  http.request<ApiEnvelope<any>>("delete", `/api/v1/behavior-templates/${id}`);
 
 // Dashboard, Analytics, Arming Schedules, Spatial Zones & Monitor Tour Presets
 export const getDashboardOverview = (tz = "Asia/Shanghai") =>
@@ -529,34 +737,85 @@ export const deleteROI = (roiId: string) =>
   http.request<ApiEnvelope<any>>("delete", `/api/v1/rois/${roiId}`);
 
 export const listRules = (cameraId: string) =>
-  http.request<ApiEnvelope<ROIAlgorithmRuleItem[]>>(
-    "get",
-    `/api/v1/cameras/${cameraId}/rules`
-  );
+  http.request<ApiEnvelope<CameraRuleItem[]>>("get", `/api/v1/cameras/${cameraId}/rules`);
 export const createRule = (cameraId: string, data: Record<string, any>) =>
-  http.request<ApiEnvelope<ROIAlgorithmRuleItem>>(
-    "post",
-    `/api/v1/cameras/${cameraId}/rules`,
-    { data }
-  );
+  http.request<ApiEnvelope<CameraRuleItem>>("post", `/api/v1/cameras/${cameraId}/rules`, {
+    data
+  });
 export const updateRule = (ruleId: string, data: Record<string, any>) =>
-  http.request<ApiEnvelope<ROIAlgorithmRuleItem>>(
-    "put",
-    `/api/v1/rules/${ruleId}`,
-    { data }
-  );
+  http.request<ApiEnvelope<CameraRuleItem>>("put", `/api/v1/rules/${ruleId}`, { data });
 export const deleteRule = (ruleId: string) =>
   http.request<ApiEnvelope<any>>("delete", `/api/v1/rules/${ruleId}`);
 
-// Nodes & Tasks
+export const getCameraPipeline = (cameraId: string) =>
+  http.request<ApiEnvelope<CameraPipelineItem>>("get", `/api/v1/cameras/${cameraId}/pipeline`);
+export const saveCameraPipeline = (
+  cameraId: string,
+  data: {
+    mode: "standard" | "advanced";
+    dag_spec: DAGSpec;
+    schedule_mode?: "auto" | "pinned";
+    pinned_node_id?: string;
+    enabled?: boolean;
+  }
+) =>
+  http.request<ApiEnvelope<CameraPipelineItem>>(
+    "put",
+    `/api/v1/cameras/${cameraId}/pipeline`,
+    { data }
+  );
+export const previewCompilePipeline = (
+  cameraId: string,
+  data: {
+    behaviors: Array<{
+      roi_id?: string;
+      behavior_template_id: string;
+      min_confidence?: number;
+      node_params_override?: Record<string, any>;
+    }>;
+  }
+) =>
+  http.request<ApiEnvelope<CompilePreviewResult>>(
+    "post",
+    `/api/v1/cameras/${cameraId}/pipeline/compile-preview`,
+    { data }
+  );
+
+// Nodes, Operator Deployments & Single-Camera Pipeline Tasks
 export const listNodes = () =>
   http.request<ApiEnvelope<AgentNodeItem[]>>("get", "/api/v1/nodes");
 export const updateNodeStatus = (nodeId: string, status: string) =>
   http.request<ApiEnvelope<AgentNodeItem>>("put", `/api/v1/nodes/${nodeId}/status`, {
     data: { status }
   });
+export const patchNode = (
+  nodeId: string,
+  data: { auto_deploy_operators?: boolean; max_video_streams?: number }
+) =>
+  http.request<ApiEnvelope<AgentNodeItem>>("patch", `/api/v1/nodes/${nodeId}`, { data });
+export const listNodeOperators = (nodeId: string) =>
+  http.request<ApiEnvelope<NodeOperatorDeploymentItem[]>>(
+    "get",
+    `/api/v1/nodes/${nodeId}/operators`
+  );
+export const deployNodeOperators = (nodeId: string, operatorVersionIds: string[]) =>
+  http.request<ApiEnvelope<NodeOperatorDeploymentItem[]>>(
+    "post",
+    `/api/v1/nodes/${nodeId}/operators/deploy`,
+    { data: { operator_version_ids: operatorVersionIds } }
+  );
+export const unloadNodeOperator = (nodeId: string, operatorVersionId: string) =>
+  http.request<ApiEnvelope<NodeOperatorDeploymentItem>>(
+    "post",
+    `/api/v1/nodes/${nodeId}/operators/unload`,
+    { data: { operator_version_id: operatorVersionId } }
+  );
+export const checkNodesCompatibility = (operatorVersionIds: string[]) =>
+  http.request<ApiEnvelope<NodeCompatibilityItem[]>>("post", "/api/v1/nodes/compatibility", {
+    data: { operator_version_ids: operatorVersionIds }
+  });
 export const listTasks = () =>
-  http.request<ApiEnvelope<InferenceTaskItem[]>>("get", "/api/v1/tasks");
+  http.request<ApiEnvelope<CameraPipelineTaskItem[]>>("get", "/api/v1/tasks");
 export const rescheduleTask = (taskId: string) =>
   http.request<ApiEnvelope<any>>("post", `/api/v1/tasks/${taskId}/reschedule`);
 
