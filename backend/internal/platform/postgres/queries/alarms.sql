@@ -1,10 +1,10 @@
 -- name: CreateAlarm :one
 INSERT INTO alarms (
-    id, event_dedup_key, camera_id, zone_id, roi_id, rule_id, algorithm_version_id,
+    id, event_dedup_key, camera_id, zone_id, roi_id, rule_id, operator_version_id, pipeline_node_id,
     rule_mode, title, severity, triggered_at, detected_count,
     detections_snapshot, roi_snapshot, image_object_key, video_object_key, video_status, sop_trace
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
 RETURNING *;
 
 -- name: GetAlarmByID :one

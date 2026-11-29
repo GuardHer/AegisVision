@@ -13,17 +13,26 @@ import (
 )
 
 type AgentNode struct {
-	NodeID          string          `json:"node_id"`
-	Hostname        string          `json:"hostname"`
-	IpAddr          string          `json:"ip_addr"`
-	RuntimeKeys     json.RawMessage `json:"runtime_keys"`
-	MaxTasks        int32           `json:"max_tasks"`
-	RunningTasks    int32           `json:"running_tasks"`
-	Status          string          `json:"status"`
-	Meta            json.RawMessage `json:"meta"`
-	LastHeartbeatAt *time.Time      `json:"last_heartbeat_at"`
-	CreatedAt       time.Time       `json:"created_at"`
-	UpdatedAt       time.Time       `json:"updated_at"`
+	NodeID              string          `json:"node_id"`
+	Hostname            string          `json:"hostname"`
+	IpAddr              string          `json:"ip_addr"`
+	Status              string          `json:"status"`
+	Meta                json.RawMessage `json:"meta"`
+	LastHeartbeatAt     *time.Time      `json:"last_heartbeat_at"`
+	CreatedAt           time.Time       `json:"created_at"`
+	UpdatedAt           time.Time       `json:"updated_at"`
+	Arch                string          `json:"arch"`
+	Accelerator         string          `json:"accelerator"`
+	GpuModel            string          `json:"gpu_model"`
+	CudaVersion         string          `json:"cuda_version"`
+	RuntimeApiVersion   string          `json:"runtime_api_version"`
+	RuntimeStatus       string          `json:"runtime_status"`
+	VramTotalMb         int32           `json:"vram_total_mb"`
+	VramFreeMb          int32           `json:"vram_free_mb"`
+	VramReservedMb      int32           `json:"vram_reserved_mb"`
+	MaxVideoStreams     int32           `json:"max_video_streams"`
+	RunningStreams      int32           `json:"running_streams"`
+	AutoDeployOperators bool            `json:"auto_deploy_operators"`
 }
 
 type Alarm struct {
@@ -31,8 +40,6 @@ type Alarm struct {
 	EventDedupKey       pgtype.Text     `json:"event_dedup_key"`
 	CameraID            uuid.UUID       `json:"camera_id"`
 	RoiID               uuid.NullUUID   `json:"roi_id"`
-	RuleID              uuid.NullUUID   `json:"rule_id"`
-	AlgorithmVersionID  uuid.NullUUID   `json:"algorithm_version_id"`
 	RuleMode            string          `json:"rule_mode"`
 	Title               string          `json:"title"`
 	Severity            string          `json:"severity"`
@@ -51,6 +58,9 @@ type Alarm struct {
 	ZoneID              uuid.NullUUID   `json:"zone_id"`
 	FalsePositiveReason string          `json:"false_positive_reason"`
 	SopTrace            json.RawMessage `json:"sop_trace"`
+	RuleID              uuid.NullUUID   `json:"rule_id"`
+	OperatorVersionID   uuid.NullUUID   `json:"operator_version_id"`
+	PipelineNodeID      string          `json:"pipeline_node_id"`
 }
 
 type AlarmChannel struct {
@@ -77,28 +87,6 @@ type AlarmDelivery struct {
 	LastError      string    `json:"last_error"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
-}
-
-type Algorithm struct {
-	ID              uuid.UUID       `json:"id"`
-	AlgorithmKey    string          `json:"algorithm_key"`
-	Name            string          `json:"name"`
-	Description     string          `json:"description"`
-	SupportedLabels json.RawMessage `json:"supported_labels"`
-	CreatedAt       time.Time       `json:"created_at"`
-	UpdatedAt       time.Time       `json:"updated_at"`
-}
-
-type AlgorithmVersion struct {
-	ID            uuid.UUID       `json:"id"`
-	AlgorithmID   uuid.UUID       `json:"algorithm_id"`
-	Version       string          `json:"version"`
-	RuntimeKey    string          `json:"runtime_key"`
-	LaunchSpec    json.RawMessage `json:"launch_spec"`
-	DefaultParams json.RawMessage `json:"default_params"`
-	Status        string          `json:"status"`
-	CreatedAt     time.Time       `json:"created_at"`
-	UpdatedAt     time.Time       `json:"updated_at"`
 }
 
 type ArmingSchedule struct {
@@ -128,6 +116,21 @@ type AuditLog struct {
 	CreatedAt     time.Time       `json:"created_at"`
 }
 
+type BehaviorTemplate struct {
+	ID              uuid.UUID       `json:"id"`
+	TemplateKey     string          `json:"template_key"`
+	Name            string          `json:"name"`
+	Description     string          `json:"description"`
+	Icon            string          `json:"icon"`
+	DagBlueprint    json.RawMessage `json:"dag_blueprint"`
+	ExposedParams   json.RawMessage `json:"exposed_params"`
+	DefaultRuleMode string          `json:"default_rule_mode"`
+	OutputLabels    json.RawMessage `json:"output_labels"`
+	Enabled         bool            `json:"enabled"`
+	CreatedAt       time.Time       `json:"created_at"`
+	UpdatedAt       time.Time       `json:"updated_at"`
+}
+
 type Camera struct {
 	ID              uuid.UUID       `json:"id"`
 	Name            string          `json:"name"`
@@ -146,6 +149,35 @@ type Camera struct {
 	LastOnlineAt    *time.Time      `json:"last_online_at"`
 }
 
+type CameraPipeline struct {
+	CameraID                   uuid.UUID       `json:"camera_id"`
+	Mode                       string          `json:"mode"`
+	DagSpec                    json.RawMessage `json:"dag_spec"`
+	RequiredOperatorVersionIds []uuid.UUID     `json:"required_operator_version_ids"`
+	ScheduleMode               string          `json:"schedule_mode"`
+	PinnedNodeID               pgtype.Text     `json:"pinned_node_id"`
+	ConfigVersion              int64           `json:"config_version"`
+	Enabled                    bool            `json:"enabled"`
+	CreatedAt                  time.Time       `json:"created_at"`
+	UpdatedAt                  time.Time       `json:"updated_at"`
+}
+
+type CameraPipelineTask struct {
+	ID               uuid.UUID     `json:"id"`
+	CameraID         uuid.UUID     `json:"camera_id"`
+	AssignedNodeID   pgtype.Text   `json:"assigned_node_id"`
+	IngestInstanceID string        `json:"ingest_instance_id"`
+	DesiredState     string        `json:"desired_state"`
+	ActualState      string        `json:"actual_state"`
+	LeaseID          uuid.NullUUID `json:"lease_id"`
+	LeaseExpiresAt   *time.Time    `json:"lease_expires_at"`
+	ConfigVersion    int64         `json:"config_version"`
+	LastFrameAt      *time.Time    `json:"last_frame_at"`
+	ErrorMessage     string        `json:"error_message"`
+	CreatedAt        time.Time     `json:"created_at"`
+	UpdatedAt        time.Time     `json:"updated_at"`
+}
+
 type CameraRoi struct {
 	ID        uuid.UUID       `json:"id"`
 	CameraID  uuid.UUID       `json:"camera_id"`
@@ -158,22 +190,24 @@ type CameraRoi struct {
 	Color     string          `json:"color"`
 }
 
-type InferenceTask struct {
-	ID                 uuid.UUID     `json:"id"`
-	CameraID           uuid.UUID     `json:"camera_id"`
-	AlgorithmVersionID uuid.UUID     `json:"algorithm_version_id"`
-	RuntimeKey         string        `json:"runtime_key"`
-	AssignedNodeID     pgtype.Text   `json:"assigned_node_id"`
-	IngestInstanceID   string        `json:"ingest_instance_id"`
-	DesiredState       string        `json:"desired_state"`
-	ActualState        string        `json:"actual_state"`
-	LeaseID            uuid.NullUUID `json:"lease_id"`
-	LeaseExpiresAt     *time.Time    `json:"lease_expires_at"`
-	ConfigVersion      int64         `json:"config_version"`
-	LastFrameAt        *time.Time    `json:"last_frame_at"`
-	ErrorMessage       string        `json:"error_message"`
-	CreatedAt          time.Time     `json:"created_at"`
-	UpdatedAt          time.Time     `json:"updated_at"`
+type CameraRule struct {
+	ID                 uuid.UUID       `json:"id"`
+	CameraID           uuid.UUID       `json:"camera_id"`
+	RoiID              uuid.UUID       `json:"roi_id"`
+	BehaviorTemplateID uuid.NullUUID   `json:"behavior_template_id"`
+	PipelineNodeID     string          `json:"pipeline_node_id"`
+	OperatorVersionID  uuid.NullUUID   `json:"operator_version_id"`
+	Name               string          `json:"name"`
+	RuleMode           string          `json:"rule_mode"`
+	Params             json.RawMessage `json:"params"`
+	NodeParamsOverride json.RawMessage `json:"node_params_override"`
+	ScheduleID         uuid.NullUUID   `json:"schedule_id"`
+	RecordVideo        bool            `json:"record_video"`
+	VideoPreSeconds    int32           `json:"video_pre_seconds"`
+	VideoPostSeconds   int32           `json:"video_post_seconds"`
+	Enabled            bool            `json:"enabled"`
+	CreatedAt          time.Time       `json:"created_at"`
+	UpdatedAt          time.Time       `json:"updated_at"`
 }
 
 type MonitorPreset struct {
@@ -188,6 +222,54 @@ type MonitorPreset struct {
 	UpdatedAt           time.Time       `json:"updated_at"`
 }
 
+type NodeOperatorDeployment struct {
+	ID                uuid.UUID `json:"id"`
+	NodeID            string    `json:"node_id"`
+	OperatorVersionID uuid.UUID `json:"operator_version_id"`
+	DesiredState      string    `json:"desired_state"`
+	ActualState       string    `json:"actual_state"`
+	DeploySource      string    `json:"deploy_source"`
+	RefCount          int32     `json:"ref_count"`
+	ActualVramMb      int32     `json:"actual_vram_mb"`
+	ErrorMessage      string    `json:"error_message"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+type Operator struct {
+	ID              uuid.UUID       `json:"id"`
+	OperatorKey     string          `json:"operator_key"`
+	Name            string          `json:"name"`
+	Role            string          `json:"role"`
+	Category        string          `json:"category"`
+	Description     string          `json:"description"`
+	SupportedLabels json.RawMessage `json:"supported_labels"`
+	IoSpec          json.RawMessage `json:"io_spec"`
+	DependsOn       json.RawMessage `json:"depends_on"`
+	CreatedAt       time.Time       `json:"created_at"`
+	UpdatedAt       time.Time       `json:"updated_at"`
+}
+
+type OperatorVersion struct {
+	ID                uuid.UUID       `json:"id"`
+	OperatorID        uuid.UUID       `json:"operator_id"`
+	Version           string          `json:"version"`
+	Arch              string          `json:"arch"`
+	Accelerator       string          `json:"accelerator"`
+	RuntimeApiVersion string          `json:"runtime_api_version"`
+	ArtifactObjectKey string          `json:"artifact_object_key"`
+	ArtifactSha256    string          `json:"artifact_sha256"`
+	ArtifactSizeBytes int64           `json:"artifact_size_bytes"`
+	ManifestJson      json.RawMessage `json:"manifest_json"`
+	ParamsSchema      json.RawMessage `json:"params_schema"`
+	DefaultParams     json.RawMessage `json:"default_params"`
+	BaseVramMb        int32           `json:"base_vram_mb"`
+	PerStreamVramMb   int32           `json:"per_stream_vram_mb"`
+	Status            string          `json:"status"`
+	CreatedAt         time.Time       `json:"created_at"`
+	UpdatedAt         time.Time       `json:"updated_at"`
+}
+
 type RefreshToken struct {
 	ID        uuid.UUID  `json:"id"`
 	UserID    uuid.UUID  `json:"user_id"`
@@ -197,44 +279,24 @@ type RefreshToken struct {
 	CreatedAt time.Time  `json:"created_at"`
 }
 
-type RoiAlgorithmRule struct {
-	ID                 uuid.UUID       `json:"id"`
-	CameraID           uuid.UUID       `json:"camera_id"`
-	RoiID              uuid.UUID       `json:"roi_id"`
-	AlgorithmVersionID uuid.UUID       `json:"algorithm_version_id"`
-	Name               string          `json:"name"`
-	RuleMode           string          `json:"rule_mode"`
-	Params             json.RawMessage `json:"params"`
-	AlgoParamsOverride json.RawMessage `json:"algo_params_override"`
-	ScheduleMode       string          `json:"schedule_mode"`
-	PinnedNodeID       pgtype.Text     `json:"pinned_node_id"`
-	RecordVideo        bool            `json:"record_video"`
-	VideoPreSeconds    int32           `json:"video_pre_seconds"`
-	VideoPostSeconds   int32           `json:"video_post_seconds"`
-	Enabled            bool            `json:"enabled"`
-	CreatedAt          time.Time       `json:"created_at"`
-	UpdatedAt          time.Time       `json:"updated_at"`
-	ScheduleID         uuid.NullUUID   `json:"schedule_id"`
-}
-
 type RuleAlarmChannel struct {
 	RuleID    uuid.UUID `json:"rule_id"`
 	ChannelID uuid.UUID `json:"channel_id"`
 }
 
 type SopCycle struct {
-	ID                 uuid.UUID     `json:"id"`
-	RuleID             uuid.UUID     `json:"rule_id"`
-	CameraID           uuid.UUID     `json:"camera_id"`
-	ZoneID             uuid.NullUUID `json:"zone_id"`
-	AlgorithmVersionID uuid.NullUUID `json:"algorithm_version_id"`
-	Outcome            string        `json:"outcome"`
-	ViolationType      string        `json:"violation_type"`
-	AlarmID            uuid.NullUUID `json:"alarm_id"`
-	StartedAt          time.Time     `json:"started_at"`
-	EndedAt            time.Time     `json:"ended_at"`
-	DurationMs         int32         `json:"duration_ms"`
-	CreatedAt          time.Time     `json:"created_at"`
+	ID                uuid.UUID     `json:"id"`
+	CameraID          uuid.UUID     `json:"camera_id"`
+	ZoneID            uuid.NullUUID `json:"zone_id"`
+	Outcome           string        `json:"outcome"`
+	ViolationType     string        `json:"violation_type"`
+	AlarmID           uuid.NullUUID `json:"alarm_id"`
+	StartedAt         time.Time     `json:"started_at"`
+	EndedAt           time.Time     `json:"ended_at"`
+	DurationMs        int32         `json:"duration_ms"`
+	CreatedAt         time.Time     `json:"created_at"`
+	RuleID            uuid.NullUUID `json:"rule_id"`
+	OperatorVersionID uuid.NullUUID `json:"operator_version_id"`
 }
 
 type SystemSetting struct {

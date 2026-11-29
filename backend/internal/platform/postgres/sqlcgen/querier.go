@@ -22,34 +22,39 @@ type Querier interface {
 	CountChannelRulesInZones(ctx context.Context, arg CountChannelRulesInZonesParams) (int64, error)
 	CountChildZones(ctx context.Context, parentID uuid.NullUUID) (int64, error)
 	CountFalsePositiveAlarms(ctx context.Context, arg CountFalsePositiveAlarmsParams) (int64, error)
+	CountLoadedNodesByOperatorVersion(ctx context.Context) ([]CountLoadedNodesByOperatorVersionRow, error)
 	CountRulesUsingSchedule(ctx context.Context, scheduleID uuid.NullUUID) (int64, error)
 	CountUsers(ctx context.Context) (int64, error)
 	CreateAlarm(ctx context.Context, arg CreateAlarmParams) (Alarm, error)
 	CreateAlarmChannel(ctx context.Context, arg CreateAlarmChannelParams) (AlarmChannel, error)
 	CreateAlarmDelivery(ctx context.Context, arg CreateAlarmDeliveryParams) (AlarmDelivery, error)
-	CreateAlgorithm(ctx context.Context, arg CreateAlgorithmParams) (Algorithm, error)
-	CreateAlgorithmVersion(ctx context.Context, arg CreateAlgorithmVersionParams) (AlgorithmVersion, error)
 	CreateArmingSchedule(ctx context.Context, arg CreateArmingScheduleParams) (ArmingSchedule, error)
 	CreateAuditLog(ctx context.Context, arg CreateAuditLogParams) (AuditLog, error)
+	CreateBehaviorTemplate(ctx context.Context, arg CreateBehaviorTemplateParams) (BehaviorTemplate, error)
 	CreateCamera(ctx context.Context, arg CreateCameraParams) (Camera, error)
+	CreateCameraPipelineTask(ctx context.Context, arg CreateCameraPipelineTaskParams) (CameraPipelineTask, error)
 	CreateCameraROI(ctx context.Context, arg CreateCameraROIParams) (CameraRoi, error)
-	CreateInferenceTask(ctx context.Context, arg CreateInferenceTaskParams) (InferenceTask, error)
+	CreateCameraRule(ctx context.Context, arg CreateCameraRuleParams) (CameraRule, error)
 	CreateMonitorPreset(ctx context.Context, arg CreateMonitorPresetParams) (MonitorPreset, error)
-	CreateROIAlgorithmRule(ctx context.Context, arg CreateROIAlgorithmRuleParams) (RoiAlgorithmRule, error)
+	CreateOperator(ctx context.Context, arg CreateOperatorParams) (Operator, error)
+	CreateOperatorVersion(ctx context.Context, arg CreateOperatorVersionParams) (OperatorVersion, error)
 	CreateRefreshToken(ctx context.Context, arg CreateRefreshTokenParams) (RefreshToken, error)
 	CreateSOPCycle(ctx context.Context, arg CreateSOPCycleParams) (SopCycle, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	CreateZone(ctx context.Context, arg CreateZoneParams) (Zone, error)
 	DeleteAlarmChannel(ctx context.Context, id uuid.UUID) error
-	DeleteAlgorithm(ctx context.Context, id uuid.UUID) error
 	DeleteArmingSchedule(ctx context.Context, id uuid.UUID) error
+	DeleteBehaviorTemplate(ctx context.Context, id uuid.UUID) error
 	DeleteCamera(ctx context.Context, id uuid.UUID) error
+	DeleteCameraPipeline(ctx context.Context, cameraID uuid.UUID) error
 	DeleteCameraROI(ctx context.Context, id uuid.UUID) error
+	DeleteCameraRule(ctx context.Context, id uuid.UUID) error
 	DeleteMonitorPreset(ctx context.Context, id uuid.UUID) error
-	DeleteROIAlgorithmRule(ctx context.Context, id uuid.UUID) error
+	DeleteOperator(ctx context.Context, id uuid.UUID) error
 	DeleteUser(ctx context.Context, id uuid.UUID) error
 	DeleteUserZonesByUser(ctx context.Context, userID uuid.UUID) error
 	DeleteZone(ctx context.Context, id uuid.UUID) error
+	GetActivePipelineTaskByCameraID(ctx context.Context, cameraID uuid.UUID) (CameraPipelineTask, error)
 	GetAgentNodeByID(ctx context.Context, nodeID string) (AgentNode, error)
 	GetAlarmByDedupKey(ctx context.Context, eventDedupKey pgtype.Text) (Alarm, error)
 	GetAlarmByID(ctx context.Context, id uuid.UUID) (Alarm, error)
@@ -57,27 +62,31 @@ type Querier interface {
 	GetAlarmDeliveryByID(ctx context.Context, id uuid.UUID) (AlarmDelivery, error)
 	GetAlarmTrendByDay(ctx context.Context, arg GetAlarmTrendByDayParams) ([]GetAlarmTrendByDayRow, error)
 	GetAlarmsByRuleMode(ctx context.Context, arg GetAlarmsByRuleModeParams) ([]GetAlarmsByRuleModeRow, error)
-	GetAlgorithmByID(ctx context.Context, id uuid.UUID) (Algorithm, error)
-	GetAlgorithmByKey(ctx context.Context, algorithmKey string) (Algorithm, error)
-	GetAlgorithmVersionByID(ctx context.Context, id uuid.UUID) (AlgorithmVersion, error)
 	GetAnalyticsAlarmKPIs(ctx context.Context, arg GetAnalyticsAlarmKPIsParams) (GetAnalyticsAlarmKPIsRow, error)
-	GetAnalyticsAlgoPrecision(ctx context.Context, arg GetAnalyticsAlgoPrecisionParams) ([]GetAnalyticsAlgoPrecisionRow, error)
 	GetAnalyticsByZone(ctx context.Context, arg GetAnalyticsByZoneParams) ([]GetAnalyticsByZoneRow, error)
+	GetAnalyticsOperatorPrecision(ctx context.Context, arg GetAnalyticsOperatorPrecisionParams) ([]GetAnalyticsOperatorPrecisionRow, error)
 	GetAnalyticsSOPSummary(ctx context.Context, arg GetAnalyticsSOPSummaryParams) (GetAnalyticsSOPSummaryRow, error)
 	GetAnalyticsTopSOPViolatedSteps(ctx context.Context, arg GetAnalyticsTopSOPViolatedStepsParams) ([]GetAnalyticsTopSOPViolatedStepsRow, error)
 	GetAnalyticsTrendByDay(ctx context.Context, arg GetAnalyticsTrendByDayParams) ([]GetAnalyticsTrendByDayRow, error)
 	GetAnalyticsTrendByHour(ctx context.Context, arg GetAnalyticsTrendByHourParams) ([]GetAnalyticsTrendByHourRow, error)
 	GetArmingScheduleByID(ctx context.Context, id uuid.UUID) (ArmingSchedule, error)
+	GetBehaviorTemplateByID(ctx context.Context, id uuid.UUID) (BehaviorTemplate, error)
+	GetBehaviorTemplateByKey(ctx context.Context, templateKey string) (BehaviorTemplate, error)
 	GetCameraByID(ctx context.Context, id uuid.UUID) (Camera, error)
 	GetCameraByStreamPath(ctx context.Context, streamPath string) (Camera, error)
+	GetCameraPipelineByCameraID(ctx context.Context, cameraID uuid.UUID) (CameraPipeline, error)
+	GetCameraPipelineTaskByID(ctx context.Context, id uuid.UUID) (CameraPipelineTask, error)
 	GetCameraROIByID(ctx context.Context, id uuid.UUID) (CameraRoi, error)
+	GetCameraRuleByID(ctx context.Context, id uuid.UUID) (CameraRule, error)
 	GetDashboardAlarmKPIs(ctx context.Context, arg GetDashboardAlarmKPIsParams) (GetDashboardAlarmKPIsRow, error)
 	GetDashboardCameraHealth(ctx context.Context, zoneIds []uuid.UUID) (GetDashboardCameraHealthRow, error)
 	GetDashboardNodeHealth(ctx context.Context) (GetDashboardNodeHealthRow, error)
 	GetDashboardSOPCycleCounts(ctx context.Context, arg GetDashboardSOPCycleCountsParams) (GetDashboardSOPCycleCountsRow, error)
-	GetInferenceTaskByID(ctx context.Context, id uuid.UUID) (InferenceTask, error)
 	GetMonitorPresetByID(ctx context.Context, id uuid.UUID) (MonitorPreset, error)
-	GetROIAlgorithmRuleByID(ctx context.Context, id uuid.UUID) (RoiAlgorithmRule, error)
+	GetNodeOperatorDeployment(ctx context.Context, arg GetNodeOperatorDeploymentParams) (NodeOperatorDeployment, error)
+	GetOperatorByID(ctx context.Context, id uuid.UUID) (Operator, error)
+	GetOperatorByKey(ctx context.Context, operatorKey string) (Operator, error)
+	GetOperatorVersionByID(ctx context.Context, id uuid.UUID) (OperatorVersion, error)
 	GetRefreshTokenByHash(ctx context.Context, tokenHash string) (RefreshToken, error)
 	GetSystemSettingByKey(ctx context.Context, key string) (SystemSetting, error)
 	GetTopZonesByAlarms(ctx context.Context, arg GetTopZonesByAlarmsParams) ([]GetTopZonesByAlarmsRow, error)
@@ -88,62 +97,75 @@ type Querier interface {
 	HandleAlarm(ctx context.Context, arg HandleAlarmParams) (Alarm, error)
 	InsertUserZone(ctx context.Context, arg InsertUserZoneParams) error
 	LinkRuleAlarmChannel(ctx context.Context, arg LinkRuleAlarmChannelParams) error
+	ListActiveOperatorVersionsByKey(ctx context.Context, operatorKey string) ([]OperatorVersion, error)
 	ListAgentNodes(ctx context.Context) ([]AgentNode, error)
 	ListAlarmChannels(ctx context.Context) ([]AlarmChannel, error)
 	ListAlarms(ctx context.Context, arg ListAlarmsParams) ([]Alarm, error)
 	ListAlarmsForExport(ctx context.Context, arg ListAlarmsForExportParams) ([]ListAlarmsForExportRow, error)
-	ListAlgorithmVersionStats30d(ctx context.Context, algorithmID uuid.UUID) ([]ListAlgorithmVersionStats30dRow, error)
-	ListAlgorithmVersionsByAlgorithm(ctx context.Context, algorithmID uuid.UUID) ([]AlgorithmVersion, error)
-	ListAlgorithms(ctx context.Context) ([]Algorithm, error)
-	ListAllAlgorithmVersions(ctx context.Context) ([]AlgorithmVersion, error)
+	ListAllCameraPipelines(ctx context.Context) ([]CameraPipeline, error)
+	ListAllNodeOperatorDeployments(ctx context.Context) ([]NodeOperatorDeployment, error)
+	ListAllOperatorVersions(ctx context.Context) ([]OperatorVersion, error)
 	ListArmingSchedules(ctx context.Context) ([]ListArmingSchedulesRow, error)
 	ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([]AuditLog, error)
+	ListBehaviorTemplates(ctx context.Context) ([]BehaviorTemplate, error)
 	ListCameraCountsByZone(ctx context.Context) ([]ListCameraCountsByZoneRow, error)
+	ListCameraPipelineTasks(ctx context.Context) ([]ListCameraPipelineTasksRow, error)
 	ListCameraROIsByCamera(ctx context.Context, cameraID uuid.UUID) ([]CameraRoi, error)
 	ListCameras(ctx context.Context) ([]Camera, error)
+	ListCamerasUsingOperatorOnNode(ctx context.Context, arg ListCamerasUsingOperatorOnNodeParams) ([]ListCamerasUsingOperatorOnNodeRow, error)
 	ListChannelsByRule(ctx context.Context, ruleID uuid.UUID) ([]AlarmChannel, error)
 	ListDeliveriesByAlarm(ctx context.Context, alarmID uuid.UUID) ([]AlarmDelivery, error)
 	ListEnabledAlarmChannels(ctx context.Context) ([]AlarmChannel, error)
+	ListEnabledCameraPipelines(ctx context.Context) ([]CameraPipeline, error)
 	ListEnabledCameras(ctx context.Context) ([]Camera, error)
-	ListEnabledRules(ctx context.Context) ([]RoiAlgorithmRule, error)
+	ListEnabledRules(ctx context.Context) ([]CameraRule, error)
 	ListFalsePositiveAlarms(ctx context.Context, arg ListFalsePositiveAlarmsParams) ([]ListFalsePositiveAlarmsRow, error)
 	ListFalsePositiveAlarmsForExport(ctx context.Context, arg ListFalsePositiveAlarmsForExportParams) ([]ListFalsePositiveAlarmsForExportRow, error)
-	ListInferenceTasks(ctx context.Context) ([]InferenceTask, error)
 	ListMonitorPresetsForUser(ctx context.Context, ownerUserID uuid.NullUUID) ([]MonitorPreset, error)
+	ListNodeOperatorDeploymentsByNode(ctx context.Context, nodeID string) ([]ListNodeOperatorDeploymentsByNodeRow, error)
+	ListOperatorVersionStats30d(ctx context.Context, operatorID uuid.UUID) ([]ListOperatorVersionStats30dRow, error)
+	ListOperatorVersionsByOperator(ctx context.Context, operatorID uuid.UUID) ([]OperatorVersion, error)
+	ListOperators(ctx context.Context, role pgtype.Text) ([]Operator, error)
 	ListRecentHighSeverityAlarms(ctx context.Context, zoneIds []uuid.UUID) ([]ListRecentHighSeverityAlarmsRow, error)
-	ListRulesByCamera(ctx context.Context, cameraID uuid.UUID) ([]RoiAlgorithmRule, error)
-	ListRunningInferenceTasks(ctx context.Context) ([]InferenceTask, error)
+	ListRulesByCamera(ctx context.Context, cameraID uuid.UUID) ([]CameraRule, error)
+	ListRunningCameraPipelineTasks(ctx context.Context) ([]CameraPipelineTask, error)
 	ListSystemSettings(ctx context.Context) ([]SystemSetting, error)
 	ListUserZoneIDs(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error)
 	ListUsers(ctx context.Context) ([]User, error)
 	ListZones(ctx context.Context) ([]Zone, error)
-	ResetInferenceTaskForReschedule(ctx context.Context, id uuid.UUID) (InferenceTask, error)
+	RequestNodeOperatorUnload(ctx context.Context, arg RequestNodeOperatorUnloadParams) (NodeOperatorDeployment, error)
+	ResetCameraPipelineTaskForReschedule(ctx context.Context, id uuid.UUID) (CameraPipelineTask, error)
 	RevokeAllUserRefreshTokens(ctx context.Context, userID uuid.UUID) error
 	RevokeRefreshToken(ctx context.Context, tokenHash string) error
-	StopInferenceTask(ctx context.Context, id uuid.UUID) error
+	StopCameraPipelineTask(ctx context.Context, id uuid.UUID) error
+	UpdateAgentNodeConfig(ctx context.Context, arg UpdateAgentNodeConfigParams) (AgentNode, error)
 	UpdateAgentNodeHeartbeat(ctx context.Context, arg UpdateAgentNodeHeartbeatParams) error
-	UpdateAgentNodeStatus(ctx context.Context, arg UpdateAgentNodeStatusParams) (AgentNode, error)
+	UpdateAgentNodeReservedVRAM(ctx context.Context, arg UpdateAgentNodeReservedVRAMParams) error
 	UpdateAlarmChannel(ctx context.Context, arg UpdateAlarmChannelParams) (AlarmChannel, error)
 	UpdateAlarmDeliveryResult(ctx context.Context, arg UpdateAlarmDeliveryResultParams) (AlarmDelivery, error)
 	UpdateAlarmImageEvidence(ctx context.Context, arg UpdateAlarmImageEvidenceParams) error
 	UpdateAlarmVideoEvidence(ctx context.Context, arg UpdateAlarmVideoEvidenceParams) error
-	UpdateAlgorithm(ctx context.Context, arg UpdateAlgorithmParams) (Algorithm, error)
-	UpdateAlgorithmVersion(ctx context.Context, arg UpdateAlgorithmVersionParams) (AlgorithmVersion, error)
 	UpdateArmingSchedule(ctx context.Context, arg UpdateArmingScheduleParams) (ArmingSchedule, error)
+	UpdateBehaviorTemplate(ctx context.Context, arg UpdateBehaviorTemplateParams) (BehaviorTemplate, error)
 	UpdateCamera(ctx context.Context, arg UpdateCameraParams) (Camera, error)
+	UpdateCameraPipelineTaskAssignment(ctx context.Context, arg UpdateCameraPipelineTaskAssignmentParams) (CameraPipelineTask, error)
+	UpdateCameraPipelineTaskLastFrame(ctx context.Context, arg UpdateCameraPipelineTaskLastFrameParams) error
+	UpdateCameraPipelineTaskState(ctx context.Context, arg UpdateCameraPipelineTaskStateParams) error
 	UpdateCameraROI(ctx context.Context, arg UpdateCameraROIParams) (CameraRoi, error)
+	UpdateCameraRule(ctx context.Context, arg UpdateCameraRuleParams) (CameraRule, error)
 	UpdateCameraStatus(ctx context.Context, arg UpdateCameraStatusParams) error
-	UpdateInferenceTaskAssignment(ctx context.Context, arg UpdateInferenceTaskAssignmentParams) (InferenceTask, error)
-	UpdateInferenceTaskLastFrame(ctx context.Context, arg UpdateInferenceTaskLastFrameParams) error
-	UpdateInferenceTaskState(ctx context.Context, arg UpdateInferenceTaskStateParams) error
 	UpdateMonitorPreset(ctx context.Context, arg UpdateMonitorPresetParams) (MonitorPreset, error)
-	UpdateROIAlgorithmRule(ctx context.Context, arg UpdateROIAlgorithmRuleParams) (RoiAlgorithmRule, error)
+	UpdateNodeOperatorActualState(ctx context.Context, arg UpdateNodeOperatorActualStateParams) error
+	UpdateOperator(ctx context.Context, arg UpdateOperatorParams) (Operator, error)
+	UpdateOperatorVersion(ctx context.Context, arg UpdateOperatorVersionParams) (OperatorVersion, error)
 	UpdateUser(ctx context.Context, arg UpdateUserParams) (User, error)
 	UpdateUserAllZonesAccess(ctx context.Context, arg UpdateUserAllZonesAccessParams) error
 	UpdateUserLastLogin(ctx context.Context, id uuid.UUID) error
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error
 	UpdateZone(ctx context.Context, arg UpdateZoneParams) (Zone, error)
 	UpsertAgentNode(ctx context.Context, arg UpsertAgentNodeParams) (AgentNode, error)
+	UpsertCameraPipeline(ctx context.Context, arg UpsertCameraPipelineParams) (CameraPipeline, error)
+	UpsertNodeOperatorDeployment(ctx context.Context, arg UpsertNodeOperatorDeploymentParams) (NodeOperatorDeployment, error)
 	UpsertSystemSetting(ctx context.Context, arg UpsertSystemSettingParams) (SystemSetting, error)
 }
 

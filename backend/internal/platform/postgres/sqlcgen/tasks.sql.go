@@ -14,40 +14,61 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const createInferenceTask = `-- name: CreateInferenceTask :one
-INSERT INTO inference_tasks (
-    id, camera_id, algorithm_version_id, runtime_key, desired_state, actual_state, config_version
+const createCameraPipelineTask = `-- name: CreateCameraPipelineTask :one
+INSERT INTO camera_pipeline_tasks (
+    id, camera_id, desired_state, actual_state, config_version
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, camera_id, algorithm_version_id, runtime_key, assigned_node_id, ingest_instance_id, desired_state, actual_state, lease_id, lease_expires_at, config_version, last_frame_at, error_message, created_at, updated_at
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, camera_id, assigned_node_id, ingest_instance_id, desired_state, actual_state, lease_id, lease_expires_at, config_version, last_frame_at, error_message, created_at, updated_at
 `
 
-type CreateInferenceTaskParams struct {
-	ID                 uuid.UUID `json:"id"`
-	CameraID           uuid.UUID `json:"camera_id"`
-	AlgorithmVersionID uuid.UUID `json:"algorithm_version_id"`
-	RuntimeKey         string    `json:"runtime_key"`
-	DesiredState       string    `json:"desired_state"`
-	ActualState        string    `json:"actual_state"`
-	ConfigVersion      int64     `json:"config_version"`
+type CreateCameraPipelineTaskParams struct {
+	ID            uuid.UUID `json:"id"`
+	CameraID      uuid.UUID `json:"camera_id"`
+	DesiredState  string    `json:"desired_state"`
+	ActualState   string    `json:"actual_state"`
+	ConfigVersion int64     `json:"config_version"`
 }
 
-func (q *Queries) CreateInferenceTask(ctx context.Context, arg CreateInferenceTaskParams) (InferenceTask, error) {
-	row := q.db.QueryRow(ctx, createInferenceTask,
+func (q *Queries) CreateCameraPipelineTask(ctx context.Context, arg CreateCameraPipelineTaskParams) (CameraPipelineTask, error) {
+	row := q.db.QueryRow(ctx, createCameraPipelineTask,
 		arg.ID,
 		arg.CameraID,
-		arg.AlgorithmVersionID,
-		arg.RuntimeKey,
 		arg.DesiredState,
 		arg.ActualState,
 		arg.ConfigVersion,
 	)
-	var i InferenceTask
+	var i CameraPipelineTask
 	err := row.Scan(
 		&i.ID,
 		&i.CameraID,
-		&i.AlgorithmVersionID,
-		&i.RuntimeKey,
+		&i.AssignedNodeID,
+		&i.IngestInstanceID,
+		&i.DesiredState,
+		&i.ActualState,
+		&i.LeaseID,
+		&i.LeaseExpiresAt,
+		&i.ConfigVersion,
+		&i.LastFrameAt,
+		&i.ErrorMessage,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getActivePipelineTaskByCameraID = `-- name: GetActivePipelineTaskByCameraID :one
+SELECT id, camera_id, assigned_node_id, ingest_instance_id, desired_state, actual_state, lease_id, lease_expires_at, config_version, last_frame_at, error_message, created_at, updated_at FROM camera_pipeline_tasks
+WHERE camera_id = $1 AND desired_state = 'running'
+LIMIT 1
+`
+
+func (q *Queries) GetActivePipelineTaskByCameraID(ctx context.Context, cameraID uuid.UUID) (CameraPipelineTask, error) {
+	row := q.db.QueryRow(ctx, getActivePipelineTaskByCameraID, cameraID)
+	var i CameraPipelineTask
+	err := row.Scan(
+		&i.ID,
+		&i.CameraID,
 		&i.AssignedNodeID,
 		&i.IngestInstanceID,
 		&i.DesiredState,
@@ -64,7 +85,7 @@ func (q *Queries) CreateInferenceTask(ctx context.Context, arg CreateInferenceTa
 }
 
 const getAgentNodeByID = `-- name: GetAgentNodeByID :one
-SELECT node_id, hostname, ip_addr, runtime_keys, max_tasks, running_tasks, status, meta, last_heartbeat_at, created_at, updated_at FROM agent_nodes WHERE node_id = $1
+SELECT node_id, hostname, ip_addr, status, meta, last_heartbeat_at, created_at, updated_at, arch, accelerator, gpu_model, cuda_version, runtime_api_version, runtime_status, vram_total_mb, vram_free_mb, vram_reserved_mb, max_video_streams, running_streams, auto_deploy_operators FROM agent_nodes WHERE node_id = $1
 `
 
 func (q *Queries) GetAgentNodeByID(ctx context.Context, nodeID string) (AgentNode, error) {
@@ -74,30 +95,37 @@ func (q *Queries) GetAgentNodeByID(ctx context.Context, nodeID string) (AgentNod
 		&i.NodeID,
 		&i.Hostname,
 		&i.IpAddr,
-		&i.RuntimeKeys,
-		&i.MaxTasks,
-		&i.RunningTasks,
 		&i.Status,
 		&i.Meta,
 		&i.LastHeartbeatAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Arch,
+		&i.Accelerator,
+		&i.GpuModel,
+		&i.CudaVersion,
+		&i.RuntimeApiVersion,
+		&i.RuntimeStatus,
+		&i.VramTotalMb,
+		&i.VramFreeMb,
+		&i.VramReservedMb,
+		&i.MaxVideoStreams,
+		&i.RunningStreams,
+		&i.AutoDeployOperators,
 	)
 	return i, err
 }
 
-const getInferenceTaskByID = `-- name: GetInferenceTaskByID :one
-SELECT id, camera_id, algorithm_version_id, runtime_key, assigned_node_id, ingest_instance_id, desired_state, actual_state, lease_id, lease_expires_at, config_version, last_frame_at, error_message, created_at, updated_at FROM inference_tasks WHERE id = $1
+const getCameraPipelineTaskByID = `-- name: GetCameraPipelineTaskByID :one
+SELECT id, camera_id, assigned_node_id, ingest_instance_id, desired_state, actual_state, lease_id, lease_expires_at, config_version, last_frame_at, error_message, created_at, updated_at FROM camera_pipeline_tasks WHERE id = $1
 `
 
-func (q *Queries) GetInferenceTaskByID(ctx context.Context, id uuid.UUID) (InferenceTask, error) {
-	row := q.db.QueryRow(ctx, getInferenceTaskByID, id)
-	var i InferenceTask
+func (q *Queries) GetCameraPipelineTaskByID(ctx context.Context, id uuid.UUID) (CameraPipelineTask, error) {
+	row := q.db.QueryRow(ctx, getCameraPipelineTaskByID, id)
+	var i CameraPipelineTask
 	err := row.Scan(
 		&i.ID,
 		&i.CameraID,
-		&i.AlgorithmVersionID,
-		&i.RuntimeKey,
 		&i.AssignedNodeID,
 		&i.IngestInstanceID,
 		&i.DesiredState,
@@ -114,7 +142,7 @@ func (q *Queries) GetInferenceTaskByID(ctx context.Context, id uuid.UUID) (Infer
 }
 
 const listAgentNodes = `-- name: ListAgentNodes :many
-SELECT node_id, hostname, ip_addr, runtime_keys, max_tasks, running_tasks, status, meta, last_heartbeat_at, created_at, updated_at FROM agent_nodes ORDER BY node_id ASC
+SELECT node_id, hostname, ip_addr, status, meta, last_heartbeat_at, created_at, updated_at, arch, accelerator, gpu_model, cuda_version, runtime_api_version, runtime_status, vram_total_mb, vram_free_mb, vram_reserved_mb, max_video_streams, running_streams, auto_deploy_operators FROM agent_nodes ORDER BY node_id ASC
 `
 
 func (q *Queries) ListAgentNodes(ctx context.Context) ([]AgentNode, error) {
@@ -130,14 +158,23 @@ func (q *Queries) ListAgentNodes(ctx context.Context) ([]AgentNode, error) {
 			&i.NodeID,
 			&i.Hostname,
 			&i.IpAddr,
-			&i.RuntimeKeys,
-			&i.MaxTasks,
-			&i.RunningTasks,
 			&i.Status,
 			&i.Meta,
 			&i.LastHeartbeatAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Arch,
+			&i.Accelerator,
+			&i.GpuModel,
+			&i.CudaVersion,
+			&i.RuntimeApiVersion,
+			&i.RuntimeStatus,
+			&i.VramTotalMb,
+			&i.VramFreeMb,
+			&i.VramReservedMb,
+			&i.MaxVideoStreams,
+			&i.RunningStreams,
+			&i.AutoDeployOperators,
 		); err != nil {
 			return nil, err
 		}
@@ -149,24 +186,49 @@ func (q *Queries) ListAgentNodes(ctx context.Context) ([]AgentNode, error) {
 	return items, nil
 }
 
-const listInferenceTasks = `-- name: ListInferenceTasks :many
-SELECT id, camera_id, algorithm_version_id, runtime_key, assigned_node_id, ingest_instance_id, desired_state, actual_state, lease_id, lease_expires_at, config_version, last_frame_at, error_message, created_at, updated_at FROM inference_tasks ORDER BY created_at DESC
+const listCameraPipelineTasks = `-- name: ListCameraPipelineTasks :many
+SELECT
+    t.id, t.camera_id, t.assigned_node_id, t.ingest_instance_id, t.desired_state, t.actual_state, t.lease_id, t.lease_expires_at, t.config_version, t.last_frame_at, t.error_message, t.created_at, t.updated_at,
+    COALESCE(c.name, '')::text AS camera_name,
+    COALESCE(p.mode, 'standard')::text AS pipeline_mode,
+    COALESCE(p.dag_spec, '{}'::jsonb) AS dag_spec
+FROM camera_pipeline_tasks t
+LEFT JOIN cameras c ON c.id = t.camera_id
+LEFT JOIN camera_pipelines p ON p.camera_id = t.camera_id
+ORDER BY t.created_at DESC
 `
 
-func (q *Queries) ListInferenceTasks(ctx context.Context) ([]InferenceTask, error) {
-	rows, err := q.db.Query(ctx, listInferenceTasks)
+type ListCameraPipelineTasksRow struct {
+	ID               uuid.UUID       `json:"id"`
+	CameraID         uuid.UUID       `json:"camera_id"`
+	AssignedNodeID   pgtype.Text     `json:"assigned_node_id"`
+	IngestInstanceID string          `json:"ingest_instance_id"`
+	DesiredState     string          `json:"desired_state"`
+	ActualState      string          `json:"actual_state"`
+	LeaseID          uuid.NullUUID   `json:"lease_id"`
+	LeaseExpiresAt   *time.Time      `json:"lease_expires_at"`
+	ConfigVersion    int64           `json:"config_version"`
+	LastFrameAt      *time.Time      `json:"last_frame_at"`
+	ErrorMessage     string          `json:"error_message"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
+	CameraName       string          `json:"camera_name"`
+	PipelineMode     string          `json:"pipeline_mode"`
+	DagSpec          json.RawMessage `json:"dag_spec"`
+}
+
+func (q *Queries) ListCameraPipelineTasks(ctx context.Context) ([]ListCameraPipelineTasksRow, error) {
+	rows, err := q.db.Query(ctx, listCameraPipelineTasks)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []InferenceTask{}
+	items := []ListCameraPipelineTasksRow{}
 	for rows.Next() {
-		var i InferenceTask
+		var i ListCameraPipelineTasksRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.CameraID,
-			&i.AlgorithmVersionID,
-			&i.RuntimeKey,
 			&i.AssignedNodeID,
 			&i.IngestInstanceID,
 			&i.DesiredState,
@@ -178,6 +240,9 @@ func (q *Queries) ListInferenceTasks(ctx context.Context) ([]InferenceTask, erro
 			&i.ErrorMessage,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.CameraName,
+			&i.PipelineMode,
+			&i.DagSpec,
 		); err != nil {
 			return nil, err
 		}
@@ -189,26 +254,24 @@ func (q *Queries) ListInferenceTasks(ctx context.Context) ([]InferenceTask, erro
 	return items, nil
 }
 
-const listRunningInferenceTasks = `-- name: ListRunningInferenceTasks :many
-SELECT id, camera_id, algorithm_version_id, runtime_key, assigned_node_id, ingest_instance_id, desired_state, actual_state, lease_id, lease_expires_at, config_version, last_frame_at, error_message, created_at, updated_at FROM inference_tasks
+const listRunningCameraPipelineTasks = `-- name: ListRunningCameraPipelineTasks :many
+SELECT id, camera_id, assigned_node_id, ingest_instance_id, desired_state, actual_state, lease_id, lease_expires_at, config_version, last_frame_at, error_message, created_at, updated_at FROM camera_pipeline_tasks
 WHERE desired_state = 'running'
 ORDER BY created_at ASC
 `
 
-func (q *Queries) ListRunningInferenceTasks(ctx context.Context) ([]InferenceTask, error) {
-	rows, err := q.db.Query(ctx, listRunningInferenceTasks)
+func (q *Queries) ListRunningCameraPipelineTasks(ctx context.Context) ([]CameraPipelineTask, error) {
+	rows, err := q.db.Query(ctx, listRunningCameraPipelineTasks)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []InferenceTask{}
+	items := []CameraPipelineTask{}
 	for rows.Next() {
-		var i InferenceTask
+		var i CameraPipelineTask
 		if err := rows.Scan(
 			&i.ID,
 			&i.CameraID,
-			&i.AlgorithmVersionID,
-			&i.RuntimeKey,
 			&i.AssignedNodeID,
 			&i.IngestInstanceID,
 			&i.DesiredState,
@@ -231,25 +294,24 @@ func (q *Queries) ListRunningInferenceTasks(ctx context.Context) ([]InferenceTas
 	return items, nil
 }
 
-const resetInferenceTaskForReschedule = `-- name: ResetInferenceTaskForReschedule :one
-UPDATE inference_tasks
+const resetCameraPipelineTaskForReschedule = `-- name: ResetCameraPipelineTaskForReschedule :one
+UPDATE camera_pipeline_tasks
 SET assigned_node_id = NULL,
     actual_state = 'pending',
     lease_id = NULL,
     lease_expires_at = NULL,
+    error_message = '',
     updated_at = NOW()
 WHERE id = $1
-RETURNING id, camera_id, algorithm_version_id, runtime_key, assigned_node_id, ingest_instance_id, desired_state, actual_state, lease_id, lease_expires_at, config_version, last_frame_at, error_message, created_at, updated_at
+RETURNING id, camera_id, assigned_node_id, ingest_instance_id, desired_state, actual_state, lease_id, lease_expires_at, config_version, last_frame_at, error_message, created_at, updated_at
 `
 
-func (q *Queries) ResetInferenceTaskForReschedule(ctx context.Context, id uuid.UUID) (InferenceTask, error) {
-	row := q.db.QueryRow(ctx, resetInferenceTaskForReschedule, id)
-	var i InferenceTask
+func (q *Queries) ResetCameraPipelineTaskForReschedule(ctx context.Context, id uuid.UUID) (CameraPipelineTask, error) {
+	row := q.db.QueryRow(ctx, resetCameraPipelineTaskForReschedule, id)
+	var i CameraPipelineTask
 	err := row.Scan(
 		&i.ID,
 		&i.CameraID,
-		&i.AlgorithmVersionID,
-		&i.RuntimeKey,
 		&i.AssignedNodeID,
 		&i.IngestInstanceID,
 		&i.DesiredState,
@@ -265,23 +327,69 @@ func (q *Queries) ResetInferenceTaskForReschedule(ctx context.Context, id uuid.U
 	return i, err
 }
 
-const stopInferenceTask = `-- name: StopInferenceTask :exec
-UPDATE inference_tasks
+const stopCameraPipelineTask = `-- name: StopCameraPipelineTask :exec
+UPDATE camera_pipeline_tasks
 SET desired_state = 'stopped',
     actual_state = 'stopped',
     updated_at = NOW()
 WHERE id = $1
 `
 
-func (q *Queries) StopInferenceTask(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, stopInferenceTask, id)
+func (q *Queries) StopCameraPipelineTask(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, stopCameraPipelineTask, id)
 	return err
+}
+
+const updateAgentNodeConfig = `-- name: UpdateAgentNodeConfig :one
+UPDATE agent_nodes
+SET status = COALESCE($2::varchar, status),
+    auto_deploy_operators = COALESCE($3::boolean, auto_deploy_operators),
+    updated_at = NOW()
+WHERE node_id = $1
+RETURNING node_id, hostname, ip_addr, status, meta, last_heartbeat_at, created_at, updated_at, arch, accelerator, gpu_model, cuda_version, runtime_api_version, runtime_status, vram_total_mb, vram_free_mb, vram_reserved_mb, max_video_streams, running_streams, auto_deploy_operators
+`
+
+type UpdateAgentNodeConfigParams struct {
+	NodeID              string      `json:"node_id"`
+	Status              pgtype.Text `json:"status"`
+	AutoDeployOperators pgtype.Bool `json:"auto_deploy_operators"`
+}
+
+func (q *Queries) UpdateAgentNodeConfig(ctx context.Context, arg UpdateAgentNodeConfigParams) (AgentNode, error) {
+	row := q.db.QueryRow(ctx, updateAgentNodeConfig, arg.NodeID, arg.Status, arg.AutoDeployOperators)
+	var i AgentNode
+	err := row.Scan(
+		&i.NodeID,
+		&i.Hostname,
+		&i.IpAddr,
+		&i.Status,
+		&i.Meta,
+		&i.LastHeartbeatAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Arch,
+		&i.Accelerator,
+		&i.GpuModel,
+		&i.CudaVersion,
+		&i.RuntimeApiVersion,
+		&i.RuntimeStatus,
+		&i.VramTotalMb,
+		&i.VramFreeMb,
+		&i.VramReservedMb,
+		&i.MaxVideoStreams,
+		&i.RunningStreams,
+		&i.AutoDeployOperators,
+	)
+	return i, err
 }
 
 const updateAgentNodeHeartbeat = `-- name: UpdateAgentNodeHeartbeat :exec
 UPDATE agent_nodes
-SET running_tasks = $2,
-    meta = COALESCE(agent_nodes.meta, '{}'::jsonb) || $3::jsonb,
+SET running_streams = $2,
+    vram_total_mb = $3,
+    vram_free_mb = $4,
+    runtime_status = $5,
+    meta = COALESCE(agent_nodes.meta, '{}'::jsonb) || $6::jsonb,
     status = CASE WHEN status = 'offline' THEN 'online' ELSE status END,
     last_heartbeat_at = NOW(),
     updated_at = NOW()
@@ -289,50 +397,45 @@ WHERE node_id = $1
 `
 
 type UpdateAgentNodeHeartbeatParams struct {
-	NodeID       string          `json:"node_id"`
-	RunningTasks int32           `json:"running_tasks"`
-	Meta         json.RawMessage `json:"meta"`
+	NodeID         string          `json:"node_id"`
+	RunningStreams int32           `json:"running_streams"`
+	VramTotalMb    int32           `json:"vram_total_mb"`
+	VramFreeMb     int32           `json:"vram_free_mb"`
+	RuntimeStatus  string          `json:"runtime_status"`
+	Meta           json.RawMessage `json:"meta"`
 }
 
 func (q *Queries) UpdateAgentNodeHeartbeat(ctx context.Context, arg UpdateAgentNodeHeartbeatParams) error {
-	_, err := q.db.Exec(ctx, updateAgentNodeHeartbeat, arg.NodeID, arg.RunningTasks, arg.Meta)
+	_, err := q.db.Exec(ctx, updateAgentNodeHeartbeat,
+		arg.NodeID,
+		arg.RunningStreams,
+		arg.VramTotalMb,
+		arg.VramFreeMb,
+		arg.RuntimeStatus,
+		arg.Meta,
+	)
 	return err
 }
 
-const updateAgentNodeStatus = `-- name: UpdateAgentNodeStatus :one
+const updateAgentNodeReservedVRAM = `-- name: UpdateAgentNodeReservedVRAM :exec
 UPDATE agent_nodes
-SET status = $2,
+SET vram_reserved_mb = $2,
     updated_at = NOW()
 WHERE node_id = $1
-RETURNING node_id, hostname, ip_addr, runtime_keys, max_tasks, running_tasks, status, meta, last_heartbeat_at, created_at, updated_at
 `
 
-type UpdateAgentNodeStatusParams struct {
-	NodeID string `json:"node_id"`
-	Status string `json:"status"`
+type UpdateAgentNodeReservedVRAMParams struct {
+	NodeID         string `json:"node_id"`
+	VramReservedMb int32  `json:"vram_reserved_mb"`
 }
 
-func (q *Queries) UpdateAgentNodeStatus(ctx context.Context, arg UpdateAgentNodeStatusParams) (AgentNode, error) {
-	row := q.db.QueryRow(ctx, updateAgentNodeStatus, arg.NodeID, arg.Status)
-	var i AgentNode
-	err := row.Scan(
-		&i.NodeID,
-		&i.Hostname,
-		&i.IpAddr,
-		&i.RuntimeKeys,
-		&i.MaxTasks,
-		&i.RunningTasks,
-		&i.Status,
-		&i.Meta,
-		&i.LastHeartbeatAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
+func (q *Queries) UpdateAgentNodeReservedVRAM(ctx context.Context, arg UpdateAgentNodeReservedVRAMParams) error {
+	_, err := q.db.Exec(ctx, updateAgentNodeReservedVRAM, arg.NodeID, arg.VramReservedMb)
+	return err
 }
 
-const updateInferenceTaskAssignment = `-- name: UpdateInferenceTaskAssignment :one
-UPDATE inference_tasks
+const updateCameraPipelineTaskAssignment = `-- name: UpdateCameraPipelineTaskAssignment :one
+UPDATE camera_pipeline_tasks
 SET assigned_node_id = $2,
     ingest_instance_id = $3,
     lease_id = $4,
@@ -342,10 +445,10 @@ SET assigned_node_id = $2,
     error_message = $8,
     updated_at = NOW()
 WHERE id = $1
-RETURNING id, camera_id, algorithm_version_id, runtime_key, assigned_node_id, ingest_instance_id, desired_state, actual_state, lease_id, lease_expires_at, config_version, last_frame_at, error_message, created_at, updated_at
+RETURNING id, camera_id, assigned_node_id, ingest_instance_id, desired_state, actual_state, lease_id, lease_expires_at, config_version, last_frame_at, error_message, created_at, updated_at
 `
 
-type UpdateInferenceTaskAssignmentParams struct {
+type UpdateCameraPipelineTaskAssignmentParams struct {
 	ID               uuid.UUID     `json:"id"`
 	AssignedNodeID   pgtype.Text   `json:"assigned_node_id"`
 	IngestInstanceID string        `json:"ingest_instance_id"`
@@ -356,8 +459,8 @@ type UpdateInferenceTaskAssignmentParams struct {
 	ErrorMessage     string        `json:"error_message"`
 }
 
-func (q *Queries) UpdateInferenceTaskAssignment(ctx context.Context, arg UpdateInferenceTaskAssignmentParams) (InferenceTask, error) {
-	row := q.db.QueryRow(ctx, updateInferenceTaskAssignment,
+func (q *Queries) UpdateCameraPipelineTaskAssignment(ctx context.Context, arg UpdateCameraPipelineTaskAssignmentParams) (CameraPipelineTask, error) {
+	row := q.db.QueryRow(ctx, updateCameraPipelineTaskAssignment,
 		arg.ID,
 		arg.AssignedNodeID,
 		arg.IngestInstanceID,
@@ -367,12 +470,10 @@ func (q *Queries) UpdateInferenceTaskAssignment(ctx context.Context, arg UpdateI
 		arg.ActualState,
 		arg.ErrorMessage,
 	)
-	var i InferenceTask
+	var i CameraPipelineTask
 	err := row.Scan(
 		&i.ID,
 		&i.CameraID,
-		&i.AlgorithmVersionID,
-		&i.RuntimeKey,
 		&i.AssignedNodeID,
 		&i.IngestInstanceID,
 		&i.DesiredState,
@@ -388,67 +489,85 @@ func (q *Queries) UpdateInferenceTaskAssignment(ctx context.Context, arg UpdateI
 	return i, err
 }
 
-const updateInferenceTaskLastFrame = `-- name: UpdateInferenceTaskLastFrame :exec
-UPDATE inference_tasks
+const updateCameraPipelineTaskLastFrame = `-- name: UpdateCameraPipelineTaskLastFrame :exec
+UPDATE camera_pipeline_tasks
 SET last_frame_at = $2,
     updated_at = NOW()
 WHERE id = $1
 `
 
-type UpdateInferenceTaskLastFrameParams struct {
+type UpdateCameraPipelineTaskLastFrameParams struct {
 	ID          uuid.UUID  `json:"id"`
 	LastFrameAt *time.Time `json:"last_frame_at"`
 }
 
-func (q *Queries) UpdateInferenceTaskLastFrame(ctx context.Context, arg UpdateInferenceTaskLastFrameParams) error {
-	_, err := q.db.Exec(ctx, updateInferenceTaskLastFrame, arg.ID, arg.LastFrameAt)
+func (q *Queries) UpdateCameraPipelineTaskLastFrame(ctx context.Context, arg UpdateCameraPipelineTaskLastFrameParams) error {
+	_, err := q.db.Exec(ctx, updateCameraPipelineTaskLastFrame, arg.ID, arg.LastFrameAt)
 	return err
 }
 
-const updateInferenceTaskState = `-- name: UpdateInferenceTaskState :exec
-UPDATE inference_tasks
+const updateCameraPipelineTaskState = `-- name: UpdateCameraPipelineTaskState :exec
+UPDATE camera_pipeline_tasks
 SET actual_state = $2,
     error_message = $3,
     updated_at = NOW()
 WHERE id = $1
 `
 
-type UpdateInferenceTaskStateParams struct {
+type UpdateCameraPipelineTaskStateParams struct {
 	ID           uuid.UUID `json:"id"`
 	ActualState  string    `json:"actual_state"`
 	ErrorMessage string    `json:"error_message"`
 }
 
-func (q *Queries) UpdateInferenceTaskState(ctx context.Context, arg UpdateInferenceTaskStateParams) error {
-	_, err := q.db.Exec(ctx, updateInferenceTaskState, arg.ID, arg.ActualState, arg.ErrorMessage)
+func (q *Queries) UpdateCameraPipelineTaskState(ctx context.Context, arg UpdateCameraPipelineTaskStateParams) error {
+	_, err := q.db.Exec(ctx, updateCameraPipelineTaskState, arg.ID, arg.ActualState, arg.ErrorMessage)
 	return err
 }
 
 const upsertAgentNode = `-- name: UpsertAgentNode :one
-INSERT INTO agent_nodes (node_id, hostname, ip_addr, runtime_keys, max_tasks, running_tasks, status, meta, last_heartbeat_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
+INSERT INTO agent_nodes (
+    node_id, hostname, ip_addr, status, meta,
+    arch, accelerator, gpu_model, cuda_version, runtime_api_version, runtime_status,
+    vram_total_mb, vram_free_mb, max_video_streams, running_streams, last_heartbeat_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())
 ON CONFLICT (node_id) DO UPDATE SET
     hostname = EXCLUDED.hostname,
     ip_addr = EXCLUDED.ip_addr,
-    runtime_keys = EXCLUDED.runtime_keys,
-    max_tasks = EXCLUDED.max_tasks,
-    running_tasks = EXCLUDED.running_tasks,
     status = CASE WHEN agent_nodes.status = 'draining' THEN 'draining' ELSE EXCLUDED.status END,
     meta = EXCLUDED.meta,
+    arch = EXCLUDED.arch,
+    accelerator = EXCLUDED.accelerator,
+    gpu_model = EXCLUDED.gpu_model,
+    cuda_version = EXCLUDED.cuda_version,
+    runtime_api_version = EXCLUDED.runtime_api_version,
+    runtime_status = EXCLUDED.runtime_status,
+    vram_total_mb = EXCLUDED.vram_total_mb,
+    vram_free_mb = EXCLUDED.vram_free_mb,
+    max_video_streams = EXCLUDED.max_video_streams,
+    running_streams = EXCLUDED.running_streams,
     last_heartbeat_at = NOW(),
     updated_at = NOW()
-RETURNING node_id, hostname, ip_addr, runtime_keys, max_tasks, running_tasks, status, meta, last_heartbeat_at, created_at, updated_at
+RETURNING node_id, hostname, ip_addr, status, meta, last_heartbeat_at, created_at, updated_at, arch, accelerator, gpu_model, cuda_version, runtime_api_version, runtime_status, vram_total_mb, vram_free_mb, vram_reserved_mb, max_video_streams, running_streams, auto_deploy_operators
 `
 
 type UpsertAgentNodeParams struct {
-	NodeID       string          `json:"node_id"`
-	Hostname     string          `json:"hostname"`
-	IpAddr       string          `json:"ip_addr"`
-	RuntimeKeys  json.RawMessage `json:"runtime_keys"`
-	MaxTasks     int32           `json:"max_tasks"`
-	RunningTasks int32           `json:"running_tasks"`
-	Status       string          `json:"status"`
-	Meta         json.RawMessage `json:"meta"`
+	NodeID            string          `json:"node_id"`
+	Hostname          string          `json:"hostname"`
+	IpAddr            string          `json:"ip_addr"`
+	Status            string          `json:"status"`
+	Meta              json.RawMessage `json:"meta"`
+	Arch              string          `json:"arch"`
+	Accelerator       string          `json:"accelerator"`
+	GpuModel          string          `json:"gpu_model"`
+	CudaVersion       string          `json:"cuda_version"`
+	RuntimeApiVersion string          `json:"runtime_api_version"`
+	RuntimeStatus     string          `json:"runtime_status"`
+	VramTotalMb       int32           `json:"vram_total_mb"`
+	VramFreeMb        int32           `json:"vram_free_mb"`
+	MaxVideoStreams   int32           `json:"max_video_streams"`
+	RunningStreams    int32           `json:"running_streams"`
 }
 
 func (q *Queries) UpsertAgentNode(ctx context.Context, arg UpsertAgentNodeParams) (AgentNode, error) {
@@ -456,25 +575,41 @@ func (q *Queries) UpsertAgentNode(ctx context.Context, arg UpsertAgentNodeParams
 		arg.NodeID,
 		arg.Hostname,
 		arg.IpAddr,
-		arg.RuntimeKeys,
-		arg.MaxTasks,
-		arg.RunningTasks,
 		arg.Status,
 		arg.Meta,
+		arg.Arch,
+		arg.Accelerator,
+		arg.GpuModel,
+		arg.CudaVersion,
+		arg.RuntimeApiVersion,
+		arg.RuntimeStatus,
+		arg.VramTotalMb,
+		arg.VramFreeMb,
+		arg.MaxVideoStreams,
+		arg.RunningStreams,
 	)
 	var i AgentNode
 	err := row.Scan(
 		&i.NodeID,
 		&i.Hostname,
 		&i.IpAddr,
-		&i.RuntimeKeys,
-		&i.MaxTasks,
-		&i.RunningTasks,
 		&i.Status,
 		&i.Meta,
 		&i.LastHeartbeatAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Arch,
+		&i.Accelerator,
+		&i.GpuModel,
+		&i.CudaVersion,
+		&i.RuntimeApiVersion,
+		&i.RuntimeStatus,
+		&i.VramTotalMb,
+		&i.VramFreeMb,
+		&i.VramReservedMb,
+		&i.MaxVideoStreams,
+		&i.RunningStreams,
+		&i.AutoDeployOperators,
 	)
 	return i, err
 }

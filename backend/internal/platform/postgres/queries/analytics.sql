@@ -106,18 +106,18 @@ GROUP BY 1, 2
 ORDER BY count DESC
 LIMIT 15;
 
--- name: GetAnalyticsAlgoPrecision :many
+-- name: GetAnalyticsOperatorPrecision :many
 SELECT
-    v.id AS algorithm_version_id,
-    ag.name::text AS algorithm_name,
+    v.id AS operator_version_id,
+    op.name::text AS operator_name,
     v.version::text AS version,
     COUNT(a.id)::bigint AS total_alarms,
     COUNT(a.id) FILTER (WHERE a.handle_status = 'confirmed')::bigint AS confirmed_count,
     COUNT(a.id) FILTER (WHERE a.handle_status = 'false_positive')::bigint AS false_positive_count,
     COUNT(a.id) FILTER (WHERE a.handle_status IN ('confirmed', 'false_positive', 'ignored'))::bigint AS handled_count
 FROM alarms a
-JOIN algorithm_versions v ON v.id = a.algorithm_version_id
-JOIN algorithms ag ON ag.id = v.algorithm_id
+JOIN operator_versions v ON v.id = a.operator_version_id
+JOIN operators op ON op.id = v.operator_id
 WHERE a.triggered_at >= sqlc.arg('start_time')
   AND a.triggered_at < sqlc.arg('end_time')
   AND (sqlc.narg('zone_ids')::uuid[] IS NULL OR a.zone_id = ANY(sqlc.narg('zone_ids')::uuid[]))
@@ -126,5 +126,5 @@ WHERE a.triggered_at >= sqlc.arg('start_time')
       OR (sqlc.arg('shift')::text = 'day' AND EXTRACT(HOUR FROM (a.triggered_at AT TIME ZONE sqlc.arg('tz')::text)) >= 8 AND EXTRACT(HOUR FROM (a.triggered_at AT TIME ZONE sqlc.arg('tz')::text)) < 20)
       OR (sqlc.arg('shift')::text = 'night' AND (EXTRACT(HOUR FROM (a.triggered_at AT TIME ZONE sqlc.arg('tz')::text)) >= 20 OR EXTRACT(HOUR FROM (a.triggered_at AT TIME ZONE sqlc.arg('tz')::text)) < 8))
   )
-GROUP BY v.id, ag.name, v.version
+GROUP BY v.id, op.name, v.version
 ORDER BY total_alarms DESC;

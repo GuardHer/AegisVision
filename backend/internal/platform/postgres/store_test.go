@@ -26,7 +26,7 @@ func testPostgresDSN(t *testing.T) string {
 	return dsn
 }
 
-func TestActiveInferenceTaskUniqueness(t *testing.T) {
+func TestActiveCameraPipelineTaskUniqueness(t *testing.T) {
 	dsn := testPostgresDSN(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -42,8 +42,6 @@ func TestActiveInferenceTaskUniqueness(t *testing.T) {
 	}
 	defer store.Close()
 
-	algoID := uuid.Must(uuid.NewV7())
-	verID := uuid.Must(uuid.NewV7())
 	camID := uuid.Must(uuid.NewV7())
 	task1ID := uuid.Must(uuid.NewV7())
 	task2ID := uuid.Must(uuid.NewV7())
@@ -52,35 +50,11 @@ func TestActiveInferenceTaskUniqueness(t *testing.T) {
 	t.Cleanup(func() {
 		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cleanCancel()
-		_, _ = store.Pool().Exec(cleanCtx, "DELETE FROM inference_tasks WHERE id IN ($1, $2, $3)", task1ID, task2ID, task3ID)
+		_, _ = store.Pool().Exec(cleanCtx, "DELETE FROM camera_pipeline_tasks WHERE id IN ($1, $2, $3)", task1ID, task2ID, task3ID)
 		_, _ = store.Pool().Exec(cleanCtx, "DELETE FROM cameras WHERE id = $1", camID)
-		_, _ = store.Pool().Exec(cleanCtx, "DELETE FROM algorithm_versions WHERE id = $1", verID)
-		_, _ = store.Pool().Exec(cleanCtx, "DELETE FROM algorithms WHERE id = $1", algoID)
 	})
 
 	q := store.Queries()
-
-	if _, err := q.CreateAlgorithm(ctx, sqlcgen.CreateAlgorithmParams{
-		ID:              algoID,
-		AlgorithmKey:    "test_algo_" + algoID.String()[24:],
-		Name:            "Test Person Detect",
-		Description:     "test algorithm",
-		SupportedLabels: []byte(`["person"]`),
-	}); err != nil {
-		t.Fatalf("CreateAlgorithm() failed: %v", err)
-	}
-
-	if _, err := q.CreateAlgorithmVersion(ctx, sqlcgen.CreateAlgorithmVersionParams{
-		ID:            verID,
-		AlgorithmID:   algoID,
-		Version:       "v1.0.0",
-		RuntimeKey:    "py-yolo-v1",
-		LaunchSpec:    []byte(`{}`),
-		DefaultParams: []byte(`{"target_fps":5}`),
-		Status:        "active",
-	}); err != nil {
-		t.Fatalf("CreateAlgorithmVersion() failed: %v", err)
-	}
 
 	if _, err := q.CreateCamera(ctx, sqlcgen.CreateCameraParams{
 		ID:           camID,
@@ -96,48 +70,42 @@ func TestActiveInferenceTaskUniqueness(t *testing.T) {
 		t.Fatalf("CreateCamera() failed: %v", err)
 	}
 
-	// 1. Insert first running task: MUST succeed.
-	if _, err := q.CreateInferenceTask(ctx, sqlcgen.CreateInferenceTaskParams{
-		ID:                 task1ID,
-		CameraID:           camID,
-		AlgorithmVersionID: verID,
-		RuntimeKey:         "py-yolo-v1",
-		DesiredState:       "running",
-		ActualState:        "pending",
-		ConfigVersion:      1,
+	// 1. Insert first running pipeline task: MUST succeed.
+	if _, err := q.CreateCameraPipelineTask(ctx, sqlcgen.CreateCameraPipelineTaskParams{
+		ID:            task1ID,
+		CameraID:      camID,
+		DesiredState:  "running",
+		ActualState:   "pending",
+		ConfigVersion: 1,
 	}); err != nil {
-		t.Fatalf("CreateInferenceTask(running #1) failed: %v", err)
+		t.Fatalf("CreateCameraPipelineTask(running #1) failed: %v", err)
 	}
 
-	// 2. Insert duplicate running task for same (camera_id, algorithm_version_id): MUST fail with unique violation (23505).
-	_, err = q.CreateInferenceTask(ctx, sqlcgen.CreateInferenceTaskParams{
-		ID:                 task2ID,
-		CameraID:           camID,
-		AlgorithmVersionID: verID,
-		RuntimeKey:         "py-yolo-v1",
-		DesiredState:       "running",
-		ActualState:        "pending",
-		ConfigVersion:      1,
+	// 2. Insert duplicate running pipeline task for same camera_id: MUST fail with unique violation (23505).
+	_, err = q.CreateCameraPipelineTask(ctx, sqlcgen.CreateCameraPipelineTaskParams{
+		ID:            task2ID,
+		CameraID:      camID,
+		DesiredState:  "running",
+		ActualState:   "pending",
+		ConfigVersion: 1,
 	})
 	if err == nil {
-		t.Fatal("expected unique violation for duplicate running inference_task, got nil")
+		t.Fatal("expected unique violation for duplicate running camera_pipeline_task, got nil")
 	}
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) || pgErr.Code != "23505" {
 		t.Fatalf("expected PostgreSQL unique violation (23505), got: %v", err)
 	}
 
-	// 3. Insert stopped task for same (camera_id, algorithm_version_id): MUST succeed.
-	if _, err := q.CreateInferenceTask(ctx, sqlcgen.CreateInferenceTaskParams{
-		ID:                 task3ID,
-		CameraID:           camID,
-		AlgorithmVersionID: verID,
-		RuntimeKey:         "py-yolo-v1",
-		DesiredState:       "stopped",
-		ActualState:        "stopped",
-		ConfigVersion:      1,
+	// 3. Insert stopped task for same camera_id: MUST succeed.
+	if _, err := q.CreateCameraPipelineTask(ctx, sqlcgen.CreateCameraPipelineTaskParams{
+		ID:            task3ID,
+		CameraID:      camID,
+		DesiredState:  "stopped",
+		ActualState:   "stopped",
+		ConfigVersion: 1,
 	}); err != nil {
-		t.Fatalf("CreateInferenceTask(stopped) should succeed alongside running task, got: %v", err)
+		t.Fatalf("CreateCameraPipelineTask(stopped) should succeed alongside running task, got: %v", err)
 	}
 }
 
@@ -160,12 +128,16 @@ func TestStoreWithTxRollbackAndCommit(t *testing.T) {
 	rolledBackID := uuid.Must(uuid.NewV7())
 	sentinelErr := errors.New("force rollback")
 	err = store.WithTx(ctx, func(q *sqlcgen.Queries) error {
-		if _, err := q.CreateAlgorithm(ctx, sqlcgen.CreateAlgorithmParams{
+		if _, err := q.CreateOperator(ctx, sqlcgen.CreateOperatorParams{
 			ID:              rolledBackID,
-			AlgorithmKey:    "tx_rb_" + rolledBackID.String()[24:],
-			Name:            "Rollback Algo",
+			OperatorKey:     "tx_rb_" + rolledBackID.String()[24:],
+			Name:            "Rollback Operator",
+			Role:            "base_ai",
+			Category:        "safety",
 			Description:     "",
 			SupportedLabels: []byte(`[]`),
+			IoSpec:          []byte(`{"inputs":[],"outputs":[]}`),
+			DependsOn:       []byte(`[]`),
 		}); err != nil {
 			return err
 		}
@@ -175,7 +147,7 @@ func TestStoreWithTxRollbackAndCommit(t *testing.T) {
 		t.Fatalf("WithTx() err = %v, want sentinelErr", err)
 	}
 
-	if _, err := store.Queries().GetAlgorithmByID(ctx, rolledBackID); err == nil {
-		t.Fatal("expected rolled-back algorithm not to exist, but GetAlgorithmByID succeeded")
+	if _, err := store.Queries().GetOperatorByID(ctx, rolledBackID); err == nil {
+		t.Fatal("expected rolled-back operator not to exist, but GetOperatorByID succeeded")
 	}
 }

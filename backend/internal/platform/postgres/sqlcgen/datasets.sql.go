@@ -20,7 +20,7 @@ FROM alarms a
 WHERE a.handle_status = 'false_positive'
   AND a.image_object_key <> ''
   AND ($1::uuid[] IS NULL OR a.zone_id = ANY($1::uuid[]))
-  AND ($2::uuid IS NULL OR a.algorithm_version_id = $2)
+  AND ($2::uuid IS NULL OR a.operator_version_id = $2)
   AND ($3::varchar IS NULL OR a.false_positive_reason = $3)
   AND ($4::timestamptz IS NULL OR a.triggered_at >= $4)
   AND ($5::timestamptz IS NULL OR a.triggered_at <= $5)
@@ -28,7 +28,7 @@ WHERE a.handle_status = 'false_positive'
 
 type CountFalsePositiveAlarmsParams struct {
 	ZoneIds             []uuid.UUID   `json:"zone_ids"`
-	AlgorithmVersionID  uuid.NullUUID `json:"algorithm_version_id"`
+	OperatorVersionID   uuid.NullUUID `json:"operator_version_id"`
 	FalsePositiveReason pgtype.Text   `json:"false_positive_reason"`
 	StartTime           *time.Time    `json:"start_time"`
 	EndTime             *time.Time    `json:"end_time"`
@@ -37,7 +37,7 @@ type CountFalsePositiveAlarmsParams struct {
 func (q *Queries) CountFalsePositiveAlarms(ctx context.Context, arg CountFalsePositiveAlarmsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countFalsePositiveAlarms,
 		arg.ZoneIds,
-		arg.AlgorithmVersionID,
+		arg.OperatorVersionID,
 		arg.FalsePositiveReason,
 		arg.StartTime,
 		arg.EndTime,
@@ -65,20 +65,20 @@ func (q *Queries) GetSystemSettingByKey(ctx context.Context, key string) (System
 
 const listFalsePositiveAlarms = `-- name: ListFalsePositiveAlarms :many
 SELECT
-    a.id, a.event_dedup_key, a.camera_id, a.roi_id, a.rule_id, a.algorithm_version_id, a.rule_mode, a.title, a.severity, a.triggered_at, a.detected_count, a.detections_snapshot, a.roi_snapshot, a.image_object_key, a.video_object_key, a.video_status, a.handle_status, a.handled_by, a.handled_at, a.handle_note, a.created_at, a.zone_id, a.false_positive_reason, a.sop_trace,
+    a.id, a.event_dedup_key, a.camera_id, a.roi_id, a.rule_mode, a.title, a.severity, a.triggered_at, a.detected_count, a.detections_snapshot, a.roi_snapshot, a.image_object_key, a.video_object_key, a.video_status, a.handle_status, a.handled_by, a.handled_at, a.handle_note, a.created_at, a.zone_id, a.false_positive_reason, a.sop_trace, a.rule_id, a.operator_version_id, a.pipeline_node_id,
     COALESCE(c.name, '')::text AS camera_name,
     COALESCE(z.name, '')::text AS zone_name,
-    COALESCE(alg.name, '')::text AS algorithm_name,
-    COALESCE(av.version, '')::text AS algorithm_version
+    COALESCE(op.name, '')::text AS operator_name,
+    COALESCE(ov.version, '')::text AS operator_version
 FROM alarms a
 LEFT JOIN cameras c ON c.id = a.camera_id
 LEFT JOIN zones z ON z.id = a.zone_id
-LEFT JOIN algorithm_versions av ON av.id = a.algorithm_version_id
-LEFT JOIN algorithms alg ON alg.id = av.algorithm_id
+LEFT JOIN operator_versions ov ON ov.id = a.operator_version_id
+LEFT JOIN operators op ON op.id = ov.operator_id
 WHERE a.handle_status = 'false_positive'
   AND a.image_object_key <> ''
   AND ($1::uuid[] IS NULL OR a.zone_id = ANY($1::uuid[]))
-  AND ($2::uuid IS NULL OR a.algorithm_version_id = $2)
+  AND ($2::uuid IS NULL OR a.operator_version_id = $2)
   AND ($3::varchar IS NULL OR a.false_positive_reason = $3)
   AND ($4::timestamptz IS NULL OR a.triggered_at >= $4)
   AND ($5::timestamptz IS NULL OR a.triggered_at <= $5)
@@ -88,7 +88,7 @@ LIMIT $7 OFFSET $6
 
 type ListFalsePositiveAlarmsParams struct {
 	ZoneIds             []uuid.UUID   `json:"zone_ids"`
-	AlgorithmVersionID  uuid.NullUUID `json:"algorithm_version_id"`
+	OperatorVersionID   uuid.NullUUID `json:"operator_version_id"`
 	FalsePositiveReason pgtype.Text   `json:"false_positive_reason"`
 	StartTime           *time.Time    `json:"start_time"`
 	EndTime             *time.Time    `json:"end_time"`
@@ -101,8 +101,6 @@ type ListFalsePositiveAlarmsRow struct {
 	EventDedupKey       pgtype.Text     `json:"event_dedup_key"`
 	CameraID            uuid.UUID       `json:"camera_id"`
 	RoiID               uuid.NullUUID   `json:"roi_id"`
-	RuleID              uuid.NullUUID   `json:"rule_id"`
-	AlgorithmVersionID  uuid.NullUUID   `json:"algorithm_version_id"`
 	RuleMode            string          `json:"rule_mode"`
 	Title               string          `json:"title"`
 	Severity            string          `json:"severity"`
@@ -121,16 +119,19 @@ type ListFalsePositiveAlarmsRow struct {
 	ZoneID              uuid.NullUUID   `json:"zone_id"`
 	FalsePositiveReason string          `json:"false_positive_reason"`
 	SopTrace            json.RawMessage `json:"sop_trace"`
+	RuleID              uuid.NullUUID   `json:"rule_id"`
+	OperatorVersionID   uuid.NullUUID   `json:"operator_version_id"`
+	PipelineNodeID      string          `json:"pipeline_node_id"`
 	CameraName          string          `json:"camera_name"`
 	ZoneName            string          `json:"zone_name"`
-	AlgorithmName       string          `json:"algorithm_name"`
-	AlgorithmVersion    string          `json:"algorithm_version"`
+	OperatorName        string          `json:"operator_name"`
+	OperatorVersion     string          `json:"operator_version"`
 }
 
 func (q *Queries) ListFalsePositiveAlarms(ctx context.Context, arg ListFalsePositiveAlarmsParams) ([]ListFalsePositiveAlarmsRow, error) {
 	rows, err := q.db.Query(ctx, listFalsePositiveAlarms,
 		arg.ZoneIds,
-		arg.AlgorithmVersionID,
+		arg.OperatorVersionID,
 		arg.FalsePositiveReason,
 		arg.StartTime,
 		arg.EndTime,
@@ -149,8 +150,6 @@ func (q *Queries) ListFalsePositiveAlarms(ctx context.Context, arg ListFalsePosi
 			&i.EventDedupKey,
 			&i.CameraID,
 			&i.RoiID,
-			&i.RuleID,
-			&i.AlgorithmVersionID,
 			&i.RuleMode,
 			&i.Title,
 			&i.Severity,
@@ -169,10 +168,13 @@ func (q *Queries) ListFalsePositiveAlarms(ctx context.Context, arg ListFalsePosi
 			&i.ZoneID,
 			&i.FalsePositiveReason,
 			&i.SopTrace,
+			&i.RuleID,
+			&i.OperatorVersionID,
+			&i.PipelineNodeID,
 			&i.CameraName,
 			&i.ZoneName,
-			&i.AlgorithmName,
-			&i.AlgorithmVersion,
+			&i.OperatorName,
+			&i.OperatorVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -186,20 +188,20 @@ func (q *Queries) ListFalsePositiveAlarms(ctx context.Context, arg ListFalsePosi
 
 const listFalsePositiveAlarmsForExport = `-- name: ListFalsePositiveAlarmsForExport :many
 SELECT
-    a.id, a.event_dedup_key, a.camera_id, a.roi_id, a.rule_id, a.algorithm_version_id, a.rule_mode, a.title, a.severity, a.triggered_at, a.detected_count, a.detections_snapshot, a.roi_snapshot, a.image_object_key, a.video_object_key, a.video_status, a.handle_status, a.handled_by, a.handled_at, a.handle_note, a.created_at, a.zone_id, a.false_positive_reason, a.sop_trace,
+    a.id, a.event_dedup_key, a.camera_id, a.roi_id, a.rule_mode, a.title, a.severity, a.triggered_at, a.detected_count, a.detections_snapshot, a.roi_snapshot, a.image_object_key, a.video_object_key, a.video_status, a.handle_status, a.handled_by, a.handled_at, a.handle_note, a.created_at, a.zone_id, a.false_positive_reason, a.sop_trace, a.rule_id, a.operator_version_id, a.pipeline_node_id,
     COALESCE(c.name, '')::text AS camera_name,
     COALESCE(z.name, '')::text AS zone_name,
-    COALESCE(alg.name, '')::text AS algorithm_name,
-    COALESCE(av.version, '')::text AS algorithm_version
+    COALESCE(op.name, '')::text AS operator_name,
+    COALESCE(ov.version, '')::text AS operator_version
 FROM alarms a
 LEFT JOIN cameras c ON c.id = a.camera_id
 LEFT JOIN zones z ON z.id = a.zone_id
-LEFT JOIN algorithm_versions av ON av.id = a.algorithm_version_id
-LEFT JOIN algorithms alg ON alg.id = av.algorithm_id
+LEFT JOIN operator_versions ov ON ov.id = a.operator_version_id
+LEFT JOIN operators op ON op.id = ov.operator_id
 WHERE a.handle_status = 'false_positive'
   AND a.image_object_key <> ''
   AND ($1::uuid[] IS NULL OR a.zone_id = ANY($1::uuid[]))
-  AND ($2::uuid IS NULL OR a.algorithm_version_id = $2)
+  AND ($2::uuid IS NULL OR a.operator_version_id = $2)
   AND ($3::varchar IS NULL OR a.false_positive_reason = $3)
   AND ($4::timestamptz IS NULL OR a.triggered_at >= $4)
   AND ($5::timestamptz IS NULL OR a.triggered_at <= $5)
@@ -209,7 +211,7 @@ LIMIT $6
 
 type ListFalsePositiveAlarmsForExportParams struct {
 	ZoneIds             []uuid.UUID   `json:"zone_ids"`
-	AlgorithmVersionID  uuid.NullUUID `json:"algorithm_version_id"`
+	OperatorVersionID   uuid.NullUUID `json:"operator_version_id"`
 	FalsePositiveReason pgtype.Text   `json:"false_positive_reason"`
 	StartTime           *time.Time    `json:"start_time"`
 	EndTime             *time.Time    `json:"end_time"`
@@ -221,8 +223,6 @@ type ListFalsePositiveAlarmsForExportRow struct {
 	EventDedupKey       pgtype.Text     `json:"event_dedup_key"`
 	CameraID            uuid.UUID       `json:"camera_id"`
 	RoiID               uuid.NullUUID   `json:"roi_id"`
-	RuleID              uuid.NullUUID   `json:"rule_id"`
-	AlgorithmVersionID  uuid.NullUUID   `json:"algorithm_version_id"`
 	RuleMode            string          `json:"rule_mode"`
 	Title               string          `json:"title"`
 	Severity            string          `json:"severity"`
@@ -241,16 +241,19 @@ type ListFalsePositiveAlarmsForExportRow struct {
 	ZoneID              uuid.NullUUID   `json:"zone_id"`
 	FalsePositiveReason string          `json:"false_positive_reason"`
 	SopTrace            json.RawMessage `json:"sop_trace"`
+	RuleID              uuid.NullUUID   `json:"rule_id"`
+	OperatorVersionID   uuid.NullUUID   `json:"operator_version_id"`
+	PipelineNodeID      string          `json:"pipeline_node_id"`
 	CameraName          string          `json:"camera_name"`
 	ZoneName            string          `json:"zone_name"`
-	AlgorithmName       string          `json:"algorithm_name"`
-	AlgorithmVersion    string          `json:"algorithm_version"`
+	OperatorName        string          `json:"operator_name"`
+	OperatorVersion     string          `json:"operator_version"`
 }
 
 func (q *Queries) ListFalsePositiveAlarmsForExport(ctx context.Context, arg ListFalsePositiveAlarmsForExportParams) ([]ListFalsePositiveAlarmsForExportRow, error) {
 	rows, err := q.db.Query(ctx, listFalsePositiveAlarmsForExport,
 		arg.ZoneIds,
-		arg.AlgorithmVersionID,
+		arg.OperatorVersionID,
 		arg.FalsePositiveReason,
 		arg.StartTime,
 		arg.EndTime,
@@ -268,8 +271,6 @@ func (q *Queries) ListFalsePositiveAlarmsForExport(ctx context.Context, arg List
 			&i.EventDedupKey,
 			&i.CameraID,
 			&i.RoiID,
-			&i.RuleID,
-			&i.AlgorithmVersionID,
 			&i.RuleMode,
 			&i.Title,
 			&i.Severity,
@@ -288,10 +289,13 @@ func (q *Queries) ListFalsePositiveAlarmsForExport(ctx context.Context, arg List
 			&i.ZoneID,
 			&i.FalsePositiveReason,
 			&i.SopTrace,
+			&i.RuleID,
+			&i.OperatorVersionID,
+			&i.PipelineNodeID,
 			&i.CameraName,
 			&i.ZoneName,
-			&i.AlgorithmName,
-			&i.AlgorithmVersion,
+			&i.OperatorName,
+			&i.OperatorVersion,
 		); err != nil {
 			return nil, err
 		}

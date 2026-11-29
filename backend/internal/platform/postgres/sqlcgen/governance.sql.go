@@ -95,55 +95,6 @@ func (q *Queries) CreateAuditLog(ctx context.Context, arg CreateAuditLogParams) 
 	return i, err
 }
 
-const listAlgorithmVersionStats30d = `-- name: ListAlgorithmVersionStats30d :many
-SELECT
-    av.id AS algorithm_version_id,
-    COUNT(a.id)::bigint AS total_alarms,
-    COUNT(a.id) FILTER (WHERE a.handle_status = 'confirmed')::bigint AS confirmed_count,
-    COUNT(a.id) FILTER (WHERE a.handle_status = 'false_positive')::bigint AS false_positive_count,
-    COUNT(a.id) FILTER (WHERE a.handle_status IN ('confirmed', 'false_positive', 'ignored'))::bigint AS handled_count
-FROM algorithm_versions av
-LEFT JOIN alarms a
-    ON a.algorithm_version_id = av.id
-   AND a.triggered_at >= NOW() - INTERVAL '30 days'
-WHERE av.algorithm_id = $1
-GROUP BY av.id
-`
-
-type ListAlgorithmVersionStats30dRow struct {
-	AlgorithmVersionID uuid.UUID `json:"algorithm_version_id"`
-	TotalAlarms        int64     `json:"total_alarms"`
-	ConfirmedCount     int64     `json:"confirmed_count"`
-	FalsePositiveCount int64     `json:"false_positive_count"`
-	HandledCount       int64     `json:"handled_count"`
-}
-
-func (q *Queries) ListAlgorithmVersionStats30d(ctx context.Context, algorithmID uuid.UUID) ([]ListAlgorithmVersionStats30dRow, error) {
-	rows, err := q.db.Query(ctx, listAlgorithmVersionStats30d, algorithmID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListAlgorithmVersionStats30dRow{}
-	for rows.Next() {
-		var i ListAlgorithmVersionStats30dRow
-		if err := rows.Scan(
-			&i.AlgorithmVersionID,
-			&i.TotalAlarms,
-			&i.ConfirmedCount,
-			&i.FalsePositiveCount,
-			&i.HandledCount,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listAuditLogs = `-- name: ListAuditLogs :many
 SELECT id, actor_user_id, actor_username, action, resource_type, resource_id, summary, detail, client_ip, request_id, created_at FROM audit_logs
 WHERE ($1::varchar IS NULL OR actor_username ILIKE '%' || $1::text || '%')

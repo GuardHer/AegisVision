@@ -22,7 +22,7 @@ SELECT
     s.updated_at,
     COUNT(r.id)::bigint AS rule_count
 FROM arming_schedules s
-LEFT JOIN roi_algorithm_rules r ON r.schedule_id = s.id
+LEFT JOIN camera_rules r ON r.schedule_id = s.id
 GROUP BY s.id
 ORDER BY s.created_at DESC;
 
@@ -43,4 +43,4 @@ RETURNING *;
 DELETE FROM arming_schedules WHERE id = $1;
 
 -- name: CountRulesUsingSchedule :one
-SELECT COUNT(*)::bigint FROM roi_algorithm_rules WHERE schedule_id = $1;
+SELECT COUNT(*)::bigint FROM camera_rules WHERE schedule_id = $1;

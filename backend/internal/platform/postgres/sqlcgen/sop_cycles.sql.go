@@ -14,25 +14,25 @@ import (
 
 const createSOPCycle = `-- name: CreateSOPCycle :one
 INSERT INTO sop_cycles (
-    id, rule_id, camera_id, zone_id, algorithm_version_id,
+    id, rule_id, camera_id, zone_id, operator_version_id,
     outcome, violation_type, alarm_id, started_at, ended_at, duration_ms
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-RETURNING id, rule_id, camera_id, zone_id, algorithm_version_id, outcome, violation_type, alarm_id, started_at, ended_at, duration_ms, created_at
+RETURNING id, camera_id, zone_id, outcome, violation_type, alarm_id, started_at, ended_at, duration_ms, created_at, rule_id, operator_version_id
 `
 
 type CreateSOPCycleParams struct {
-	ID                 uuid.UUID     `json:"id"`
-	RuleID             uuid.UUID     `json:"rule_id"`
-	CameraID           uuid.UUID     `json:"camera_id"`
-	ZoneID             uuid.NullUUID `json:"zone_id"`
-	AlgorithmVersionID uuid.NullUUID `json:"algorithm_version_id"`
-	Outcome            string        `json:"outcome"`
-	ViolationType      string        `json:"violation_type"`
-	AlarmID            uuid.NullUUID `json:"alarm_id"`
-	StartedAt          time.Time     `json:"started_at"`
-	EndedAt            time.Time     `json:"ended_at"`
-	DurationMs         int32         `json:"duration_ms"`
+	ID                uuid.UUID     `json:"id"`
+	RuleID            uuid.NullUUID `json:"rule_id"`
+	CameraID          uuid.UUID     `json:"camera_id"`
+	ZoneID            uuid.NullUUID `json:"zone_id"`
+	OperatorVersionID uuid.NullUUID `json:"operator_version_id"`
+	Outcome           string        `json:"outcome"`
+	ViolationType     string        `json:"violation_type"`
+	AlarmID           uuid.NullUUID `json:"alarm_id"`
+	StartedAt         time.Time     `json:"started_at"`
+	EndedAt           time.Time     `json:"ended_at"`
+	DurationMs        int32         `json:"duration_ms"`
 }
 
 func (q *Queries) CreateSOPCycle(ctx context.Context, arg CreateSOPCycleParams) (SopCycle, error) {
@@ -41,7 +41,7 @@ func (q *Queries) CreateSOPCycle(ctx context.Context, arg CreateSOPCycleParams) 
 		arg.RuleID,
 		arg.CameraID,
 		arg.ZoneID,
-		arg.AlgorithmVersionID,
+		arg.OperatorVersionID,
 		arg.Outcome,
 		arg.ViolationType,
 		arg.AlarmID,
@@ -52,10 +52,8 @@ func (q *Queries) CreateSOPCycle(ctx context.Context, arg CreateSOPCycleParams) 
 	var i SopCycle
 	err := row.Scan(
 		&i.ID,
-		&i.RuleID,
 		&i.CameraID,
 		&i.ZoneID,
-		&i.AlgorithmVersionID,
 		&i.Outcome,
 		&i.ViolationType,
 		&i.AlarmID,
@@ -63,6 +61,8 @@ func (q *Queries) CreateSOPCycle(ctx context.Context, arg CreateSOPCycleParams) 
 		&i.EndedAt,
 		&i.DurationMs,
 		&i.CreatedAt,
+		&i.RuleID,
+		&i.OperatorVersionID,
 	)
 	return i, err
 }

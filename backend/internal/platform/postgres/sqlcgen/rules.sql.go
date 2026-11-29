@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const clearRuleAlarmChannels = `-- name: ClearRuleAlarmChannels :exec
@@ -25,7 +24,7 @@ func (q *Queries) ClearRuleAlarmChannels(ctx context.Context, ruleID uuid.UUID) 
 const countChannelRulesInZones = `-- name: CountChannelRulesInZones :one
 SELECT COUNT(*)::bigint
 FROM rule_alarm_channels rac
-JOIN roi_algorithm_rules r ON r.id = rac.rule_id
+JOIN camera_rules r ON r.id = rac.rule_id
 JOIN cameras c ON c.id = r.camera_id
 WHERE rac.channel_id = $1
   AND c.zone_id = ANY($2::uuid[])
@@ -81,71 +80,71 @@ func (q *Queries) CreateAlarmChannel(ctx context.Context, arg CreateAlarmChannel
 	return i, err
 }
 
-const createROIAlgorithmRule = `-- name: CreateROIAlgorithmRule :one
-INSERT INTO roi_algorithm_rules (
-    id, camera_id, roi_id, algorithm_version_id, name, rule_mode,
-    params, algo_params_override, schedule_mode, pinned_node_id,
-    record_video, video_pre_seconds, video_post_seconds, enabled, schedule_id
+const createCameraRule = `-- name: CreateCameraRule :one
+INSERT INTO camera_rules (
+    id, camera_id, roi_id, behavior_template_id, pipeline_node_id, operator_version_id,
+    name, rule_mode, params, node_params_override,
+    schedule_id, record_video, video_pre_seconds, video_post_seconds, enabled
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-RETURNING id, camera_id, roi_id, algorithm_version_id, name, rule_mode, params, algo_params_override, schedule_mode, pinned_node_id, record_video, video_pre_seconds, video_post_seconds, enabled, created_at, updated_at, schedule_id
+RETURNING id, camera_id, roi_id, behavior_template_id, pipeline_node_id, operator_version_id, name, rule_mode, params, node_params_override, schedule_id, record_video, video_pre_seconds, video_post_seconds, enabled, created_at, updated_at
 `
 
-type CreateROIAlgorithmRuleParams struct {
+type CreateCameraRuleParams struct {
 	ID                 uuid.UUID       `json:"id"`
 	CameraID           uuid.UUID       `json:"camera_id"`
 	RoiID              uuid.UUID       `json:"roi_id"`
-	AlgorithmVersionID uuid.UUID       `json:"algorithm_version_id"`
+	BehaviorTemplateID uuid.NullUUID   `json:"behavior_template_id"`
+	PipelineNodeID     string          `json:"pipeline_node_id"`
+	OperatorVersionID  uuid.NullUUID   `json:"operator_version_id"`
 	Name               string          `json:"name"`
 	RuleMode           string          `json:"rule_mode"`
 	Params             json.RawMessage `json:"params"`
-	AlgoParamsOverride json.RawMessage `json:"algo_params_override"`
-	ScheduleMode       string          `json:"schedule_mode"`
-	PinnedNodeID       pgtype.Text     `json:"pinned_node_id"`
+	NodeParamsOverride json.RawMessage `json:"node_params_override"`
+	ScheduleID         uuid.NullUUID   `json:"schedule_id"`
 	RecordVideo        bool            `json:"record_video"`
 	VideoPreSeconds    int32           `json:"video_pre_seconds"`
 	VideoPostSeconds   int32           `json:"video_post_seconds"`
 	Enabled            bool            `json:"enabled"`
-	ScheduleID         uuid.NullUUID   `json:"schedule_id"`
 }
 
-func (q *Queries) CreateROIAlgorithmRule(ctx context.Context, arg CreateROIAlgorithmRuleParams) (RoiAlgorithmRule, error) {
-	row := q.db.QueryRow(ctx, createROIAlgorithmRule,
+func (q *Queries) CreateCameraRule(ctx context.Context, arg CreateCameraRuleParams) (CameraRule, error) {
+	row := q.db.QueryRow(ctx, createCameraRule,
 		arg.ID,
 		arg.CameraID,
 		arg.RoiID,
-		arg.AlgorithmVersionID,
+		arg.BehaviorTemplateID,
+		arg.PipelineNodeID,
+		arg.OperatorVersionID,
 		arg.Name,
 		arg.RuleMode,
 		arg.Params,
-		arg.AlgoParamsOverride,
-		arg.ScheduleMode,
-		arg.PinnedNodeID,
+		arg.NodeParamsOverride,
+		arg.ScheduleID,
 		arg.RecordVideo,
 		arg.VideoPreSeconds,
 		arg.VideoPostSeconds,
 		arg.Enabled,
-		arg.ScheduleID,
 	)
-	var i RoiAlgorithmRule
+	var i CameraRule
 	err := row.Scan(
 		&i.ID,
 		&i.CameraID,
 		&i.RoiID,
-		&i.AlgorithmVersionID,
+		&i.BehaviorTemplateID,
+		&i.PipelineNodeID,
+		&i.OperatorVersionID,
 		&i.Name,
 		&i.RuleMode,
 		&i.Params,
-		&i.AlgoParamsOverride,
-		&i.ScheduleMode,
-		&i.PinnedNodeID,
+		&i.NodeParamsOverride,
+		&i.ScheduleID,
 		&i.RecordVideo,
 		&i.VideoPreSeconds,
 		&i.VideoPostSeconds,
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.ScheduleID,
 	)
 	return i, err
 }
@@ -159,12 +158,12 @@ func (q *Queries) DeleteAlarmChannel(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
-const deleteROIAlgorithmRule = `-- name: DeleteROIAlgorithmRule :exec
-DELETE FROM roi_algorithm_rules WHERE id = $1
+const deleteCameraRule = `-- name: DeleteCameraRule :exec
+DELETE FROM camera_rules WHERE id = $1
 `
 
-func (q *Queries) DeleteROIAlgorithmRule(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteROIAlgorithmRule, id)
+func (q *Queries) DeleteCameraRule(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteCameraRule, id)
 	return err
 }
 
@@ -188,31 +187,31 @@ func (q *Queries) GetAlarmChannelByID(ctx context.Context, id uuid.UUID) (AlarmC
 	return i, err
 }
 
-const getROIAlgorithmRuleByID = `-- name: GetROIAlgorithmRuleByID :one
-SELECT id, camera_id, roi_id, algorithm_version_id, name, rule_mode, params, algo_params_override, schedule_mode, pinned_node_id, record_video, video_pre_seconds, video_post_seconds, enabled, created_at, updated_at, schedule_id FROM roi_algorithm_rules WHERE id = $1
+const getCameraRuleByID = `-- name: GetCameraRuleByID :one
+SELECT id, camera_id, roi_id, behavior_template_id, pipeline_node_id, operator_version_id, name, rule_mode, params, node_params_override, schedule_id, record_video, video_pre_seconds, video_post_seconds, enabled, created_at, updated_at FROM camera_rules WHERE id = $1
 `
 
-func (q *Queries) GetROIAlgorithmRuleByID(ctx context.Context, id uuid.UUID) (RoiAlgorithmRule, error) {
-	row := q.db.QueryRow(ctx, getROIAlgorithmRuleByID, id)
-	var i RoiAlgorithmRule
+func (q *Queries) GetCameraRuleByID(ctx context.Context, id uuid.UUID) (CameraRule, error) {
+	row := q.db.QueryRow(ctx, getCameraRuleByID, id)
+	var i CameraRule
 	err := row.Scan(
 		&i.ID,
 		&i.CameraID,
 		&i.RoiID,
-		&i.AlgorithmVersionID,
+		&i.BehaviorTemplateID,
+		&i.PipelineNodeID,
+		&i.OperatorVersionID,
 		&i.Name,
 		&i.RuleMode,
 		&i.Params,
-		&i.AlgoParamsOverride,
-		&i.ScheduleMode,
-		&i.PinnedNodeID,
+		&i.NodeParamsOverride,
+		&i.ScheduleID,
 		&i.RecordVideo,
 		&i.VideoPreSeconds,
 		&i.VideoPostSeconds,
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.ScheduleID,
 	)
 	return i, err
 }
@@ -337,38 +336,38 @@ func (q *Queries) ListEnabledAlarmChannels(ctx context.Context) ([]AlarmChannel,
 }
 
 const listEnabledRules = `-- name: ListEnabledRules :many
-SELECT id, camera_id, roi_id, algorithm_version_id, name, rule_mode, params, algo_params_override, schedule_mode, pinned_node_id, record_video, video_pre_seconds, video_post_seconds, enabled, created_at, updated_at, schedule_id FROM roi_algorithm_rules
+SELECT id, camera_id, roi_id, behavior_template_id, pipeline_node_id, operator_version_id, name, rule_mode, params, node_params_override, schedule_id, record_video, video_pre_seconds, video_post_seconds, enabled, created_at, updated_at FROM camera_rules
 WHERE enabled = TRUE
 ORDER BY camera_id, created_at ASC
 `
 
-func (q *Queries) ListEnabledRules(ctx context.Context) ([]RoiAlgorithmRule, error) {
+func (q *Queries) ListEnabledRules(ctx context.Context) ([]CameraRule, error) {
 	rows, err := q.db.Query(ctx, listEnabledRules)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []RoiAlgorithmRule{}
+	items := []CameraRule{}
 	for rows.Next() {
-		var i RoiAlgorithmRule
+		var i CameraRule
 		if err := rows.Scan(
 			&i.ID,
 			&i.CameraID,
 			&i.RoiID,
-			&i.AlgorithmVersionID,
+			&i.BehaviorTemplateID,
+			&i.PipelineNodeID,
+			&i.OperatorVersionID,
 			&i.Name,
 			&i.RuleMode,
 			&i.Params,
-			&i.AlgoParamsOverride,
-			&i.ScheduleMode,
-			&i.PinnedNodeID,
+			&i.NodeParamsOverride,
+			&i.ScheduleID,
 			&i.RecordVideo,
 			&i.VideoPreSeconds,
 			&i.VideoPostSeconds,
 			&i.Enabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.ScheduleID,
 		); err != nil {
 			return nil, err
 		}
@@ -381,38 +380,38 @@ func (q *Queries) ListEnabledRules(ctx context.Context) ([]RoiAlgorithmRule, err
 }
 
 const listRulesByCamera = `-- name: ListRulesByCamera :many
-SELECT id, camera_id, roi_id, algorithm_version_id, name, rule_mode, params, algo_params_override, schedule_mode, pinned_node_id, record_video, video_pre_seconds, video_post_seconds, enabled, created_at, updated_at, schedule_id FROM roi_algorithm_rules
+SELECT id, camera_id, roi_id, behavior_template_id, pipeline_node_id, operator_version_id, name, rule_mode, params, node_params_override, schedule_id, record_video, video_pre_seconds, video_post_seconds, enabled, created_at, updated_at FROM camera_rules
 WHERE camera_id = $1
 ORDER BY created_at ASC
 `
 
-func (q *Queries) ListRulesByCamera(ctx context.Context, cameraID uuid.UUID) ([]RoiAlgorithmRule, error) {
+func (q *Queries) ListRulesByCamera(ctx context.Context, cameraID uuid.UUID) ([]CameraRule, error) {
 	rows, err := q.db.Query(ctx, listRulesByCamera, cameraID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []RoiAlgorithmRule{}
+	items := []CameraRule{}
 	for rows.Next() {
-		var i RoiAlgorithmRule
+		var i CameraRule
 		if err := rows.Scan(
 			&i.ID,
 			&i.CameraID,
 			&i.RoiID,
-			&i.AlgorithmVersionID,
+			&i.BehaviorTemplateID,
+			&i.PipelineNodeID,
+			&i.OperatorVersionID,
 			&i.Name,
 			&i.RuleMode,
 			&i.Params,
-			&i.AlgoParamsOverride,
-			&i.ScheduleMode,
-			&i.PinnedNodeID,
+			&i.NodeParamsOverride,
+			&i.ScheduleID,
 			&i.RecordVideo,
 			&i.VideoPreSeconds,
 			&i.VideoPostSeconds,
 			&i.Enabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.ScheduleID,
 		); err != nil {
 			return nil, err
 		}
@@ -468,73 +467,79 @@ func (q *Queries) UpdateAlarmChannel(ctx context.Context, arg UpdateAlarmChannel
 	return i, err
 }
 
-const updateROIAlgorithmRule = `-- name: UpdateROIAlgorithmRule :one
-UPDATE roi_algorithm_rules
-SET name = $2,
-    rule_mode = $3,
-    params = $4,
-    algo_params_override = $5,
-    schedule_mode = $6,
-    pinned_node_id = $7,
-    record_video = $8,
-    video_pre_seconds = $9,
-    video_post_seconds = $10,
-    enabled = $11,
-    schedule_id = $12,
+const updateCameraRule = `-- name: UpdateCameraRule :one
+UPDATE camera_rules
+SET roi_id = $2,
+    behavior_template_id = $3,
+    pipeline_node_id = $4,
+    operator_version_id = $5,
+    name = $6,
+    rule_mode = $7,
+    params = $8,
+    node_params_override = $9,
+    schedule_id = $10,
+    record_video = $11,
+    video_pre_seconds = $12,
+    video_post_seconds = $13,
+    enabled = $14,
     updated_at = NOW()
 WHERE id = $1
-RETURNING id, camera_id, roi_id, algorithm_version_id, name, rule_mode, params, algo_params_override, schedule_mode, pinned_node_id, record_video, video_pre_seconds, video_post_seconds, enabled, created_at, updated_at, schedule_id
+RETURNING id, camera_id, roi_id, behavior_template_id, pipeline_node_id, operator_version_id, name, rule_mode, params, node_params_override, schedule_id, record_video, video_pre_seconds, video_post_seconds, enabled, created_at, updated_at
 `
 
-type UpdateROIAlgorithmRuleParams struct {
+type UpdateCameraRuleParams struct {
 	ID                 uuid.UUID       `json:"id"`
+	RoiID              uuid.UUID       `json:"roi_id"`
+	BehaviorTemplateID uuid.NullUUID   `json:"behavior_template_id"`
+	PipelineNodeID     string          `json:"pipeline_node_id"`
+	OperatorVersionID  uuid.NullUUID   `json:"operator_version_id"`
 	Name               string          `json:"name"`
 	RuleMode           string          `json:"rule_mode"`
 	Params             json.RawMessage `json:"params"`
-	AlgoParamsOverride json.RawMessage `json:"algo_params_override"`
-	ScheduleMode       string          `json:"schedule_mode"`
-	PinnedNodeID       pgtype.Text     `json:"pinned_node_id"`
+	NodeParamsOverride json.RawMessage `json:"node_params_override"`
+	ScheduleID         uuid.NullUUID   `json:"schedule_id"`
 	RecordVideo        bool            `json:"record_video"`
 	VideoPreSeconds    int32           `json:"video_pre_seconds"`
 	VideoPostSeconds   int32           `json:"video_post_seconds"`
 	Enabled            bool            `json:"enabled"`
-	ScheduleID         uuid.NullUUID   `json:"schedule_id"`
 }
 
-func (q *Queries) UpdateROIAlgorithmRule(ctx context.Context, arg UpdateROIAlgorithmRuleParams) (RoiAlgorithmRule, error) {
-	row := q.db.QueryRow(ctx, updateROIAlgorithmRule,
+func (q *Queries) UpdateCameraRule(ctx context.Context, arg UpdateCameraRuleParams) (CameraRule, error) {
+	row := q.db.QueryRow(ctx, updateCameraRule,
 		arg.ID,
+		arg.RoiID,
+		arg.BehaviorTemplateID,
+		arg.PipelineNodeID,
+		arg.OperatorVersionID,
 		arg.Name,
 		arg.RuleMode,
 		arg.Params,
-		arg.AlgoParamsOverride,
-		arg.ScheduleMode,
-		arg.PinnedNodeID,
+		arg.NodeParamsOverride,
+		arg.ScheduleID,
 		arg.RecordVideo,
 		arg.VideoPreSeconds,
 		arg.VideoPostSeconds,
 		arg.Enabled,
-		arg.ScheduleID,
 	)
-	var i RoiAlgorithmRule
+	var i CameraRule
 	err := row.Scan(
 		&i.ID,
 		&i.CameraID,
 		&i.RoiID,
-		&i.AlgorithmVersionID,
+		&i.BehaviorTemplateID,
+		&i.PipelineNodeID,
+		&i.OperatorVersionID,
 		&i.Name,
 		&i.RuleMode,
 		&i.Params,
-		&i.AlgoParamsOverride,
-		&i.ScheduleMode,
-		&i.PinnedNodeID,
+		&i.NodeParamsOverride,
+		&i.ScheduleID,
 		&i.RecordVideo,
 		&i.VideoPreSeconds,
 		&i.VideoPostSeconds,
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.ScheduleID,
 	)
 	return i, err
 }

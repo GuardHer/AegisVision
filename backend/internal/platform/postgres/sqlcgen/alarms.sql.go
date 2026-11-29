@@ -87,12 +87,12 @@ func (q *Queries) CountAlarms(ctx context.Context, arg CountAlarmsParams) (int64
 
 const createAlarm = `-- name: CreateAlarm :one
 INSERT INTO alarms (
-    id, event_dedup_key, camera_id, zone_id, roi_id, rule_id, algorithm_version_id,
+    id, event_dedup_key, camera_id, zone_id, roi_id, rule_id, operator_version_id, pipeline_node_id,
     rule_mode, title, severity, triggered_at, detected_count,
     detections_snapshot, roi_snapshot, image_object_key, video_object_key, video_status, sop_trace
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
-RETURNING id, event_dedup_key, camera_id, roi_id, rule_id, algorithm_version_id, rule_mode, title, severity, triggered_at, detected_count, detections_snapshot, roi_snapshot, image_object_key, video_object_key, video_status, handle_status, handled_by, handled_at, handle_note, created_at, zone_id, false_positive_reason, sop_trace
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+RETURNING id, event_dedup_key, camera_id, roi_id, rule_mode, title, severity, triggered_at, detected_count, detections_snapshot, roi_snapshot, image_object_key, video_object_key, video_status, handle_status, handled_by, handled_at, handle_note, created_at, zone_id, false_positive_reason, sop_trace, rule_id, operator_version_id, pipeline_node_id
 `
 
 type CreateAlarmParams struct {
@@ -102,7 +102,8 @@ type CreateAlarmParams struct {
 	ZoneID             uuid.NullUUID   `json:"zone_id"`
 	RoiID              uuid.NullUUID   `json:"roi_id"`
 	RuleID             uuid.NullUUID   `json:"rule_id"`
-	AlgorithmVersionID uuid.NullUUID   `json:"algorithm_version_id"`
+	OperatorVersionID  uuid.NullUUID   `json:"operator_version_id"`
+	PipelineNodeID     string          `json:"pipeline_node_id"`
 	RuleMode           string          `json:"rule_mode"`
 	Title              string          `json:"title"`
 	Severity           string          `json:"severity"`
@@ -124,7 +125,8 @@ func (q *Queries) CreateAlarm(ctx context.Context, arg CreateAlarmParams) (Alarm
 		arg.ZoneID,
 		arg.RoiID,
 		arg.RuleID,
-		arg.AlgorithmVersionID,
+		arg.OperatorVersionID,
+		arg.PipelineNodeID,
 		arg.RuleMode,
 		arg.Title,
 		arg.Severity,
@@ -143,8 +145,6 @@ func (q *Queries) CreateAlarm(ctx context.Context, arg CreateAlarmParams) (Alarm
 		&i.EventDedupKey,
 		&i.CameraID,
 		&i.RoiID,
-		&i.RuleID,
-		&i.AlgorithmVersionID,
 		&i.RuleMode,
 		&i.Title,
 		&i.Severity,
@@ -163,6 +163,9 @@ func (q *Queries) CreateAlarm(ctx context.Context, arg CreateAlarmParams) (Alarm
 		&i.ZoneID,
 		&i.FalsePositiveReason,
 		&i.SopTrace,
+		&i.RuleID,
+		&i.OperatorVersionID,
+		&i.PipelineNodeID,
 	)
 	return i, err
 }
@@ -210,7 +213,7 @@ func (q *Queries) CreateAlarmDelivery(ctx context.Context, arg CreateAlarmDelive
 }
 
 const getAlarmByDedupKey = `-- name: GetAlarmByDedupKey :one
-SELECT id, event_dedup_key, camera_id, roi_id, rule_id, algorithm_version_id, rule_mode, title, severity, triggered_at, detected_count, detections_snapshot, roi_snapshot, image_object_key, video_object_key, video_status, handle_status, handled_by, handled_at, handle_note, created_at, zone_id, false_positive_reason, sop_trace FROM alarms WHERE event_dedup_key = $1
+SELECT id, event_dedup_key, camera_id, roi_id, rule_mode, title, severity, triggered_at, detected_count, detections_snapshot, roi_snapshot, image_object_key, video_object_key, video_status, handle_status, handled_by, handled_at, handle_note, created_at, zone_id, false_positive_reason, sop_trace, rule_id, operator_version_id, pipeline_node_id FROM alarms WHERE event_dedup_key = $1
 `
 
 func (q *Queries) GetAlarmByDedupKey(ctx context.Context, eventDedupKey pgtype.Text) (Alarm, error) {
@@ -221,8 +224,6 @@ func (q *Queries) GetAlarmByDedupKey(ctx context.Context, eventDedupKey pgtype.T
 		&i.EventDedupKey,
 		&i.CameraID,
 		&i.RoiID,
-		&i.RuleID,
-		&i.AlgorithmVersionID,
 		&i.RuleMode,
 		&i.Title,
 		&i.Severity,
@@ -241,12 +242,15 @@ func (q *Queries) GetAlarmByDedupKey(ctx context.Context, eventDedupKey pgtype.T
 		&i.ZoneID,
 		&i.FalsePositiveReason,
 		&i.SopTrace,
+		&i.RuleID,
+		&i.OperatorVersionID,
+		&i.PipelineNodeID,
 	)
 	return i, err
 }
 
 const getAlarmByID = `-- name: GetAlarmByID :one
-SELECT id, event_dedup_key, camera_id, roi_id, rule_id, algorithm_version_id, rule_mode, title, severity, triggered_at, detected_count, detections_snapshot, roi_snapshot, image_object_key, video_object_key, video_status, handle_status, handled_by, handled_at, handle_note, created_at, zone_id, false_positive_reason, sop_trace FROM alarms WHERE id = $1
+SELECT id, event_dedup_key, camera_id, roi_id, rule_mode, title, severity, triggered_at, detected_count, detections_snapshot, roi_snapshot, image_object_key, video_object_key, video_status, handle_status, handled_by, handled_at, handle_note, created_at, zone_id, false_positive_reason, sop_trace, rule_id, operator_version_id, pipeline_node_id FROM alarms WHERE id = $1
 `
 
 func (q *Queries) GetAlarmByID(ctx context.Context, id uuid.UUID) (Alarm, error) {
@@ -257,8 +261,6 @@ func (q *Queries) GetAlarmByID(ctx context.Context, id uuid.UUID) (Alarm, error)
 		&i.EventDedupKey,
 		&i.CameraID,
 		&i.RoiID,
-		&i.RuleID,
-		&i.AlgorithmVersionID,
 		&i.RuleMode,
 		&i.Title,
 		&i.Severity,
@@ -277,6 +279,9 @@ func (q *Queries) GetAlarmByID(ctx context.Context, id uuid.UUID) (Alarm, error)
 		&i.ZoneID,
 		&i.FalsePositiveReason,
 		&i.SopTrace,
+		&i.RuleID,
+		&i.OperatorVersionID,
+		&i.PipelineNodeID,
 	)
 	return i, err
 }
@@ -313,7 +318,7 @@ SET handle_status = $2,
     handle_note = $4,
     false_positive_reason = $5
 WHERE id = $1
-RETURNING id, event_dedup_key, camera_id, roi_id, rule_id, algorithm_version_id, rule_mode, title, severity, triggered_at, detected_count, detections_snapshot, roi_snapshot, image_object_key, video_object_key, video_status, handle_status, handled_by, handled_at, handle_note, created_at, zone_id, false_positive_reason, sop_trace
+RETURNING id, event_dedup_key, camera_id, roi_id, rule_mode, title, severity, triggered_at, detected_count, detections_snapshot, roi_snapshot, image_object_key, video_object_key, video_status, handle_status, handled_by, handled_at, handle_note, created_at, zone_id, false_positive_reason, sop_trace, rule_id, operator_version_id, pipeline_node_id
 `
 
 type HandleAlarmParams struct {
@@ -338,8 +343,6 @@ func (q *Queries) HandleAlarm(ctx context.Context, arg HandleAlarmParams) (Alarm
 		&i.EventDedupKey,
 		&i.CameraID,
 		&i.RoiID,
-		&i.RuleID,
-		&i.AlgorithmVersionID,
 		&i.RuleMode,
 		&i.Title,
 		&i.Severity,
@@ -358,12 +361,15 @@ func (q *Queries) HandleAlarm(ctx context.Context, arg HandleAlarmParams) (Alarm
 		&i.ZoneID,
 		&i.FalsePositiveReason,
 		&i.SopTrace,
+		&i.RuleID,
+		&i.OperatorVersionID,
+		&i.PipelineNodeID,
 	)
 	return i, err
 }
 
 const listAlarms = `-- name: ListAlarms :many
-SELECT id, event_dedup_key, camera_id, roi_id, rule_id, algorithm_version_id, rule_mode, title, severity, triggered_at, detected_count, detections_snapshot, roi_snapshot, image_object_key, video_object_key, video_status, handle_status, handled_by, handled_at, handle_note, created_at, zone_id, false_positive_reason, sop_trace FROM alarms
+SELECT id, event_dedup_key, camera_id, roi_id, rule_mode, title, severity, triggered_at, detected_count, detections_snapshot, roi_snapshot, image_object_key, video_object_key, video_status, handle_status, handled_by, handled_at, handle_note, created_at, zone_id, false_positive_reason, sop_trace, rule_id, operator_version_id, pipeline_node_id FROM alarms
 WHERE ($1::uuid IS NULL OR camera_id = $1)
   AND ($2::uuid[] IS NULL OR zone_id = ANY($2::uuid[]))
   AND ($3::varchar IS NULL OR rule_mode = $3)
@@ -414,8 +420,6 @@ func (q *Queries) ListAlarms(ctx context.Context, arg ListAlarmsParams) ([]Alarm
 			&i.EventDedupKey,
 			&i.CameraID,
 			&i.RoiID,
-			&i.RuleID,
-			&i.AlgorithmVersionID,
 			&i.RuleMode,
 			&i.Title,
 			&i.Severity,
@@ -434,6 +438,9 @@ func (q *Queries) ListAlarms(ctx context.Context, arg ListAlarmsParams) ([]Alarm
 			&i.ZoneID,
 			&i.FalsePositiveReason,
 			&i.SopTrace,
+			&i.RuleID,
+			&i.OperatorVersionID,
+			&i.PipelineNodeID,
 		); err != nil {
 			return nil, err
 		}
@@ -447,7 +454,7 @@ func (q *Queries) ListAlarms(ctx context.Context, arg ListAlarmsParams) ([]Alarm
 
 const listAlarmsForExport = `-- name: ListAlarmsForExport :many
 SELECT
-    a.id, a.event_dedup_key, a.camera_id, a.roi_id, a.rule_id, a.algorithm_version_id, a.rule_mode, a.title, a.severity, a.triggered_at, a.detected_count, a.detections_snapshot, a.roi_snapshot, a.image_object_key, a.video_object_key, a.video_status, a.handle_status, a.handled_by, a.handled_at, a.handle_note, a.created_at, a.zone_id, a.false_positive_reason, a.sop_trace,
+    a.id, a.event_dedup_key, a.camera_id, a.roi_id, a.rule_mode, a.title, a.severity, a.triggered_at, a.detected_count, a.detections_snapshot, a.roi_snapshot, a.image_object_key, a.video_object_key, a.video_status, a.handle_status, a.handled_by, a.handled_at, a.handle_note, a.created_at, a.zone_id, a.false_positive_reason, a.sop_trace, a.rule_id, a.operator_version_id, a.pipeline_node_id,
     COALESCE(c.name, '')::text AS camera_name,
     COALESCE(z.name, '')::text AS zone_name
 FROM alarms a
@@ -482,8 +489,6 @@ type ListAlarmsForExportRow struct {
 	EventDedupKey       pgtype.Text     `json:"event_dedup_key"`
 	CameraID            uuid.UUID       `json:"camera_id"`
 	RoiID               uuid.NullUUID   `json:"roi_id"`
-	RuleID              uuid.NullUUID   `json:"rule_id"`
-	AlgorithmVersionID  uuid.NullUUID   `json:"algorithm_version_id"`
 	RuleMode            string          `json:"rule_mode"`
 	Title               string          `json:"title"`
 	Severity            string          `json:"severity"`
@@ -502,6 +507,9 @@ type ListAlarmsForExportRow struct {
 	ZoneID              uuid.NullUUID   `json:"zone_id"`
 	FalsePositiveReason string          `json:"false_positive_reason"`
 	SopTrace            json.RawMessage `json:"sop_trace"`
+	RuleID              uuid.NullUUID   `json:"rule_id"`
+	OperatorVersionID   uuid.NullUUID   `json:"operator_version_id"`
+	PipelineNodeID      string          `json:"pipeline_node_id"`
 	CameraName          string          `json:"camera_name"`
 	ZoneName            string          `json:"zone_name"`
 }
@@ -530,8 +538,6 @@ func (q *Queries) ListAlarmsForExport(ctx context.Context, arg ListAlarmsForExpo
 			&i.EventDedupKey,
 			&i.CameraID,
 			&i.RoiID,
-			&i.RuleID,
-			&i.AlgorithmVersionID,
 			&i.RuleMode,
 			&i.Title,
 			&i.Severity,
@@ -550,6 +556,9 @@ func (q *Queries) ListAlarmsForExport(ctx context.Context, arg ListAlarmsForExpo
 			&i.ZoneID,
 			&i.FalsePositiveReason,
 			&i.SopTrace,
+			&i.RuleID,
+			&i.OperatorVersionID,
+			&i.PipelineNodeID,
 			&i.CameraName,
 			&i.ZoneName,
 		); err != nil {

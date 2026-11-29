@@ -65,82 +65,6 @@ func (q *Queries) GetAnalyticsAlarmKPIs(ctx context.Context, arg GetAnalyticsAla
 	return i, err
 }
 
-const getAnalyticsAlgoPrecision = `-- name: GetAnalyticsAlgoPrecision :many
-SELECT
-    v.id AS algorithm_version_id,
-    ag.name::text AS algorithm_name,
-    v.version::text AS version,
-    COUNT(a.id)::bigint AS total_alarms,
-    COUNT(a.id) FILTER (WHERE a.handle_status = 'confirmed')::bigint AS confirmed_count,
-    COUNT(a.id) FILTER (WHERE a.handle_status = 'false_positive')::bigint AS false_positive_count,
-    COUNT(a.id) FILTER (WHERE a.handle_status IN ('confirmed', 'false_positive', 'ignored'))::bigint AS handled_count
-FROM alarms a
-JOIN algorithm_versions v ON v.id = a.algorithm_version_id
-JOIN algorithms ag ON ag.id = v.algorithm_id
-WHERE a.triggered_at >= $1
-  AND a.triggered_at < $2
-  AND ($3::uuid[] IS NULL OR a.zone_id = ANY($3::uuid[]))
-  AND (
-      $4::text = 'all'
-      OR ($4::text = 'day' AND EXTRACT(HOUR FROM (a.triggered_at AT TIME ZONE $5::text)) >= 8 AND EXTRACT(HOUR FROM (a.triggered_at AT TIME ZONE $5::text)) < 20)
-      OR ($4::text = 'night' AND (EXTRACT(HOUR FROM (a.triggered_at AT TIME ZONE $5::text)) >= 20 OR EXTRACT(HOUR FROM (a.triggered_at AT TIME ZONE $5::text)) < 8))
-  )
-GROUP BY v.id, ag.name, v.version
-ORDER BY total_alarms DESC
-`
-
-type GetAnalyticsAlgoPrecisionParams struct {
-	StartTime time.Time   `json:"start_time"`
-	EndTime   time.Time   `json:"end_time"`
-	ZoneIds   []uuid.UUID `json:"zone_ids"`
-	Shift     string      `json:"shift"`
-	Tz        string      `json:"tz"`
-}
-
-type GetAnalyticsAlgoPrecisionRow struct {
-	AlgorithmVersionID uuid.UUID `json:"algorithm_version_id"`
-	AlgorithmName      string    `json:"algorithm_name"`
-	Version            string    `json:"version"`
-	TotalAlarms        int64     `json:"total_alarms"`
-	ConfirmedCount     int64     `json:"confirmed_count"`
-	FalsePositiveCount int64     `json:"false_positive_count"`
-	HandledCount       int64     `json:"handled_count"`
-}
-
-func (q *Queries) GetAnalyticsAlgoPrecision(ctx context.Context, arg GetAnalyticsAlgoPrecisionParams) ([]GetAnalyticsAlgoPrecisionRow, error) {
-	rows, err := q.db.Query(ctx, getAnalyticsAlgoPrecision,
-		arg.StartTime,
-		arg.EndTime,
-		arg.ZoneIds,
-		arg.Shift,
-		arg.Tz,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []GetAnalyticsAlgoPrecisionRow{}
-	for rows.Next() {
-		var i GetAnalyticsAlgoPrecisionRow
-		if err := rows.Scan(
-			&i.AlgorithmVersionID,
-			&i.AlgorithmName,
-			&i.Version,
-			&i.TotalAlarms,
-			&i.ConfirmedCount,
-			&i.FalsePositiveCount,
-			&i.HandledCount,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const getAnalyticsByZone = `-- name: GetAnalyticsByZone :many
 SELECT
     a.zone_id,
@@ -203,6 +127,82 @@ func (q *Queries) GetAnalyticsByZone(ctx context.Context, arg GetAnalyticsByZone
 			&i.SopCount,
 			&i.ConfirmedCount,
 			&i.FalsePositiveCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getAnalyticsOperatorPrecision = `-- name: GetAnalyticsOperatorPrecision :many
+SELECT
+    v.id AS operator_version_id,
+    op.name::text AS operator_name,
+    v.version::text AS version,
+    COUNT(a.id)::bigint AS total_alarms,
+    COUNT(a.id) FILTER (WHERE a.handle_status = 'confirmed')::bigint AS confirmed_count,
+    COUNT(a.id) FILTER (WHERE a.handle_status = 'false_positive')::bigint AS false_positive_count,
+    COUNT(a.id) FILTER (WHERE a.handle_status IN ('confirmed', 'false_positive', 'ignored'))::bigint AS handled_count
+FROM alarms a
+JOIN operator_versions v ON v.id = a.operator_version_id
+JOIN operators op ON op.id = v.operator_id
+WHERE a.triggered_at >= $1
+  AND a.triggered_at < $2
+  AND ($3::uuid[] IS NULL OR a.zone_id = ANY($3::uuid[]))
+  AND (
+      $4::text = 'all'
+      OR ($4::text = 'day' AND EXTRACT(HOUR FROM (a.triggered_at AT TIME ZONE $5::text)) >= 8 AND EXTRACT(HOUR FROM (a.triggered_at AT TIME ZONE $5::text)) < 20)
+      OR ($4::text = 'night' AND (EXTRACT(HOUR FROM (a.triggered_at AT TIME ZONE $5::text)) >= 20 OR EXTRACT(HOUR FROM (a.triggered_at AT TIME ZONE $5::text)) < 8))
+  )
+GROUP BY v.id, op.name, v.version
+ORDER BY total_alarms DESC
+`
+
+type GetAnalyticsOperatorPrecisionParams struct {
+	StartTime time.Time   `json:"start_time"`
+	EndTime   time.Time   `json:"end_time"`
+	ZoneIds   []uuid.UUID `json:"zone_ids"`
+	Shift     string      `json:"shift"`
+	Tz        string      `json:"tz"`
+}
+
+type GetAnalyticsOperatorPrecisionRow struct {
+	OperatorVersionID  uuid.UUID `json:"operator_version_id"`
+	OperatorName       string    `json:"operator_name"`
+	Version            string    `json:"version"`
+	TotalAlarms        int64     `json:"total_alarms"`
+	ConfirmedCount     int64     `json:"confirmed_count"`
+	FalsePositiveCount int64     `json:"false_positive_count"`
+	HandledCount       int64     `json:"handled_count"`
+}
+
+func (q *Queries) GetAnalyticsOperatorPrecision(ctx context.Context, arg GetAnalyticsOperatorPrecisionParams) ([]GetAnalyticsOperatorPrecisionRow, error) {
+	rows, err := q.db.Query(ctx, getAnalyticsOperatorPrecision,
+		arg.StartTime,
+		arg.EndTime,
+		arg.ZoneIds,
+		arg.Shift,
+		arg.Tz,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetAnalyticsOperatorPrecisionRow{}
+	for rows.Next() {
+		var i GetAnalyticsOperatorPrecisionRow
+		if err := rows.Scan(
+			&i.OperatorVersionID,
+			&i.OperatorName,
+			&i.Version,
+			&i.TotalAlarms,
+			&i.ConfirmedCount,
+			&i.FalsePositiveCount,
+			&i.HandledCount,
 		); err != nil {
 			return nil, err
 		}

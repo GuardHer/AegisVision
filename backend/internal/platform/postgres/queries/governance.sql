@@ -34,17 +34,3 @@ SET value = EXCLUDED.value,
     updated_by = EXCLUDED.updated_by,
     updated_at = NOW()
 RETURNING *;
-
--- name: ListAlgorithmVersionStats30d :many
-SELECT
-    av.id AS algorithm_version_id,
-    COUNT(a.id)::bigint AS total_alarms,
-    COUNT(a.id) FILTER (WHERE a.handle_status = 'confirmed')::bigint AS confirmed_count,
-    COUNT(a.id) FILTER (WHERE a.handle_status = 'false_positive')::bigint AS false_positive_count,
-    COUNT(a.id) FILTER (WHERE a.handle_status IN ('confirmed', 'false_positive', 'ignored'))::bigint AS handled_count
-FROM algorithm_versions av
-LEFT JOIN alarms a
-    ON a.algorithm_version_id = av.id
-   AND a.triggered_at >= NOW() - INTERVAL '30 days'
-WHERE av.algorithm_id = $1
-GROUP BY av.id;

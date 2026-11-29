@@ -172,7 +172,7 @@ const getDashboardNodeHealth = `-- name: GetDashboardNodeHealth :one
 SELECT
     COUNT(*)::bigint AS total_nodes,
     COUNT(*) FILTER (WHERE status = 'online')::bigint AS online_nodes,
-    COALESCE(SUM(running_tasks) FILTER (WHERE status = 'online'), 0)::bigint AS running_tasks
+    COALESCE(SUM(running_streams) FILTER (WHERE status = 'online'), 0)::bigint AS running_tasks
 FROM agent_nodes
 `
 

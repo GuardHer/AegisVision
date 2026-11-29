@@ -1,44 +1,46 @@
--- name: CreateROIAlgorithmRule :one
-INSERT INTO roi_algorithm_rules (
-    id, camera_id, roi_id, algorithm_version_id, name, rule_mode,
-    params, algo_params_override, schedule_mode, pinned_node_id,
-    record_video, video_pre_seconds, video_post_seconds, enabled, schedule_id
+-- name: CreateCameraRule :one
+INSERT INTO camera_rules (
+    id, camera_id, roi_id, behavior_template_id, pipeline_node_id, operator_version_id,
+    name, rule_mode, params, node_params_override,
+    schedule_id, record_video, video_pre_seconds, video_post_seconds, enabled
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 RETURNING *;
 
--- name: GetROIAlgorithmRuleByID :one
-SELECT * FROM roi_algorithm_rules WHERE id = $1;
+-- name: GetCameraRuleByID :one
+SELECT * FROM camera_rules WHERE id = $1;
 
 -- name: ListRulesByCamera :many
-SELECT * FROM roi_algorithm_rules
+SELECT * FROM camera_rules
 WHERE camera_id = $1
 ORDER BY created_at ASC;
 
 -- name: ListEnabledRules :many
-SELECT * FROM roi_algorithm_rules
+SELECT * FROM camera_rules
 WHERE enabled = TRUE
 ORDER BY camera_id, created_at ASC;
 
--- name: UpdateROIAlgorithmRule :one
-UPDATE roi_algorithm_rules
-SET name = $2,
-    rule_mode = $3,
-    params = $4,
-    algo_params_override = $5,
-    schedule_mode = $6,
-    pinned_node_id = $7,
-    record_video = $8,
-    video_pre_seconds = $9,
-    video_post_seconds = $10,
-    enabled = $11,
-    schedule_id = $12,
+-- name: UpdateCameraRule :one
+UPDATE camera_rules
+SET roi_id = $2,
+    behavior_template_id = $3,
+    pipeline_node_id = $4,
+    operator_version_id = $5,
+    name = $6,
+    rule_mode = $7,
+    params = $8,
+    node_params_override = $9,
+    schedule_id = $10,
+    record_video = $11,
+    video_pre_seconds = $12,
+    video_post_seconds = $13,
+    enabled = $14,
     updated_at = NOW()
 WHERE id = $1
 RETURNING *;
 
--- name: DeleteROIAlgorithmRule :exec
-DELETE FROM roi_algorithm_rules WHERE id = $1;
+-- name: DeleteCameraRule :exec
+DELETE FROM camera_rules WHERE id = $1;
 
 -- name: CreateAlarmChannel :one
 INSERT INTO alarm_channels (id, name, channel_type, config, routing_rules, enabled)
@@ -86,7 +88,7 @@ ORDER BY c.created_at ASC;
 -- name: CountChannelRulesInZones :one
 SELECT COUNT(*)::bigint
 FROM rule_alarm_channels rac
-JOIN roi_algorithm_rules r ON r.id = rac.rule_id
+JOIN camera_rules r ON r.id = rac.rule_id
 JOIN cameras c ON c.id = r.camera_id
 WHERE rac.channel_id = $1
   AND c.zone_id = ANY(sqlc.arg('zone_ids')::uuid[]);
