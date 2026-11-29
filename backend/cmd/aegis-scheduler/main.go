@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"aegisvision/backend/internal/auth"
 	"aegisvision/backend/internal/config"
 	"aegisvision/backend/internal/platform/logger"
 	"aegisvision/backend/internal/platform/mediamtx"
@@ -81,6 +82,8 @@ func main() {
 		WithHLSBaseURL(cfg.MediaMTX.HLSBaseURL)
 	rec := scheduler.NewReconciler(scheduler.ReconcilerDeps{
 		InstanceID:        cfg.Service.InstanceID,
+		PublicBaseURL:     cfg.HTTP.PublicBaseURL,
+		ArtifactSigner:    auth.NewEvidenceSigner(cfg.Auth.EvidenceSignSecret),
 		State:             scheduler.NewPostgresStateStore(pgStore),
 		Redis:             redisClient,
 		Bus:               rmqClient,

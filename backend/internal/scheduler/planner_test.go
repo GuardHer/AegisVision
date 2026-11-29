@@ -1,4 +1,4 @@
-package scheduler_test
+package scheduler
 
 import (
 	"testing"
@@ -7,244 +7,110 @@ import (
 	"github.com/google/uuid"
 
 	"aegisvision/backend/internal/domain"
-	"aegisvision/backend/internal/scheduler"
 )
 
-func TestPlannerDeduplicatesCameraAlgorithmVersion(t *testing.T) {
-	camID := uuid.Must(uuid.NewV7())
-	verID := uuid.Must(uuid.NewV7())
-	roi1ID := uuid.Must(uuid.NewV7())
-	roi2ID := uuid.Must(uuid.NewV7())
+func TestPlanner_RespectsNodeAutoDeploySwitch(t *testing.T) {
 	now := time.Now().UTC()
+	camID := uuid.Must(uuid.NewV7())
+	opPerson := uuid.Must(uuid.NewV7())
+	opHelmet := uuid.Must(uuid.NewV7())
 
-	input := scheduler.PlanInput{
+	baseInput := TwoStagePlanInput{
 		Now:         now,
 		NodeTimeout: 15 * time.Second,
-		Cameras: map[uuid.UUID]scheduler.CameraInfo{
-			camID: {ID: camID, StreamPath: "cam_press_1", Enabled: true},
+		Cameras: map[uuid.UUID]CameraInfo{
+			camID: {ID: camID, StreamPath: "cam_1", SourceURL: "rtsp://127.0.0.1/1", Enabled: true},
 		},
-		Versions: map[uuid.UUID]scheduler.VersionInfo{
-			verID: {
-				ID:            verID,
-				RuntimeKey:    "py-yolo-v2",
-				DefaultParams: []byte(`{"target_fps":5,"conf_threshold":0.5}`),
-				Status:        "active",
-			},
+		OperatorVersions: map[uuid.UUID]OperatorVersionInfo{
+			opPerson: {ID: opPerson, OperatorKey: "person_det", Version: "v1.0.0", Arch: "amd64", Accelerator: "nvidia_cuda", BaseVRAMMB: 400, PerStreamVRAMMB: 24, Status: "active"},
+			opHelmet: {ID: opHelmet, OperatorKey: "helmet_cls", Version: "v1.0.0", Arch: "amd64", Accelerator: "nvidia_cuda", BaseVRAMMB: 200, PerStreamVRAMMB: 16, Status: "active"},
 		},
-		ROIs: map[uuid.UUID]scheduler.ROIInfo{
-			roi1ID: {ID: roi1ID, CameraID: camID, Name: "Zone 1", ROIType: domain.ROITypePolygon, Points: []byte(`[{"x":0.1,"y":0.1},{"x":0.4,"y":0.1},{"x":0.4,"y":0.4}]`), Enabled: true},
-			roi2ID: {ID: roi2ID, CameraID: camID, Name: "Zone 2", ROIType: domain.ROITypeFullFrame, Points: []byte(`[]`), Enabled: true},
-		},
-		Rules: []scheduler.RuleInfo{
+		Pipelines: []CameraPipelineInfo{
 			{
-				ID:                 uuid.Must(uuid.NewV7()),
-				CameraID:           camID,
-				ROIID:              roi1ID,
-				AlgorithmVersionID: verID,
-				ScheduleMode:       "auto",
-				AlgoParamsOverride: []byte(`{"conf_threshold":0.65}`),
-				RecordVideo:        false,
-				Enabled:            true,
-			},
-			{
-				ID:                 uuid.Must(uuid.NewV7()),
-				CameraID:           camID,
-				ROIID:              roi2ID,
-				AlgorithmVersionID: verID,
-				ScheduleMode:       "auto",
-				AlgoParamsOverride: []byte(`{}`),
-				RecordVideo:        true,
-				Enabled:            true,
+				CameraID:                   camID,
+				RequiredOperatorVersionIDs: []uuid.UUID{opPerson, opHelmet},
+				ScheduleMode:               "auto",
+				ConfigVersion:              1,
+				Enabled:                    true,
 			},
 		},
-		Nodes: []scheduler.NodeInfo{
-			{
-				NodeID:          "gpu-node-1",
-				RuntimeKeys:     []string{"py-yolo-v2"},
-				MaxTasks:        8,
-				RunningTasks:    0,
-				Status:          domain.NodeStatusOnline,
-				LastHeartbeatAt: now.Add(-2 * time.Second),
-			},
+		Deployments: []NodeDeploymentInfo{
+			{NodeID: "node-1", OperatorVersionID: opPerson, DesiredState: "loaded", ActualState: domain.DeployStateLoaded, DeploySource: "manual"},
 		},
 	}
 
-	desired := scheduler.ComputeDesiredTasks(input)
-	if len(desired) != 1 {
-		t.Fatalf("expected 1 deduplicated DesiredTask for same (camera_id, algorithm_version_id), got %d", len(desired))
+	// Case A: auto_deploy_operators = false -> MUST NOT auto-deploy opHelmet; pipeline stays unassigned with readable reason.
+	inManual := baseInput
+	inManual.Nodes = []NodeInfo{
+		{
+			NodeID: "node-1", Status: domain.NodeStatusOnline, Arch: "amd64", Accelerator: "nvidia_cuda",
+			VRAMTotalMB: 8000, VRAMFreeMB: 4000, MaxVideoStreams: 8, RunningStreams: 0,
+			AutoDeployOperators: false, LastHeartbeatAt: now,
+		},
 	}
-	dt := desired[0]
-	if len(dt.ROIs) != 2 {
-		t.Fatalf("expected merged task to include 2 ROIs, got %d", len(dt.ROIs))
+	outManual := PlanDeploymentsAndPipelines(inManual)
+	if len(outManual.AutoDeployRequests) != 0 {
+		t.Fatalf("expected 0 auto-deploy requests when auto_deploy_operators=false, got %d", len(outManual.AutoDeployRequests))
 	}
-	if !dt.RecordVideo {
-		t.Errorf("expected RecordVideo=true when any rule enables video recording")
+	if len(outManual.Pipelines) != 1 || outManual.Pipelines[0].AssignedNodeID != "" {
+		t.Fatalf("expected unassigned pipeline, got %+v", outManual.Pipelines)
 	}
-	if dt.AssignedNodeID != "gpu-node-1" {
-		t.Errorf("AssignedNodeID = %q, want gpu-node-1", dt.AssignedNodeID)
+	if outManual.Pipelines[0].UnassignedReason == "" {
+		t.Fatal("expected readable UnassignedReason listing missing operator")
+	}
+
+	// Case B: auto_deploy_operators = true -> triggers auto-deploy for opHelmet and sets pipeline waiting_operators on node-1.
+	inAuto := baseInput
+	inAuto.Nodes = []NodeInfo{
+		{
+			NodeID: "node-1", Status: domain.NodeStatusOnline, Arch: "amd64", Accelerator: "nvidia_cuda",
+			VRAMTotalMB: 8000, VRAMFreeMB: 4000, MaxVideoStreams: 8, RunningStreams: 0,
+			AutoDeployOperators: true, LastHeartbeatAt: now,
+		},
+	}
+	outAuto := PlanDeploymentsAndPipelines(inAuto)
+	if len(outAuto.AutoDeployRequests) != 1 || outAuto.AutoDeployRequests[0].OperatorVersionID != opHelmet {
+		t.Fatalf("expected 1 auto-deploy request for opHelmet, got %+v", outAuto.AutoDeployRequests)
+	}
+	if outAuto.Pipelines[0].AssignedNodeID != "node-1" || outAuto.Pipelines[0].TargetState != domain.PipelineStateWaitingOperators {
+		t.Fatalf("expected pipeline waiting_operators on node-1, got %+v", outAuto.Pipelines[0])
 	}
 }
 
-func TestPlannerAffinityAndPinnedNode(t *testing.T) {
-	camID := uuid.Must(uuid.NewV7())
-	verA := uuid.Must(uuid.NewV7())
-	verB := uuid.Must(uuid.NewV7())
-	verPinned := uuid.Must(uuid.NewV7())
-	roiID := uuid.Must(uuid.NewV7())
+func TestPlanner_VRAMReservationPreventsOvercommitAndBlocksUnloadWhenReferenced(t *testing.T) {
 	now := time.Now().UTC()
+	op1 := uuid.Must(uuid.NewV7())
+	op2 := uuid.Must(uuid.NewV7())
+	op3 := uuid.Must(uuid.NewV7())
 
-	input := scheduler.PlanInput{
+	out := PlanDeploymentsAndPipelines(TwoStagePlanInput{
 		Now:         now,
 		NodeTimeout: 15 * time.Second,
-		Cameras: map[uuid.UUID]scheduler.CameraInfo{
-			camID: {ID: camID, StreamPath: "cam_affinity", Enabled: true},
-		},
-		Versions: map[uuid.UUID]scheduler.VersionInfo{
-			verA:      {ID: verA, RuntimeKey: "py-yolo-v2", Status: "active"},
-			verB:      {ID: verB, RuntimeKey: "py-action-v1", Status: "active"},
-			verPinned: {ID: verPinned, RuntimeKey: "py-yolo-v2", Status: "active"},
-		},
-		ROIs: map[uuid.UUID]scheduler.ROIInfo{
-			roiID: {ID: roiID, CameraID: camID, Name: "Full", ROIType: domain.ROITypeFullFrame, Enabled: true},
-		},
-		Rules: []scheduler.RuleInfo{
-			{ID: uuid.Must(uuid.NewV7()), CameraID: camID, ROIID: roiID, AlgorithmVersionID: verA, ScheduleMode: "auto", Enabled: true},
-			{ID: uuid.Must(uuid.NewV7()), CameraID: camID, ROIID: roiID, AlgorithmVersionID: verB, ScheduleMode: "auto", Enabled: true},
-			{ID: uuid.Must(uuid.NewV7()), CameraID: camID, ROIID: roiID, AlgorithmVersionID: verPinned, ScheduleMode: "pinned", PinnedNodeID: "gpu-node-2", Enabled: true},
-		},
-		Nodes: []scheduler.NodeInfo{
+		Nodes: []NodeInfo{
 			{
-				NodeID:          "gpu-node-1",
-				RuntimeKeys:     []string{"py-yolo-v2", "py-action-v1"},
-				MaxTasks:        8,
-				RunningTasks:    2, // slightly busier, BUT already has camera affinity via ExistingTasks
-				Status:          domain.NodeStatusOnline,
-				LastHeartbeatAt: now.Add(-1 * time.Second),
-			},
-			{
-				NodeID:          "gpu-node-2",
-				RuntimeKeys:     []string{"py-yolo-v2", "py-action-v1"},
-				MaxTasks:        8,
-				RunningTasks:    1,
-				Status:          domain.NodeStatusOnline,
-				LastHeartbeatAt: now.Add(-1 * time.Second),
+				NodeID: "node-1", Status: domain.NodeStatusOnline, Arch: "amd64", Accelerator: "nvidia_cuda",
+				VRAMTotalMB: 2000, VRAMFreeMB: 1000, MaxVideoStreams: 8, LastHeartbeatAt: now,
 			},
 		},
-		ExistingTasks: []scheduler.ExistingTaskInfo{
-			{
-				ID:                 uuid.Must(uuid.NewV7()),
-				CameraID:           camID,
-				AlgorithmVersionID: verA,
-				RuntimeKey:         "py-yolo-v2",
-				AssignedNodeID:     "gpu-node-1",
-				DesiredState:       domain.TaskDesiredRunning,
-			},
+		OperatorVersions: map[uuid.UUID]OperatorVersionInfo{
+			op1: {ID: op1, OperatorKey: "op1", Arch: "amd64", Accelerator: "nvidia_cuda", BaseVRAMMB: 600, Status: "active"},
+			op2: {ID: op2, OperatorKey: "op2", Arch: "amd64", Accelerator: "nvidia_cuda", BaseVRAMMB: 600, Status: "active"},
+			op3: {ID: op3, OperatorKey: "op3", Arch: "amd64", Accelerator: "nvidia_cuda", BaseVRAMMB: 200, Status: "active"},
 		},
-	}
-
-	desired := scheduler.ComputeDesiredTasks(input)
-	byVer := make(map[uuid.UUID]scheduler.DesiredTask, len(desired))
-	for _, dt := range desired {
-		byVer[dt.AlgorithmVersionID] = dt
-	}
-
-	if got := byVer[verA].AssignedNodeID; got != "gpu-node-1" {
-		t.Errorf("verA stickiness node = %q, want gpu-node-1", got)
-	}
-	if got := byVer[verB].AssignedNodeID; got != "gpu-node-1" {
-		t.Errorf("verB camera-affinity node = %q, want gpu-node-1 (same node as camID's existing task)", got)
-	}
-	if got := byVer[verPinned].AssignedNodeID; got != "gpu-node-2" {
-		t.Errorf("verPinned pinned node = %q, want gpu-node-2", got)
-	}
-}
-
-func TestPlannerAggregatesPerROITargetLabelsIncludingSOPSubROIs(t *testing.T) {
-	camID := uuid.Must(uuid.NewV7())
-	verID := uuid.Must(uuid.NewV7())
-	roi1ID := uuid.Must(uuid.NewV7())
-	roi2ID := uuid.Must(uuid.NewV7())
-	roiSubID := uuid.Must(uuid.NewV7())
-	now := time.Now().UTC()
-
-	input := scheduler.PlanInput{
-		Now:         now,
-		NodeTimeout: 15 * time.Second,
-		Cameras: map[uuid.UUID]scheduler.CameraInfo{
-			camID: {ID: camID, StreamPath: "cam_multi_roi", Enabled: true},
+		Deployments: []NodeDeploymentInfo{
+			// 600 * 1.15 = 690MB -> fits in 1000MB free
+			{NodeID: "node-1", OperatorVersionID: op1, DesiredState: "loaded", ActualState: domain.DeployStatePending},
+			// second 690MB -> 690 + 690 = 1380MB > 1000MB free -> MUST be deferred!
+			{NodeID: "node-1", OperatorVersionID: op2, DesiredState: "loaded", ActualState: domain.DeployStatePending},
+			// op3 requested unload but ref_count = 2 -> MUST NOT dispatch unload!
+			{NodeID: "node-1", OperatorVersionID: op3, DesiredState: "unloaded", ActualState: domain.DeployStateLoaded, RefCount: 2},
 		},
-		Versions: map[uuid.UUID]scheduler.VersionInfo{
-			verID: {ID: verID, RuntimeKey: "py-multi-v1", Status: "active"},
-		},
-		ROIs: map[uuid.UUID]scheduler.ROIInfo{
-			roi1ID:   {ID: roi1ID, CameraID: camID, Name: "Safety Zone", ROIType: domain.ROITypePolygon, Enabled: true},
-			roi2ID:   {ID: roi2ID, CameraID: camID, Name: "SOP Station", ROIType: domain.ROITypePolygon, Enabled: true},
-			roiSubID: {ID: roiSubID, CameraID: camID, Name: "Scanner Pad", ROIType: domain.ROITypePolygon, Enabled: true},
-		},
-		Rules: []scheduler.RuleInfo{
-			{
-				ID:                 uuid.Must(uuid.NewV7()),
-				CameraID:           camID,
-				ROIID:              roi1ID,
-				AlgorithmVersionID: verID,
-				RuleMode:           domain.RuleModeAnomalyDetect,
-				Params:             []byte(`{"labels":["smoking","no_helmet","smoking"]}`),
-				ScheduleMode:       "auto",
-				Enabled:            true,
-			},
-			{
-				ID:                 uuid.Must(uuid.NewV7()),
-				CameraID:           camID,
-				ROIID:              roi2ID,
-				AlgorithmVersionID: verID,
-				RuleMode:           domain.RuleModeSOPSequence,
-				Params: []byte(`{
-					"trigger_mode": "zone_entry",
-					"entry_labels": ["person"],
-					"steps": [
-						{"step_id":"s1","name":"ESD","labels":["wear_esd_strap"],"roi_id":""},
-						{"step_id":"s2","name":"Scan","labels":["scan_barcode"],"roi_id":"` + roiSubID.String() + `"}
-					]
-				}`),
-				ScheduleMode: "auto",
-				Enabled:      true,
-			},
-		},
-		Nodes: []scheduler.NodeInfo{
-			{
-				NodeID:          "gpu-node-1",
-				RuntimeKeys:     []string{"py-multi-v1"},
-				MaxTasks:        8,
-				Status:          domain.NodeStatusOnline,
-				LastHeartbeatAt: now,
-			},
-		},
-	}
+	})
 
-	desired := scheduler.ComputeDesiredTasks(input)
-	if len(desired) != 1 {
-		t.Fatalf("expected 1 deduplicated task, got %d", len(desired))
+	if len(out.DeployActions) != 1 || out.DeployActions[0].OperatorVersionID != op1 {
+		t.Fatalf("expected strictly 1 admitted deploy action (op1) under VRAM reservation, got %+v", out.DeployActions)
 	}
-	byROI := make(map[uuid.UUID]scheduler.ROIInfo, len(desired[0].ROIs))
-	for _, r := range desired[0].ROIs {
-		byROI[r.ID] = r
+	if len(out.UnloadActions) != 0 {
+		t.Fatalf("expected 0 unload actions while ref_count > 0, got %+v", out.UnloadActions)
 	}
-	if len(byROI) != 3 {
-		t.Fatalf("expected 3 ROIs (including SOP step sub-ROI), got %d", len(byROI))
-	}
-
-	assertSlicesEqual := func(name string, got, want []string) {
-		t.Helper()
-		if len(got) != len(want) {
-			t.Fatalf("%s target_labels = %v, want %v", name, got, want)
-		}
-		for i := range want {
-			if got[i] != want[i] {
-				t.Fatalf("%s target_labels[%d] = %q, want %q", name, i, got[i], want[i])
-			}
-		}
-	}
-	assertSlicesEqual("roi1", byROI[roi1ID].TargetLabels, []string{"no_helmet", "smoking"})
-	assertSlicesEqual("roi2", byROI[roi2ID].TargetLabels, []string{"person", "wear_esd_strap"})
-	assertSlicesEqual("roiSub", byROI[roiSubID].TargetLabels, []string{"scan_barcode"})
 }

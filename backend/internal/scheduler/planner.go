@@ -1,7 +1,8 @@
 package scheduler
 
 import (
-	"encoding/json"
+	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -11,9 +12,12 @@ import (
 	"aegisvision/backend/internal/domain"
 )
 
+const vramSafetyFactor = 1.15
+
 // CameraInfo is the scheduler's read model of a camera.
 type CameraInfo struct {
 	ID           uuid.UUID
+	Name         string
 	StreamPath   string
 	SourceURL    string
 	SubStreamURL string
@@ -21,102 +25,141 @@ type CameraInfo struct {
 	Enabled      bool
 }
 
-// VersionInfo is the scheduler's read model of an algorithm version.
-type VersionInfo struct {
-	ID            uuid.UUID
-	AlgorithmID   uuid.UUID
-	Version       string
-	RuntimeKey    string
-	DefaultParams []byte
-	Status        string
-}
-
 // ROIInfo is the scheduler's read model of a camera ROI.
 type ROIInfo struct {
-	ID           uuid.UUID
-	CameraID     uuid.UUID
-	Name         string
-	ROIType      string
-	Points       []byte
-	Enabled      bool
-	TargetLabels []string
+	ID       uuid.UUID
+	CameraID uuid.UUID
+	Name     string
+	ROIType  string
+	Points   []byte
+	Enabled  bool
 }
 
-// RuleInfo is the scheduler's read model of an ROI × AlgorithmVersion rule.
-type RuleInfo struct {
-	ID                 uuid.UUID
-	CameraID           uuid.UUID
-	ROIID              uuid.UUID
-	AlgorithmVersionID uuid.UUID
-	RuleMode           string
-	Params             []byte
-	ScheduleMode       string
-	PinnedNodeID       string
-	AlgoParamsOverride []byte
-	RecordVideo        bool
-	Enabled            bool
+// OperatorVersionInfo is the scheduler's read model of an operator_versions row.
+type OperatorVersionInfo struct {
+	ID                uuid.UUID
+	OperatorID        uuid.UUID
+	OperatorKey       string
+	OperatorName      string
+	Version           string
+	Arch              string
+	Accelerator       string
+	RuntimeAPIVersion string
+	ArtifactObjectKey string
+	ArtifactSHA256    string
+	BaseVRAMMB        int
+	PerStreamVRAMMB   int
+	Status            string
 }
 
-// NodeInfo is the scheduler's read model of a compute node running aegis-agent.
+// NodeInfo is the scheduler's read model of a compute node running 1 aegis-agent + 1 Unified Runtime.
 type NodeInfo struct {
-	NodeID          string
-	RuntimeKeys     []string
-	MaxTasks        int
-	RunningTasks    int
-	Status          string
-	LastHeartbeatAt time.Time
+	NodeID              string
+	Status              string
+	Arch                string
+	Accelerator         string
+	RuntimeAPIVersion   string
+	RuntimeStatus       string
+	VRAMTotalMB         int
+	VRAMFreeMB          int
+	VRAMReservedMB      int
+	MaxVideoStreams     int
+	RunningStreams      int
+	AutoDeployOperators bool
+	LastHeartbeatAt     time.Time
 }
 
-// ExistingTaskInfo represents an existing row in inference_tasks.
-type ExistingTaskInfo struct {
-	ID                 uuid.UUID
-	CameraID           uuid.UUID
-	AlgorithmVersionID uuid.UUID
-	RuntimeKey         string
-	AssignedNodeID     string
-	IngestInstanceID   string
-	DesiredState       string
-	ActualState        string
-	LeaseID            uuid.NullUUID
-	LeaseExpiresAt     *time.Time
-	ConfigVersion      int64
-	ErrorMessage       string
+// NodeDeploymentInfo represents one row of node_operator_deployments.
+type NodeDeploymentInfo struct {
+	ID                uuid.UUID
+	NodeID            string
+	OperatorVersionID uuid.UUID
+	DesiredState      string
+	ActualState       string
+	DeploySource      string
+	RefCount          int
+	ActualVRAMMB      int
+	ErrorMessage      string
 }
 
-// PlanInput bundles all inputs required to compute desired deduplicated tasks and placement.
-type PlanInput struct {
-	Now           time.Time
-	NodeTimeout   time.Duration
-	Cameras       map[uuid.UUID]CameraInfo
-	Versions      map[uuid.UUID]VersionInfo
-	ROIs          map[uuid.UUID]ROIInfo
-	Rules         []RuleInfo
-	Nodes         []NodeInfo
-	ExistingTasks []ExistingTaskInfo
+// CameraPipelineInfo represents one enabled camera_pipelines row.
+type CameraPipelineInfo struct {
+	CameraID                   uuid.UUID
+	Mode                       string
+	DAGSpec                    []byte
+	RequiredOperatorVersionIDs []uuid.UUID
+	ScheduleMode               string
+	PinnedNodeID               string
+	ConfigVersion              int64
+	Enabled                    bool
 }
 
-// DesiredTask represents one deduplicated (camera_id, algorithm_version_id) inference task.
-type DesiredTask struct {
-	CameraID           uuid.UUID
-	AlgorithmVersionID uuid.UUID
-	StreamPath         string
-	RuntimeKey         string
-	ROIs               []ROIInfo
-	AlgoParamsJSON     string
-	RecordVideo        bool
-	ScheduleMode       string
-	PinnedNodeID       string
-	AssignedNodeID     string
-	UnassignedReason   string
+// ExistingPipelineTaskInfo represents an existing camera_pipeline_tasks row.
+type ExistingPipelineTaskInfo struct {
+	ID               uuid.UUID
+	CameraID         uuid.UUID
+	AssignedNodeID   string
+	IngestInstanceID string
+	DesiredState     string
+	ActualState      string
+	LeaseID          uuid.NullUUID
+	LeaseExpiresAt   *time.Time
+	ConfigVersion    int64
+	ErrorMessage     string
 }
 
-// TaskKey uniquely identifies a deduplicated inference task.
-type TaskKey struct {
-	CameraID           uuid.UUID
-	AlgorithmVersionID uuid.UUID
+// TwoStagePlanInput bundles all state for Stage 1 (operator deployments) + Stage 2 (camera pipelines).
+type TwoStagePlanInput struct {
+	Now              time.Time
+	NodeTimeout      time.Duration
+	Cameras          map[uuid.UUID]CameraInfo
+	OperatorVersions map[uuid.UUID]OperatorVersionInfo
+	Nodes            []NodeInfo
+	Deployments      []NodeDeploymentInfo
+	Pipelines        []CameraPipelineInfo
+	ExistingTasks    []ExistingPipelineTaskInfo
 }
 
-// IsNodeHealthy returns true if the node is online and its last heartbeat is within timeout.
+// DeployAction instructs the reconciler to send DeployOperatorCommand to a node.
+type DeployAction struct {
+	NodeID            string
+	OperatorVersionID uuid.UUID
+	EstimatedVRAMMB   int
+}
+
+// UnloadAction instructs the reconciler to send UnloadOperatorCommand to a node.
+type UnloadAction struct {
+	NodeID            string
+	OperatorVersionID uuid.UUID
+}
+
+// AutoDeployRequest records an auto-created node_operator_deployments row (for auto_deploy_operators=true nodes).
+type AutoDeployRequest struct {
+	NodeID            string
+	OperatorVersionID uuid.UUID
+}
+
+// PlannedPipeline represents the placement decision for one camera's single DAG pipeline.
+type PlannedPipeline struct {
+	CameraID         uuid.UUID
+	StreamPath       string
+	DAGSpec          []byte
+	ConfigVersion    int64
+	AssignedNodeID   string
+	TargetState      string // running | waiting_operators | pending
+	UnassignedReason string
+}
+
+// TwoStagePlanOutput holds all actions produced by a pure scheduling pass.
+type TwoStagePlanOutput struct {
+	DeployActions      []DeployAction
+	UnloadActions      []UnloadAction
+	AutoDeployRequests []AutoDeployRequest
+	ReservedVRAMByNode map[string]int
+	Pipelines          []PlannedPipeline
+}
+
+// IsNodeHealthy returns true if the node is online and its heartbeat is fresh.
 func IsNodeHealthy(n NodeInfo, now time.Time, timeout time.Duration) bool {
 	if n.Status != domain.NodeStatusOnline {
 		return false
@@ -130,9 +173,32 @@ func IsNodeHealthy(n NodeInfo, now time.Time, timeout time.Duration) bool {
 	return true
 }
 
-// ComputeDesiredTasks merges enabled rules by (camera_id, algorithm_version_id) and assigns
-// each task to an eligible compute node using pinned > stickiness > camera affinity > least-load.
-func ComputeDesiredTasks(in PlanInput) []DesiredTask {
+// IsOperatorHardwareCompatible verifies arch, accelerator, and runtime_api_version compatibility.
+func IsOperatorHardwareCompatible(n NodeInfo, op OperatorVersionInfo) bool {
+	if op.Arch != "" && op.Arch != "any" && n.Arch != "" && op.Arch != n.Arch {
+		return false
+	}
+	if op.Accelerator != "" && op.Accelerator != "any" && n.Accelerator != "" && op.Accelerator != n.Accelerator {
+		return false
+	}
+	if op.RuntimeAPIVersion != "" && n.RuntimeAPIVersion != "" && op.RuntimeAPIVersion != n.RuntimeAPIVersion {
+		return false
+	}
+	return true
+}
+
+func requiredReserveVRAM(baseMB int) int {
+	if baseMB <= 0 {
+		return 0
+	}
+	return int(math.Ceil(float64(baseMB) * vramSafetyFactor))
+}
+
+// PlanDeploymentsAndPipelines runs the pure two-stage scheduling algorithm:
+// Stage 1: Reconcile node_operator_deployments with 1.15x VRAM reservation and ref_count unload guard.
+// Stage 2: Place each camera pipeline onto the best eligible node (pinned > 100% operator hit >
+// auto_deploy_operators=true least-missing-ops > stickiness > least-load).
+func PlanDeploymentsAndPipelines(in TwoStagePlanInput) TwoStagePlanOutput {
 	now := in.Now
 	if now.IsZero() {
 		now = time.Now().UTC()
@@ -142,289 +208,292 @@ func ComputeDesiredTasks(in PlanInput) []DesiredTask {
 		nodeTimeout = 15 * time.Second
 	}
 
-	type group struct {
-		key          TaskKey
-		cam          CameraInfo
-		ver          VersionInfo
-		roiSet       map[uuid.UUID]ROIInfo
-		roiLabels    map[uuid.UUID]map[string]struct{}
-		mergedParams map[string]any
-		recordVideo  bool
-		scheduleMode string
-		pinnedNodeID string
+	out := TwoStagePlanOutput{
+		ReservedVRAMByNode: make(map[string]int),
 	}
 
-	addROILabels := func(g *group, roiID uuid.UUID, labels []string) {
-		if len(labels) == 0 {
-			return
-		}
-		set := g.roiLabels[roiID]
-		if set == nil {
-			set = make(map[string]struct{}, len(labels))
-			g.roiLabels[roiID] = set
-		}
-		for _, raw := range labels {
-			lbl := strings.TrimSpace(raw)
-			if lbl != "" {
-				set[lbl] = struct{}{}
-			}
+	healthyNodes := make(map[string]NodeInfo)
+	sortedNodeIDs := make([]string, 0, len(in.Nodes))
+	for _, n := range in.Nodes {
+		if IsNodeHealthy(n, now, nodeTimeout) {
+			healthyNodes[n.NodeID] = n
+			sortedNodeIDs = append(sortedNodeIDs, n.NodeID)
 		}
 	}
+	sort.Strings(sortedNodeIDs)
 
-	groups := make(map[TaskKey]*group)
-	for _, r := range in.Rules {
-		if !r.Enabled {
+	// Track per-node deployment states and VRAM reservation ledger.
+	nodeLoadedOps := make(map[string]map[uuid.UUID]bool)
+	nodeDeployingOps := make(map[string]map[uuid.UUID]bool)
+	nodeReserved := make(map[string]int)
+	nodeStreams := make(map[string]int)
+	for _, nid := range sortedNodeIDs {
+		nodeLoadedOps[nid] = make(map[uuid.UUID]bool)
+		nodeDeployingOps[nid] = make(map[uuid.UUID]bool)
+		nodeStreams[nid] = 0
+	}
+
+	// Sort deployments deterministically before admission.
+	deps := append([]NodeDeploymentInfo(nil), in.Deployments...)
+	sort.Slice(deps, func(i, j int) bool {
+		if deps[i].NodeID != deps[j].NodeID {
+			return deps[i].NodeID < deps[j].NodeID
+		}
+		return deps[i].OperatorVersionID.String() < deps[j].OperatorVersionID.String()
+	})
+
+	// Stage 1: Operator Deployment Reconciler
+	for _, d := range deps {
+		node, ok := healthyNodes[d.NodeID]
+		if !ok {
 			continue
 		}
-		cam, ok := in.Cameras[r.CameraID]
+		op, opOK := in.OperatorVersions[d.OperatorVersionID]
+		if !opOK {
+			continue
+		}
+
+		if d.DesiredState == "loaded" {
+			if d.ActualState == domain.DeployStateLoaded {
+				nodeLoadedOps[d.NodeID][d.OperatorVersionID] = true
+				continue
+			}
+			if !IsOperatorHardwareCompatible(node, op) {
+				continue
+			}
+			need := requiredReserveVRAM(op.BaseVRAMMB)
+			// Only check VRAM budget when node reports GPU VRAM (> 0) and operator needs VRAM (> 0).
+			if node.VRAMTotalMB > 0 && need > 0 {
+				avail := node.VRAMFreeMB - nodeReserved[d.NodeID]
+				if avail < need {
+					continue
+				}
+			}
+			nodeReserved[d.NodeID] += need
+			nodeDeployingOps[d.NodeID][d.OperatorVersionID] = true
+			if d.ActualState == domain.DeployStatePending || d.ActualState == domain.DeployStateFailed || d.ActualState == domain.DeployStateUnloaded {
+				out.DeployActions = append(out.DeployActions, DeployAction{
+					NodeID:            d.NodeID,
+					OperatorVersionID: d.OperatorVersionID,
+					EstimatedVRAMMB:   op.BaseVRAMMB,
+				})
+			}
+			continue
+		}
+
+		if d.DesiredState == "unloaded" && d.ActualState != domain.DeployStateUnloaded {
+			// Strictly refuse unloading while any active pipeline references this operator.
+			if d.RefCount > 0 {
+				nodeLoadedOps[d.NodeID][d.OperatorVersionID] = true
+				continue
+			}
+			out.UnloadActions = append(out.UnloadActions, UnloadAction{
+				NodeID:            d.NodeID,
+				OperatorVersionID: d.OperatorVersionID,
+			})
+		}
+	}
+
+	// Build existing running task map for stickiness.
+	existingByCam := make(map[uuid.UUID]ExistingPipelineTaskInfo, len(in.ExistingTasks))
+	for _, t := range in.ExistingTasks {
+		if t.DesiredState == domain.PipelineStateRunning {
+			existingByCam[t.CameraID] = t
+		}
+	}
+
+	// Stage 2: Single-Camera DAG Pipeline Reconciler
+	pipelines := append([]CameraPipelineInfo(nil), in.Pipelines...)
+	sort.Slice(pipelines, func(i, j int) bool { return pipelines[i].CameraID.String() < pipelines[j].CameraID.String() })
+
+	autoDeployDedup := make(map[string]struct{})
+
+	for _, pipe := range pipelines {
+		if !pipe.Enabled || len(pipe.RequiredOperatorVersionIDs) == 0 {
+			continue
+		}
+		cam, ok := in.Cameras[pipe.CameraID]
 		if !ok || !cam.Enabled {
 			continue
 		}
-		ver, ok := in.Versions[r.AlgorithmVersionID]
-		if !ok || ver.Status == "deprecated" {
-			continue
-		}
-		roi, ok := in.ROIs[r.ROIID]
-		if !ok || !roi.Enabled {
-			continue
+
+		planned := PlannedPipeline{
+			CameraID:      pipe.CameraID,
+			StreamPath:    cam.StreamPath,
+			DAGSpec:       pipe.DAGSpec,
+			ConfigVersion: pipe.ConfigVersion,
+			TargetState:   domain.PipelineStatePending,
 		}
 
-		key := TaskKey{CameraID: r.CameraID, AlgorithmVersionID: r.AlgorithmVersionID}
-		g, exists := groups[key]
-		if !exists {
-			g = &group{
-				key:          key,
-				cam:          cam,
-				ver:          ver,
-				roiSet:       make(map[uuid.UUID]ROIInfo),
-				roiLabels:    make(map[uuid.UUID]map[string]struct{}),
-				mergedParams: parseJSONMap(ver.DefaultParams),
-				scheduleMode: "auto",
+		existingNode := existingByCam[pipe.CameraID].AssignedNodeID
+
+		type candidate struct {
+			nodeID      string
+			missingOps  []uuid.UUID
+			waitingOps  int
+			missingVRAM int
+			sticky      bool
+			loadRatio   float64
+		}
+
+		var candidates []candidate
+		for _, nid := range sortedNodeIDs {
+			node := healthyNodes[nid]
+			if pipe.ScheduleMode == "pinned" && pipe.PinnedNodeID != "" && nid != pipe.PinnedNodeID {
+				continue
 			}
-			groups[key] = g
-		}
-		g.roiSet[roi.ID] = roi
+			maxStreams := node.MaxVideoStreams
+			if maxStreams <= 0 {
+				maxStreams = 8
+			}
+			if nodeStreams[nid] >= maxStreams {
+				continue
+			}
 
-		// Extract per-ROI target behavior labels from rule params (supporting both standard & SOP rules).
-		if len(r.Params) > 0 {
-			var parsed ruleTargetParams
-			if json.Unmarshal(r.Params, &parsed) == nil {
-				addROILabels(g, roi.ID, parsed.Labels)
-				addROILabels(g, roi.ID, parsed.EntryLabels)
-				for _, step := range parsed.Steps {
-					targetROIID := roi.ID
-					if rawStepROI := strings.TrimSpace(step.ROIID); rawStepROI != "" {
-						if stepUUID, err := uuid.Parse(rawStepROI); err == nil {
-							if stepROI, ok := in.ROIs[stepUUID]; ok && stepROI.Enabled {
-								g.roiSet[stepROI.ID] = stepROI
-								targetROIID = stepROI.ID
-							}
-						}
-					}
-					addROILabels(g, targetROIID, step.Labels)
+			hwOK := true
+			streamVRAM := 0
+			missingVRAM := 0
+			var missingOps []uuid.UUID
+			waitingOps := 0
+
+			for _, opID := range pipe.RequiredOperatorVersionIDs {
+				op, opOK := in.OperatorVersions[opID]
+				if !opOK || !IsOperatorHardwareCompatible(node, op) {
+					hwOK = false
+					break
+				}
+				streamVRAM += op.PerStreamVRAMMB
+				if nodeLoadedOps[nid][opID] {
+					continue
+				}
+				if nodeDeployingOps[nid][opID] {
+					waitingOps++
+					continue
+				}
+				missingOps = append(missingOps, opID)
+				missingVRAM += requiredReserveVRAM(op.BaseVRAMMB)
+			}
+			if !hwOK {
+				continue
+			}
+			// If operators are missing, node MUST have auto_deploy_operators enabled.
+			if len(missingOps) > 0 && !node.AutoDeployOperators {
+				continue
+			}
+			if node.VRAMTotalMB > 0 && (missingVRAM+streamVRAM) > 0 {
+				avail := node.VRAMFreeMB - nodeReserved[nid]
+				if avail < missingVRAM+streamVRAM {
+					continue
 				}
 			}
+
+			candidates = append(candidates, candidate{
+				nodeID:      nid,
+				missingOps:  missingOps,
+				waitingOps:  waitingOps,
+				missingVRAM: missingVRAM,
+				sticky:      existingNode != "" && existingNode == nid,
+				loadRatio:   float64(nodeStreams[nid]) / float64(maxStreams),
+			})
 		}
 
-		for k, v := range parseJSONMap(r.AlgoParamsOverride) {
-			g.mergedParams[k] = v
-		}
-		if r.RecordVideo {
-			g.recordVideo = true
-		}
-		if r.ScheduleMode == "pinned" && r.PinnedNodeID != "" {
-			g.scheduleMode = "pinned"
-			g.pinnedNodeID = r.PinnedNodeID
-		}
-	}
-
-	// Build healthy node lookup and track dynamic planned load + camera affinity per node.
-	type nodeState struct {
-		info        NodeInfo
-		runtimeSet  map[string]struct{}
-		plannedLoad int
-		cameraSet   map[uuid.UUID]struct{}
-	}
-
-	healthyNodes := make(map[string]*nodeState)
-	for _, n := range in.Nodes {
-		if !IsNodeHealthy(n, now, nodeTimeout) {
-			continue
-		}
-		rtSet := make(map[string]struct{}, len(n.RuntimeKeys))
-		for _, rk := range n.RuntimeKeys {
-			rtSet[rk] = struct{}{}
-		}
-		healthyNodes[n.NodeID] = &nodeState{
-			info:        n,
-			runtimeSet:  rtSet,
-			plannedLoad: 0,
-			cameraSet:   make(map[uuid.UUID]struct{}),
-		}
-	}
-
-	// Index existing running tasks for stickiness and camera affinity seeding.
-	existingByKey := make(map[TaskKey]ExistingTaskInfo)
-	for _, tk := range in.ExistingTasks {
-		if tk.DesiredState != domain.TaskDesiredRunning {
-			continue
-		}
-		existingByKey[TaskKey{CameraID: tk.CameraID, AlgorithmVersionID: tk.AlgorithmVersionID}] = tk
-		if ns, ok := healthyNodes[tk.AssignedNodeID]; ok {
-			ns.cameraSet[tk.CameraID] = struct{}{}
-		}
-	}
-
-	// Sort keys deterministically; place pinned and sticky tasks first so affinity/capacity is respected.
-	keys := make([]TaskKey, 0, len(groups))
-	for k := range groups {
-		keys = append(keys, k)
-	}
-	sort.Slice(keys, func(i, j int) bool {
-		gi, gj := groups[keys[i]], groups[keys[j]]
-		pi, pj := gi.scheduleMode == "pinned", gj.scheduleMode == "pinned"
-		if pi != pj {
-			return pi
-		}
-		_, si := existingByKey[keys[i]]
-		_, sj := existingByKey[keys[j]]
-		if si != sj {
-			return si
-		}
-		if keys[i].CameraID.String() != keys[j].CameraID.String() {
-			return keys[i].CameraID.String() < keys[j].CameraID.String()
-		}
-		return keys[i].AlgorithmVersionID.String() < keys[j].AlgorithmVersionID.String()
-	})
-
-	result := make([]DesiredTask, 0, len(keys))
-	for _, k := range keys {
-		g := groups[k]
-		rois := make([]ROIInfo, 0, len(g.roiSet))
-		for _, r := range g.roiSet {
-			roiCopy := r
-			if labelSet := g.roiLabels[r.ID]; len(labelSet) > 0 {
-				lbls := make([]string, 0, len(labelSet))
-				for l := range labelSet {
-					lbls = append(lbls, l)
-				}
-				sort.Strings(lbls)
-				roiCopy.TargetLabels = lbls
-			}
-			rois = append(rois, roiCopy)
-		}
-		sort.Slice(rois, func(i, j int) bool { return rois[i].ID.String() < rois[j].ID.String() })
-
-		paramsBytes, _ := json.Marshal(g.mergedParams)
-		dt := DesiredTask{
-			CameraID:           g.key.CameraID,
-			AlgorithmVersionID: g.key.AlgorithmVersionID,
-			StreamPath:         g.cam.StreamPath,
-			RuntimeKey:         g.ver.RuntimeKey,
-			ROIs:               rois,
-			AlgoParamsJSON:     string(paramsBytes),
-			RecordVideo:        g.recordVideo,
-			ScheduleMode:       g.scheduleMode,
-			PinnedNodeID:       g.pinnedNodeID,
-		}
-
-		// 1. Pinned mode
-		if g.scheduleMode == "pinned" {
-			ns, ok := healthyNodes[g.pinnedNodeID]
-			if !ok {
-				dt.UnassignedReason = "pinned node is offline or draining"
-				result = append(result, dt)
-				continue
-			}
-			if _, hasRT := ns.runtimeSet[g.ver.RuntimeKey]; !hasRT {
-				dt.UnassignedReason = "pinned node does not support runtime_key"
-				result = append(result, dt)
-				continue
-			}
-			if ns.info.MaxTasks > 0 && ns.plannedLoad >= ns.info.MaxTasks {
-				dt.UnassignedReason = "pinned node reached max_tasks capacity"
-				result = append(result, dt)
-				continue
-			}
-			dt.AssignedNodeID = ns.info.NodeID
-			ns.plannedLoad++
-			ns.cameraSet[g.key.CameraID] = struct{}{}
-			result = append(result, dt)
+		if len(candidates) == 0 {
+			planned.UnassignedReason = describeMissingReason(pipe, in.OperatorVersions, sortedNodeIDs, healthyNodes, nodeLoadedOps)
+			out.Pipelines = append(out.Pipelines, planned)
 			continue
 		}
 
-		// 2. Stickiness: keep currently assigned healthy node if still eligible
-		if prev, ok := existingByKey[k]; ok && prev.AssignedNodeID != "" {
-			if ns, healthy := healthyNodes[prev.AssignedNodeID]; healthy {
-				if _, hasRT := ns.runtimeSet[g.ver.RuntimeKey]; hasRT {
-					if ns.info.MaxTasks <= 0 || ns.plannedLoad < ns.info.MaxTasks {
-						dt.AssignedNodeID = ns.info.NodeID
-						ns.plannedLoad++
-						ns.cameraSet[g.key.CameraID] = struct{}{}
-						result = append(result, dt)
-						continue
-					}
-				}
+		// Sort candidates: fewest missing+waiting ops (100% hit first) > sticky > lowest loadRatio > nodeID.
+		sort.Slice(candidates, func(i, j int) bool {
+			a, b := candidates[i], candidates[j]
+			missA := len(a.missingOps) + a.waitingOps
+			missB := len(b.missingOps) + b.waitingOps
+			if missA != missB {
+				return missA < missB
 			}
-		}
+			if a.sticky != b.sticky {
+				return a.sticky
+			}
+			if a.loadRatio != b.loadRatio {
+				return a.loadRatio < b.loadRatio
+			}
+			return a.nodeID < b.nodeID
+		})
 
-		// 3. Auto placement: camera affinity first, then lowest load ratio, then deterministic node_id
-		var best *nodeState
-		bestHasAffinity := false
-		bestRatio := 2.0
+		best := candidates[0]
+		planned.AssignedNodeID = best.nodeID
+		nodeStreams[best.nodeID]++
 
-		for _, ns := range healthyNodes {
-			if _, hasRT := ns.runtimeSet[g.ver.RuntimeKey]; !hasRT {
-				continue
-			}
-			if ns.info.MaxTasks > 0 && ns.plannedLoad >= ns.info.MaxTasks {
-				continue
-			}
-			_, hasAffinity := ns.cameraSet[g.key.CameraID]
-			maxCap := ns.info.MaxTasks
-			if maxCap <= 0 {
-				maxCap = 1
-			}
-			// Combine reported baseline load + planned assignments for load awareness.
-			ratio := float64(ns.plannedLoad) / float64(maxCap)
-
-			if best == nil ||
-				(hasAffinity && !bestHasAffinity) ||
-				(hasAffinity == bestHasAffinity && ratio < bestRatio) ||
-				(hasAffinity == bestHasAffinity && ratio == bestRatio && ns.info.NodeID < best.info.NodeID) {
-				best = ns
-				bestHasAffinity = hasAffinity
-				bestRatio = ratio
-			}
-		}
-
-		if best == nil {
-			dt.UnassignedReason = "no healthy node with matching runtime_key and available capacity"
+		if len(best.missingOps) == 0 && best.waitingOps == 0 {
+			planned.TargetState = domain.PipelineStateRunning
 		} else {
-			dt.AssignedNodeID = best.info.NodeID
-			best.plannedLoad++
-			best.cameraSet[g.key.CameraID] = struct{}{}
+			planned.TargetState = domain.PipelineStateWaitingOperators
+			for _, opID := range best.missingOps {
+				op := in.OperatorVersions[opID]
+				key := best.nodeID + ":" + opID.String()
+				if _, dup := autoDeployDedup[key]; !dup {
+					autoDeployDedup[key] = struct{}{}
+					need := requiredReserveVRAM(op.BaseVRAMMB)
+					nodeReserved[best.nodeID] += need
+					nodeDeployingOps[best.nodeID][opID] = true
+					out.AutoDeployRequests = append(out.AutoDeployRequests, AutoDeployRequest{
+						NodeID:            best.nodeID,
+						OperatorVersionID: opID,
+					})
+					out.DeployActions = append(out.DeployActions, DeployAction{
+						NodeID:            best.nodeID,
+						OperatorVersionID: opID,
+						EstimatedVRAMMB:   op.BaseVRAMMB,
+					})
+				}
+			}
 		}
-		result = append(result, dt)
+
+		out.Pipelines = append(out.Pipelines, planned)
 	}
 
-	return result
-}
-
-type ruleTargetParams struct {
-	Labels      []string `json:"labels"`
-	EntryLabels []string `json:"entry_labels"`
-	Steps       []struct {
-		ROIID  string   `json:"roi_id"`
-		Labels []string `json:"labels"`
-	} `json:"steps"`
-}
-
-func parseJSONMap(raw []byte) map[string]any {
-	out := make(map[string]any)
-	if len(raw) == 0 {
-		return out
-	}
-	_ = json.Unmarshal(raw, &out)
+	out.ReservedVRAMByNode = nodeReserved
 	return out
+}
+
+func describeMissingReason(
+	pipe CameraPipelineInfo,
+	ops map[uuid.UUID]OperatorVersionInfo,
+	sortedNodeIDs []string,
+	healthyNodes map[string]NodeInfo,
+	nodeLoadedOps map[string]map[uuid.UUID]bool,
+) string {
+	if len(sortedNodeIDs) == 0 {
+		return "no online compute nodes available"
+	}
+	if pipe.ScheduleMode == "pinned" && pipe.PinnedNodeID != "" {
+		if _, ok := healthyNodes[pipe.PinnedNodeID]; !ok {
+			return fmt.Sprintf("pinned node %s is offline or draining", pipe.PinnedNodeID)
+		}
+	}
+	missingNames := make([]string, 0)
+	for _, opID := range pipe.RequiredOperatorVersionIDs {
+		loadedAnywhere := false
+		for _, nid := range sortedNodeIDs {
+			if nodeLoadedOps[nid][opID] {
+				loadedAnywhere = true
+				break
+			}
+		}
+		if !loadedAnywhere {
+			if op, ok := ops[opID]; ok {
+				label := op.OperatorName
+				if label == "" {
+					label = op.OperatorKey
+				}
+				missingNames = append(missingNames, fmt.Sprintf("%s %s", label, op.Version))
+			} else {
+				missingNames = append(missingNames, opID.String())
+			}
+		}
+	}
+	if len(missingNames) > 0 {
+		return fmt.Sprintf("missing operators [%s]: deploy to a compatible node or enable node auto_deploy_operators", strings.Join(missingNames, ", "))
+	}
+	return "no node meets hardware, stream capacity, or VRAM requirements"
 }

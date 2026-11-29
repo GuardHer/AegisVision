@@ -69,3 +69,21 @@ func (s *EvidenceSigner) computeMAC(alarmID, kind, expStr string) string {
 	_, _ = mac.Write([]byte(alarmID + ":" + kind + ":" + expStr))
 	return hex.EncodeToString(mac.Sum(nil))
 }
+
+// SignOperatorArtifactURL generates a temporary HMAC-signed URL for aegis-agent to download an operator package.
+func (s *EvidenceSigner) SignOperatorArtifactURL(baseURL, operatorVersionID string, ttl time.Duration, now time.Time) string {
+	exp := strconv.FormatInt(now.Add(ttl).Unix(), 10)
+	sig := s.computeMAC(operatorVersionID, "operator_artifact", exp)
+	base := strings.TrimRight(baseURL, "/")
+	return fmt.Sprintf("%s/api/v1/operator-versions/%s/artifact?exp=%s&sig=%s",
+		base,
+		url.PathEscape(operatorVersionID),
+		exp,
+		sig,
+	)
+}
+
+// VerifyOperatorArtifactSignature verifies a signed operator package download URL.
+func (s *EvidenceSigner) VerifyOperatorArtifactSignature(operatorVersionID, expStr, sigHex string, now time.Time) bool {
+	return s.VerifyEvidenceSignature(operatorVersionID, "operator_artifact", expStr, sigHex, now)
+}
