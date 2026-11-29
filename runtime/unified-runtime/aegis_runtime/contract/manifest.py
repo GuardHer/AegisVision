@@ -1,0 +1,406 @@
+"""算子包清单 (operator.yaml)、参数自描述 (params_schema) 与归档安全校验。"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import tarfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+ALLOWED_ROLES = frozenset({"base_ai", "task_ai", "logic"})
+ALLOWED_ARCHS = frozenset({"amd64", "arm64", "any"})
+ALLOWED_ACCELERATORS = frozenset({"nvidia_cuda", "cpu", "ascend_npu", "rknn", "any"})
+ALLOWED_PORT_TYPES = frozenset(
+    {"image", "detections", "keypoints", "regions", "attributes", "metrics"}
+)
+ALLOWED_PARAM_TYPES = frozenset(
+    {"number", "integer", "boolean", "string", "select", "multi_select"}
+)
+ALLOWED_MERGE_STRATEGIES = frozenset({"min", "max", "or", "first", "override"})
+
+_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{1,48}$")
+_ENTRYPOINT_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_.]*:[a-zA-Z_][a-zA-Z0-9_]*$")
+_EXCLUDED_PACK_DIRS = frozenset({"tests", "__pycache__", ".pytest_cache", ".git", ".mypy_cache"})
+_EXCLUDED_PACK_SUFFIXES = (".pyc", ".pyo", ".DS_Store")
+
+DEFAULT_MAX_EXTRACT_BYTES = 2 * 1024 * 1024 * 1024  # 2 GiB
+
+
+@dataclass(frozen=True)
+class ResourceSpec:
+    base_vram_mb: int = 0
+    per_stream_vram_mb: int = 0
+    base_ram_mb: int = 128
+
+
+@dataclass(frozen=True)
+class PortSpec:
+    name: str
+    type: str
+    required: bool = True
+    filter_labels: tuple[str, ...] = ()
+    labels: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class IOSpec:
+    inputs: tuple[PortSpec, ...] = ()
+    outputs: tuple[PortSpec, ...] = ()
+
+
+@dataclass(frozen=True)
+class DependencySpec:
+    operator_key: str
+    from_port: str = "detections"
+    to_port: str = "detections"
+    filter_labels: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ParamOption:
+    label: str
+    value: Any
+    label_en: str = ""
+
+
+@dataclass(frozen=True)
+class ParamSpec:
+    key: str
+    label: str
+    type: str
+    default: Any
+    label_en: str = ""
+    description: str = ""
+    min: float | None = None
+    max: float | None = None
+    step: float | None = None
+    unit: str = ""
+    options: tuple[ParamOption, ...] = ()
+    merge_strategy: str = "override"
+
+
+@dataclass(frozen=True)
+class OperatorManifest:
+    schema_version: str
+    operator_key: str
+    version: str
+    role: str
+    name: str
+    entrypoint: str
+    description: str = ""
+    category: str = ""
+    arch: str = "any"
+    accelerator: str = "any"
+    runtime_api_version: str = "1.0"
+    resources: ResourceSpec = field(default_factory=ResourceSpec)
+    io_spec: IOSpec = field(default_factory=IOSpec)
+    depends_on: tuple[DependencySpec, ...] = ()
+    params_schema: tuple[ParamSpec, ...] = ()
+
+    def default_params(self) -> dict[str, Any]:
+        return {p.key: p.default for p in self.params_schema}
+
+    def supported_labels(self) -> tuple[str, ...]:
+        seen: list[str] = []
+        for out in self.io_spec.outputs:
+            for lbl in out.labels:
+                if lbl and lbl not in seen:
+                    seen.append(lbl)
+        return tuple(seen)
+
+    def entrypoint_rel_path(self) -> str:
+        mod_path, _ = self.entrypoint.split(":", 1)
+        return mod_path.replace(".", "/") + ".py"
+
+
+def _validate_param_spec(p: ParamSpec) -> None:
+    if not _KEY_RE.match(p.key):
+        raise ValueError(f"invalid param key {p.key!r}: must match {_KEY_RE.pattern}")
+    if not p.label.strip():
+        raise ValueError(f"param {p.key!r} must define a non-empty label")
+    if p.type not in ALLOWED_PARAM_TYPES:
+        raise ValueError(f"param {p.key!r} has invalid type {p.type!r}")
+    if p.merge_strategy not in ALLOWED_MERGE_STRATEGIES:
+        raise ValueError(
+            f"param {p.key!r} has invalid merge_strategy {p.merge_strategy!r}"
+        )
+
+    if p.type == "number":
+        if isinstance(p.default, bool) or not isinstance(p.default, (int, float)):
+            raise ValueError(f"param {p.key!r} default must be a number")
+        val = float(p.default)
+        if p.min is not None and val < p.min:
+            raise ValueError(f"param {p.key!r} default {val} < min {p.min}")
+        if p.max is not None and val > p.max:
+            raise ValueError(f"param {p.key!r} default {val} > max {p.max}")
+    elif p.type == "integer":
+        if isinstance(p.default, bool) or not isinstance(p.default, int):
+            raise ValueError(f"param {p.key!r} default must be an integer")
+        if p.min is not None and p.default < p.min:
+            raise ValueError(f"param {p.key!r} default {p.default} < min {p.min}")
+        if p.max is not None and p.default > p.max:
+            raise ValueError(f"param {p.key!r} default {p.default} > max {p.max}")
+    elif p.type == "boolean":
+        if not isinstance(p.default, bool):
+            raise ValueError(f"param {p.key!r} default must be boolean")
+    elif p.type == "string":
+        if not isinstance(p.default, str):
+            raise ValueError(f"param {p.key!r} default must be string")
+    elif p.type == "select":
+        allowed = [o.value for o in p.options]
+        if not allowed:
+            raise ValueError(f"select param {p.key!r} requires non-empty options")
+        if p.default not in allowed:
+            raise ValueError(f"select param {p.key!r} default {p.default!r} not in options")
+    elif p.type == "multi_select":
+        allowed = {o.value for o in p.options}
+        if not isinstance(p.default, list):
+            raise ValueError(f"multi_select param {p.key!r} default must be a list")
+        if allowed and any(item not in allowed for item in p.default):
+            raise ValueError(f"multi_select param {p.key!r} default contains unknown option")
+
+
+def parse_manifest_dict(raw: dict[str, Any]) -> OperatorManifest:
+    if not isinstance(raw, dict):
+        raise ValueError("operator.yaml root must be a mapping")
+
+    schema_version = str(raw.get("schema_version") or "1.0").strip()
+    operator_key = str(raw.get("operator_key") or "").strip()
+    version = str(raw.get("version") or "").strip()
+    role = str(raw.get("role") or "").strip()
+    name = str(raw.get("name") or "").strip()
+    entrypoint = str(raw.get("entrypoint") or "").strip()
+    arch = str(raw.get("arch") or "any").strip()
+    accelerator = str(raw.get("accelerator") or "any").strip()
+    runtime_api_version = str(raw.get("runtime_api_version") or "1.0").strip()
+
+    if not _KEY_RE.match(operator_key):
+        raise ValueError(f"invalid operator_key {operator_key!r}")
+    if not version:
+        raise ValueError("version is required")
+    if role not in ALLOWED_ROLES:
+        raise ValueError(f"invalid role {role!r}; allowed: {sorted(ALLOWED_ROLES)}")
+    if not name:
+        raise ValueError("name is required")
+    if not _ENTRYPOINT_RE.match(entrypoint):
+        raise ValueError(f"invalid entrypoint {entrypoint!r}; expected 'module:ClassName'")
+    if arch not in ALLOWED_ARCHS:
+        raise ValueError(f"invalid arch {arch!r}")
+    if accelerator not in ALLOWED_ACCELERATORS:
+        raise ValueError(f"invalid accelerator {accelerator!r}")
+
+    res_raw = raw.get("resources") or {}
+    resources = ResourceSpec(
+        base_vram_mb=int(res_raw.get("base_vram_mb", 0)),
+        per_stream_vram_mb=int(res_raw.get("per_stream_vram_mb", 0)),
+        base_ram_mb=int(res_raw.get("base_ram_mb", 128)),
+    )
+    if resources.base_vram_mb < 0 or resources.per_stream_vram_mb < 0 or resources.base_ram_mb < 0:
+        raise ValueError("resource memory values must be non-negative")
+
+    io_raw = raw.get("io_spec") or {}
+    in_ports: list[PortSpec] = []
+    seen_in: set[str] = set()
+    for item in io_raw.get("inputs") or []:
+        pname = str(item.get("name") or "").strip()
+        ptype = str(item.get("type") or "").strip()
+        if not pname or pname in seen_in:
+            raise ValueError(f"duplicate or empty input port name {pname!r}")
+        if ptype not in ALLOWED_PORT_TYPES:
+            raise ValueError(f"invalid input port type {ptype!r}")
+        seen_in.add(pname)
+        in_ports.append(
+            PortSpec(
+                name=pname,
+                type=ptype,
+                required=bool(item.get("required", True)),
+                filter_labels=tuple(str(x) for x in (item.get("filter_labels") or [])),
+            )
+        )
+
+    out_ports: list[PortSpec] = []
+    seen_out: set[str] = set()
+    for item in io_raw.get("outputs") or []:
+        pname = str(item.get("name") or "").strip()
+        ptype = str(item.get("type") or "").strip()
+        if not pname or pname in seen_out:
+            raise ValueError(f"duplicate or empty output port name {pname!r}")
+        if ptype not in ALLOWED_PORT_TYPES:
+            raise ValueError(f"invalid output port type {ptype!r}")
+        seen_out.add(pname)
+        out_ports.append(
+            PortSpec(
+                name=pname,
+                type=ptype,
+                required=True,
+                labels=tuple(str(x) for x in (item.get("labels") or [])),
+            )
+        )
+    if not out_ports:
+        raise ValueError("io_spec.outputs must declare at least one output port")
+
+    deps: list[DependencySpec] = []
+    for item in raw.get("depends_on") or []:
+        dep_key = str(item.get("operator_key") or "").strip()
+        if not _KEY_RE.match(dep_key):
+            raise ValueError(f"invalid dependency operator_key {dep_key!r}")
+        if dep_key == operator_key:
+            raise ValueError(f"operator {operator_key!r} cannot depend on itself")
+        deps.append(
+            DependencySpec(
+                operator_key=dep_key,
+                from_port=str(item.get("from_port") or "detections").strip(),
+                to_port=str(item.get("to_port") or "detections").strip(),
+                filter_labels=tuple(str(x) for x in (item.get("filter_labels") or [])),
+            )
+        )
+
+    params: list[ParamSpec] = []
+    seen_keys: set[str] = set()
+    for item in raw.get("params_schema") or []:
+        opts = tuple(
+            ParamOption(
+                label=str(o.get("label") or o.get("value") or ""),
+                value=o.get("value"),
+                label_en=str(o.get("label_en") or ""),
+            )
+            for o in (item.get("options") or [])
+        )
+        spec = ParamSpec(
+            key=str(item.get("key") or "").strip(),
+            label=str(item.get("label") or "").strip(),
+            label_en=str(item.get("label_en") or "").strip(),
+            description=str(item.get("description") or "").strip(),
+            type=str(item.get("type") or "").strip(),
+            default=item.get("default"),
+            min=float(item["min"]) if item.get("min") is not None else None,
+            max=float(item["max"]) if item.get("max") is not None else None,
+            step=float(item["step"]) if item.get("step") is not None else None,
+            unit=str(item.get("unit") or "").strip(),
+            options=opts,
+            merge_strategy=str(item.get("merge_strategy") or "override").strip(),
+        )
+        if spec.key in seen_keys:
+            raise ValueError(f"duplicate param key {spec.key!r}")
+        _validate_param_spec(spec)
+        seen_keys.add(spec.key)
+        params.append(spec)
+
+    return OperatorManifest(
+        schema_version=schema_version,
+        operator_key=operator_key,
+        version=version,
+        role=role,
+        name=name,
+        description=str(raw.get("description") or "").strip(),
+        category=str(raw.get("category") or "").strip(),
+        arch=arch,
+        accelerator=accelerator,
+        runtime_api_version=runtime_api_version,
+        entrypoint=entrypoint,
+        resources=resources,
+        io_spec=IOSpec(inputs=tuple(in_ports), outputs=tuple(out_ports)),
+        depends_on=tuple(deps),
+        params_schema=tuple(params),
+    )
+
+
+def load_manifest(yaml_path: Path) -> OperatorManifest:
+    if not yaml_path.is_file():
+        raise ValueError(f"missing operator.yaml at {yaml_path}")
+    raw = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
+    return parse_manifest_dict(raw)
+
+
+def validate_operator_dir(pkg_dir: Path) -> OperatorManifest:
+    if not pkg_dir.is_dir():
+        raise ValueError(f"operator directory does not exist: {pkg_dir}")
+    manifest = load_manifest(pkg_dir / "operator.yaml")
+    entry_file = pkg_dir / manifest.entrypoint_rel_path()
+    if not entry_file.is_file():
+        raise ValueError(
+            f"entrypoint file {manifest.entrypoint_rel_path()!r} not found in {pkg_dir}"
+        )
+    return manifest
+
+
+def _clean_archive_member_name(name: str) -> str:
+    norm = name.replace("\\", "/")
+    while norm.startswith("./"):
+        norm = norm[2:]
+    if not norm or norm.startswith("/"):
+        raise ValueError(f"invalid path in archive: {name!r}")
+    parts = [p for p in norm.split("/") if p]
+    if any(p == ".." for p in parts):
+        raise ValueError(f"path traversal detected in archive: {name!r}")
+    return "/".join(parts)
+
+
+def validate_archive(
+    archive_path: Path,
+    max_extract_bytes: int = DEFAULT_MAX_EXTRACT_BYTES,
+) -> OperatorManifest:
+    if not archive_path.is_file():
+        raise ValueError(f"archive not found: {archive_path}")
+
+    total_size = 0
+    file_set: set[str] = set()
+    manifest_bytes: bytes | None = None
+
+    with tarfile.open(archive_path, "r:gz") as tf:
+        for member in tf.getmembers():
+            if member.issym() or member.islnk():
+                raise ValueError(f"symlink or hardlink forbidden in archive: {member.name!r}")
+            if not (member.isfile() or member.isdir()):
+                raise ValueError(f"unsupported tar entry type for {member.name!r}")
+            clean = _clean_archive_member_name(member.name)
+            if member.isfile():
+                total_size += member.size
+                if total_size > max_extract_bytes:
+                    raise ValueError(
+                        f"archive extracted size {total_size} exceeds limit {max_extract_bytes}"
+                    )
+                file_set.add(clean)
+                if clean == "operator.yaml":
+                    f = tf.extractfile(member)
+                    if f is not None:
+                        manifest_bytes = f.read()
+
+    if manifest_bytes is None:
+        raise ValueError("archive must contain operator.yaml at root")
+
+    raw = yaml.safe_load(manifest_bytes.decode("utf-8"))
+    manifest = parse_manifest_dict(raw)
+
+    entry_rel = manifest.entrypoint_rel_path()
+    if entry_rel not in file_set:
+        raise ValueError(f"archive missing entrypoint file {entry_rel!r}")
+    return manifest
+
+
+def pack_operator(src_dir: Path, out_file: Path) -> tuple[Path, str]:
+    validate_operator_dir(src_dir)
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+
+    with tarfile.open(out_file, "w:gz") as tf:
+        for root, dirs, files in os.walk(src_dir):
+            dirs[:] = sorted(d for d in dirs if d not in _EXCLUDED_PACK_DIRS)
+            for fname in sorted(files):
+                if fname.endswith(_EXCLUDED_PACK_SUFFIXES):
+                    continue
+                full = Path(root) / fname
+                if full.is_symlink():
+                    raise ValueError(f"cannot pack symlink: {full}")
+                arcname = full.relative_to(src_dir).as_posix()
+                tf.add(full, arcname=arcname, recursive=False)
+
+    h = hashlib.sha256()
+    with out_file.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return out_file, h.hexdigest()

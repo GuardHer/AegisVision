@@ -1,0 +1,43 @@
+"""算子接入契约与清单规范导出。"""
+
+from aegis_runtime.contract.manifest import (
+    ALLOWED_ACCELERATORS,
+    ALLOWED_ARCHS,
+    ALLOWED_MERGE_STRATEGIES,
+    ALLOWED_PARAM_TYPES,
+    ALLOWED_PORT_TYPES,
+    ALLOWED_ROLES,
+    DependencySpec,
+    IOSpec,
+    OperatorManifest,
+    ParamOption,
+    ParamSpec,
+    PortSpec,
+    ResourceSpec,
+    load_manifest,
+    pack_operator,
+    parse_manifest_dict,
+    validate_archive,
+    validate_operator_dir,
+)
+
+__all__ = [
+    "ALLOWED_ACCELERATORS",
+    "ALLOWED_ARCHS",
+    "ALLOWED_MERGE_STRATEGIES",
+    "ALLOWED_PARAM_TYPES",
+    "ALLOWED_PORT_TYPES",
+    "ALLOWED_ROLES",
+    "DependencySpec",
+    "IOSpec",
+    "OperatorManifest",
+    "ParamOption",
+    "ParamSpec",
+    "PortSpec",
+    "ResourceSpec",
+    "load_manifest",
+    "pack_operator",
+    "parse_manifest_dict",
+    "validate_archive",
+    "validate_operator_dir",
+]
