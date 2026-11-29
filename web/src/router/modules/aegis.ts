@@ -104,7 +104,7 @@ export default [
   {
     path: "/ai",
     component: Layout,
-    redirect: "/algorithms/index",
+    redirect: "/operators/index",
     meta: {
       icon: "ep/cpu",
       title: $t("menus.aegisGroupAI"),
@@ -112,12 +112,12 @@ export default [
     },
     children: [
       {
-        path: "/algorithms/index",
-        name: "AegisAlgorithms",
-        component: () => import("@/views/algorithms/index.vue"),
+        path: "/operators/index",
+        name: "AegisOperators",
+        component: () => import("@/views/operators/index.vue"),
         meta: {
           icon: "ep/operation",
-          title: $t("menus.aegisAlgorithms"),
+          title: $t("menus.aegisOperators"),
           roles: ["admin"],
           showParent: true
         }
