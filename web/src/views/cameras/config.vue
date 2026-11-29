@@ -4,36 +4,48 @@ import { useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
 import {
+  checkNodesCompatibility,
   createROI,
   createRule,
   deleteROI,
   deleteRule,
+  deployNodeOperators,
   getCamera,
-  listAlgorithms,
-  listAlgorithmVersions,
+  getCameraPipeline,
+  listAllOperatorVersions,
+  listBehaviorTemplates,
   listChannels,
   listROIs,
   listRules,
   listSchedules,
+  previewCompilePipeline,
+  saveCameraPipeline,
   updateRule,
   type AlarmChannelItem,
-  type AlgorithmVersionItem,
   type ArmingScheduleItem,
+  type BehaviorTemplateItem,
   type CameraItem,
+  type CameraPipelineItem,
   type CameraROIItem,
-  type ROIAlgorithmRuleItem
+  type CameraRuleItem,
+  type CompilePreviewResult,
+  type DAGSpec,
+  type NodeCompatibilityItem,
+  type OperatorVersionItem
 } from "@/api/aegis";
 import type { NormalizedPoint } from "@/utils/videoRect";
 import WhepPlayer from "@/components/aegis/WhepPlayer.vue";
 import RoiEditor from "@/components/aegis/RoiEditor.vue";
+import OperatorParamsForm from "@/components/aegis/OperatorParamsForm.vue";
+import PipelineDagEditor from "@/components/aegis/PipelineDagEditor.vue";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import { isCancelError, showError, showSuccess } from "@/utils/error";
 import {
   formatBehaviorLabel,
   formatBehaviorLabelWithCode,
+  formatOperatorRole,
   formatRoiType,
   formatRuleMode,
-  formatScheduleMode,
   formatSeverity,
   formatTriggerMode,
   formatViolationType
@@ -44,19 +56,34 @@ defineOptions({ name: "AegisCameraConfig" });
 
 const route = useRoute();
 const router = useRouter();
-const { t } = useI18n();
+const { t, locale } = useI18n();
+const uiLocale = computed(() => (locale.value.startsWith("zh") ? "zh-CN" : "en"));
 const cameraId = String(route.params.id ?? "");
 
+const configMode = ref<"standard" | "advanced">("standard");
 const camera = ref<CameraItem | null>(null);
 const loading = ref(false);
 const loadError = ref("");
 const savingRoi = ref(false);
 const savingRule = ref(false);
+const savingPipeline = ref(false);
+
 const rois = ref<CameraROIItem[]>([]);
-const rules = ref<ROIAlgorithmRuleItem[]>([]);
-const versions = ref<(AlgorithmVersionItem & { algoName: string; supportedLabels: string[] })[]>([]);
+const rules = ref<CameraRuleItem[]>([]);
+const versions = ref<OperatorVersionItem[]>([]);
+const templates = ref<BehaviorTemplateItem[]>([]);
 const channels = ref<AlarmChannelItem[]>([]);
 const schedules = ref<ArmingScheduleItem[]>([]);
+const pipeline = ref<CameraPipelineItem>({
+  camera_id: cameraId,
+  mode: "standard",
+  dag_spec: { target_fps: 5, nodes: [], edges: [] },
+  required_operator_version_ids: [],
+  schedule_mode: "auto",
+  config_version: 0,
+  enabled: false
+});
+const compilePreview = ref<CompilePreviewResult | null>(null);
 
 const videoSize = reactive({ width: 1920, height: 1080 });
 const editorContainerRef = ref<HTMLElement | null>(null);
@@ -88,6 +115,12 @@ const roiNameMap = computed(() => {
   return m;
 });
 
+const templateNameMap = computed(() => {
+  const m = new Map<string, BehaviorTemplateItem>();
+  for (const tp of templates.value) m.set(tp.id, tp);
+  return m;
+});
+
 interface SOPStepForm {
   step_id: string;
   name: string;
@@ -104,7 +137,9 @@ const ruleDialogVisible = ref(false);
 const editingRuleId = ref<string | null>(null);
 const ruleForm = reactive({
   roi_id: "",
-  algorithm_version_id: "",
+  behavior_template_id: "",
+  operator_version_id: "",
+  pipeline_node_id: "",
   name: "",
   rule_mode: "anomaly_detect" as
     | "anomaly_detect"
@@ -121,12 +156,10 @@ const ruleForm = reactive({
   min_count: 1,
   max_count: 5,
   severity: "warning",
-  schedule_mode: "auto",
-  pinned_node_id: "",
   record_video: false,
   video_pre_seconds: 5,
   video_post_seconds: 5,
-  algo_params_override: {} as Record<string, any>,
+  node_params_override: {} as Record<string, any>,
   enabled: true,
   channel_ids: [] as string[],
   trigger_mode: "first_step" as "first_step" | "zone_entry",
@@ -137,13 +170,60 @@ const ruleForm = reactive({
   steps: [] as SOPStepForm[]
 });
 
+const selectedOperatorVersion = computed<OperatorVersionItem | null>(() => {
+  if (ruleForm.operator_version_id) {
+    return versions.value.find(v => v.id === ruleForm.operator_version_id) ?? null;
+  }
+  if (ruleForm.behavior_template_id) {
+    const tpl = templateNameMap.value.get(ruleForm.behavior_template_id);
+    if (tpl) {
+      const alertNode = tpl.dag_template?.nodes?.find(n => n.node_id === tpl.alert_node_id) ??
+        tpl.dag_template?.nodes?.[tpl.dag_template.nodes.length - 1];
+      if (alertNode) {
+        return versions.value.find(v => v.operator_key === alertNode.operator_key) ?? null;
+      }
+    }
+  }
+  return null;
+});
+
 const selectedVersionLabels = computed<string[]>(() => {
-  const ver = versions.value.find(v => v.id === ruleForm.algorithm_version_id);
-  const raw = ver?.supportedLabels ?? [];
+  if (ruleForm.behavior_template_id) {
+    const tpl = templateNameMap.value.get(ruleForm.behavior_template_id);
+    if (tpl?.alert_labels?.length) {
+      return Array.from(new Set(tpl.alert_labels.map(s => s.trim()).filter(Boolean)));
+    }
+  }
+  const raw = selectedOperatorVersion.value?.supported_labels ?? [];
   return Array.from(new Set(raw.map(s => s.trim()).filter(Boolean)));
 });
 
-function summarizeRuleLabels(row: ROIAlgorithmRuleItem): string[] {
+function onTemplateChange(tplId: string) {
+  const tpl = templateNameMap.value.get(tplId);
+  if (!tpl) return;
+  if (!ruleForm.name.trim()) {
+    ruleForm.name = tpl.name;
+  }
+  ruleForm.rule_mode = tpl.default_rule_mode || "anomaly_detect";
+  if (tpl.alert_labels?.length) {
+    ruleForm.labels = [...tpl.alert_labels];
+  }
+  if (tpl.default_rule_params?.min_confidence) {
+    ruleForm.min_confidence = Number(tpl.default_rule_params.min_confidence);
+  }
+  const alertNode =
+    tpl.dag_template?.nodes?.find(n => n.node_id === tpl.alert_node_id) ??
+    tpl.dag_template?.nodes?.[tpl.dag_template.nodes.length - 1];
+  if (alertNode) {
+    const ver = versions.value.find(v => v.operator_key === alertNode.operator_key);
+    if (ver) {
+      ruleForm.operator_version_id = ver.id;
+      ruleForm.node_params_override = { ...(ver.default_params ?? {}) };
+    }
+  }
+}
+
+function summarizeRuleLabels(row: CameraRuleItem): string[] {
   const p = row.params ?? {};
   const set = new Set<string>();
   if (Array.isArray(p.labels)) {
@@ -190,35 +270,54 @@ function createDefaultSOPSteps(): SOPStepForm[] {
   ];
 }
 
+async function refreshCompilePreview() {
+  const tplRules = rules.value.filter(r => r.enabled && r.behavior_template_id);
+  if (tplRules.length === 0) {
+    compilePreview.value = null;
+    return;
+  }
+  try {
+    const res = await previewCompilePipeline(cameraId, {
+      behaviors: tplRules.map(r => ({
+        roi_id: r.roi_id,
+        behavior_template_id: r.behavior_template_id!,
+        min_confidence: Number(r.params?.min_confidence ?? 0.5),
+        node_params_override: r.node_params_override ?? {}
+      }))
+    });
+    compilePreview.value = res?.data ?? null;
+  } catch {
+    compilePreview.value = null;
+  }
+}
+
 async function loadAll() {
   loading.value = true;
   try {
-    const [camRes, roiRes, ruleRes, algoRes, chRes, schedRes] = await Promise.all([
+    const [camRes, roiRes, ruleRes, verRes, tplRes, chRes, schedRes, pipeRes] = await Promise.all([
       getCamera(cameraId),
       listROIs(cameraId),
       listRules(cameraId),
-      listAlgorithms(),
+      listAllOperatorVersions().catch(() => ({ data: [] as OperatorVersionItem[] })),
+      listBehaviorTemplates().catch(() => ({ data: [] as BehaviorTemplateItem[] })),
       listChannels(),
-      listSchedules().catch(() => ({ data: [] as ArmingScheduleItem[] }))
+      listSchedules().catch(() => ({ data: [] as ArmingScheduleItem[] })),
+      getCameraPipeline(cameraId).catch(() => ({ data: null as CameraPipelineItem | null }))
     ]);
     camera.value = camRes?.data ?? null;
     rois.value = roiRes?.data ?? [];
     rules.value = ruleRes?.data ?? [];
+    versions.value = (verRes?.data ?? []).filter(v => v.status !== "deprecated");
+    templates.value = tplRes?.data ?? [];
     channels.value = chRes?.data ?? [];
     schedules.value = schedRes?.data ?? [];
-
-    const algos = algoRes?.data ?? [];
-    const versionGroups = await Promise.all(
-      algos.map(async algo => {
-        const vRes = await listAlgorithmVersions(algo.id).catch(() => ({ data: [] as AlgorithmVersionItem[] }));
-        return (vRes?.data ?? []).map(v => ({
-          ...v,
-          algoName: `${algo.name} (${v.version})`,
-          supportedLabels: Array.isArray(algo.supported_labels) ? algo.supported_labels : []
-        }));
-      })
-    );
-    versions.value = versionGroups.flat();
+    if (pipeRes?.data) {
+      pipeline.value = pipeRes.data;
+      if (pipeRes.data.mode === "advanced") {
+        configMode.value = "advanced";
+      }
+    }
+    await refreshCompilePreview();
     loadError.value = "";
   } catch (err: any) {
     loadError.value = showError(err, t("aegis.common.loadFailed"));
@@ -291,11 +390,9 @@ async function saveFullFrameROI() {
 
 async function removeROI(id: string) {
   try {
-    await ElMessageBox.confirm(
-      t("aegis.common.confirmDelete"),
-      t("aegis.common.confirmTitle"),
-      { type: "warning" }
-    );
+    await ElMessageBox.confirm(t("aegis.common.confirmDelete"), t("aegis.common.confirmTitle"), {
+      type: "warning"
+    });
     await deleteROI(id);
     showSuccess(t("aegis.common.deleteSuccess"));
     await loadAll();
@@ -309,10 +406,12 @@ function openCreateRule() {
   editingRuleId.value = null;
   const firstVer = versions.value[0];
   const initialLabels =
-    firstVer?.supportedLabels?.length ? [firstVer.supportedLabels[0]] : ["person"];
+    firstVer?.supported_labels?.length ? [firstVer.supported_labels[0]] : ["person"];
   Object.assign(ruleForm, {
     roi_id: rois.value[0]?.id ?? "",
-    algorithm_version_id: firstVer?.id ?? "",
+    behavior_template_id: "",
+    operator_version_id: firstVer?.id ?? "",
+    pipeline_node_id: "",
     name: "",
     rule_mode: "anomaly_detect",
     schedule_id: "",
@@ -325,12 +424,10 @@ function openCreateRule() {
     min_count: 1,
     max_count: 5,
     severity: "warning",
-    schedule_mode: "auto",
-    pinned_node_id: "",
     record_video: false,
     video_pre_seconds: 5,
     video_post_seconds: 5,
-    algo_params_override: {},
+    node_params_override: { ...(firstVer?.default_params ?? {}) },
     enabled: true,
     channel_ids: [],
     trigger_mode: "first_step",
@@ -343,12 +440,14 @@ function openCreateRule() {
   ruleDialogVisible.value = true;
 }
 
-function openEditRule(row: ROIAlgorithmRuleItem) {
+function openEditRule(row: CameraRuleItem) {
   editingRuleId.value = row.id;
   const p = row.params ?? {};
   Object.assign(ruleForm, {
     roi_id: row.roi_id,
-    algorithm_version_id: row.algorithm_version_id,
+    behavior_template_id: row.behavior_template_id || "",
+    operator_version_id: row.operator_version_id || "",
+    pipeline_node_id: row.pipeline_node_id || "",
     name: row.name,
     rule_mode: row.rule_mode,
     schedule_id: row.schedule_id || "",
@@ -361,12 +460,10 @@ function openEditRule(row: ROIAlgorithmRuleItem) {
     min_count: p.min_count ?? 1,
     max_count: p.max_count ?? 5,
     severity: p.severity ?? "warning",
-    schedule_mode: row.schedule_mode || "auto",
-    pinned_node_id: row.pinned_node_id || "",
     record_video: row.record_video,
     video_pre_seconds: row.video_pre_seconds ?? 5,
     video_post_seconds: row.video_post_seconds ?? 5,
-    algo_params_override: row.algo_params_override ?? {},
+    node_params_override: { ...(row.node_params_override ?? {}) },
     enabled: row.enabled,
     channel_ids: [],
     trigger_mode: p.trigger_mode ?? "first_step",
@@ -424,7 +521,8 @@ function removeSOPStep(idx: number) {
 async function saveRule() {
   if (
     !ruleForm.name.trim() ||
-    (!editingRuleId.value && (!ruleForm.roi_id || !ruleForm.algorithm_version_id))
+    (!editingRuleId.value &&
+      (!ruleForm.roi_id || (!ruleForm.behavior_template_id && !ruleForm.operator_version_id)))
   ) {
     ElMessage.warning(t("aegis.cameras.ruleFieldsRequired"));
     return;
@@ -474,9 +572,7 @@ async function saveRule() {
         name: ruleForm.name.trim(),
         rule_mode: ruleForm.rule_mode,
         params,
-        algo_params_override: ruleForm.algo_params_override,
-        schedule_mode: ruleForm.schedule_mode,
-        pinned_node_id: ruleForm.pinned_node_id,
+        node_params_override: ruleForm.node_params_override,
         schedule_id: ruleForm.schedule_id,
         record_video: ruleForm.record_video,
         video_pre_seconds: ruleForm.video_pre_seconds,
@@ -487,13 +583,13 @@ async function saveRule() {
     } else {
       await createRule(cameraId, {
         roi_id: ruleForm.roi_id,
-        algorithm_version_id: ruleForm.algorithm_version_id,
+        behavior_template_id: ruleForm.behavior_template_id || undefined,
+        operator_version_id: ruleForm.operator_version_id || undefined,
+        pipeline_node_id: ruleForm.pipeline_node_id || undefined,
         name: ruleForm.name.trim(),
         rule_mode: ruleForm.rule_mode,
         params,
-        algo_params_override: ruleForm.algo_params_override,
-        schedule_mode: ruleForm.schedule_mode,
-        pinned_node_id: ruleForm.pinned_node_id,
+        node_params_override: ruleForm.node_params_override,
         schedule_id: ruleForm.schedule_id,
         record_video: ruleForm.record_video,
         video_pre_seconds: ruleForm.video_pre_seconds,
@@ -503,7 +599,7 @@ async function saveRule() {
       });
     }
     ruleDialogVisible.value = false;
-    showSuccess(t("aegis.common.saveSuccess"));
+    showSuccess(t("aegis.pipeline.hotSwapSuccess"));
     await loadAll();
   } catch (err: any) {
     showError(err);
@@ -514,16 +610,66 @@ async function saveRule() {
 
 async function removeRule(id: string) {
   try {
-    await ElMessageBox.confirm(
-      t("aegis.common.confirmDelete"),
-      t("aegis.common.confirmTitle"),
-      { type: "warning" }
-    );
+    await ElMessageBox.confirm(t("aegis.common.confirmDelete"), t("aegis.common.confirmTitle"), {
+      type: "warning"
+    });
     await deleteRule(id);
     showSuccess(t("aegis.common.deleteSuccess"));
     await loadAll();
   } catch (err: any) {
     if (isCancelError(err)) return;
+    showError(err);
+  }
+}
+
+// --- Advanced DAG Mode handlers ---
+async function handleSaveDagPipeline(dagSpec: DAGSpec) {
+  savingPipeline.value = true;
+  try {
+    const res = await saveCameraPipeline(cameraId, {
+      mode: "advanced",
+      dag_spec: dagSpec,
+      schedule_mode: pipeline.value.schedule_mode || "auto",
+      pinned_node_id: pipeline.value.pinned_node_id || undefined,
+      enabled: true
+    });
+    if (res?.data) {
+      pipeline.value = res.data;
+    }
+    showSuccess(t("aegis.pipeline.hotSwapSuccess"));
+  } catch (err: any) {
+    showError(err);
+  } finally {
+    savingPipeline.value = false;
+  }
+}
+
+const compatDrawerVisible = ref(false);
+const compatLoading = ref(false);
+const compatNodes = ref<NodeCompatibilityItem[]>([]);
+const lastCheckedVersionIds = ref<string[]>([]);
+
+async function handleCheckNodes(verIds: string[]) {
+  lastCheckedVersionIds.value = verIds;
+  compatDrawerVisible.value = true;
+  compatLoading.value = true;
+  try {
+    const res = await checkNodesCompatibility(verIds);
+    compatNodes.value = res?.data ?? [];
+  } catch (err: any) {
+    showError(err);
+  } finally {
+    compatLoading.value = false;
+  }
+}
+
+async function handleQuickDeployMissing(node: NodeCompatibilityItem) {
+  if (!node.missing_version_ids?.length) return;
+  try {
+    await deployNodeOperators(node.node_id, node.missing_version_ids);
+    showSuccess(t("aegis.operators.deploySuccess"));
+    await handleCheckNodes(lastCheckedVersionIds.value);
+  } catch (err: any) {
     showError(err);
   }
 }
@@ -543,7 +689,7 @@ onMounted(() => {
         if (first) {
           const w = Math.round(first.contentRect.width);
           const h = Math.round(first.contentRect.height);
-          if (w > 0 && h > 0 && (Math.abs(editorContainerSize.width - w) > 1 || Math.abs(editorContainerSize.height - h) > 1)) {
+          if (w > 0 && h > 0) {
             editorContainerSize.width = w;
             editorContainerSize.height = h;
           }
@@ -582,231 +728,315 @@ onBeforeUnmount(() => {
       </template>
     </el-alert>
 
-    <!-- ROI Visual Workspace -->
-    <section v-loading="loading" class="aegis-panel">
-      <header class="aegis-page-header">
-        <div class="aegis-page-title-group">
-          <div class="flex flex-wrap items-center gap-2">
-            <el-button size="small" :icon="IconBack" @click="router.push('/cameras/index')">
-              {{ t("aegis.common.back") }}
-            </el-button>
-            <h1 class="aegis-page-title">
-              {{ camera?.name || cameraId }} — {{ t("aegis.cameras.roiSection") }}
-            </h1>
-            <el-tag v-if="camera?.workstation_code" size="small" type="info" effect="plain">
-              {{ camera.workstation_code }}
-            </el-tag>
-          </div>
-          <p class="aegis-page-subtitle">{{ t("aegis.cameras.roiHint") }}</p>
-        </div>
-        <div class="aegis-header-actions">
-          <el-button size="small" :type="frozenDataURL ? 'warning' : 'default'" @click="toggleFreezeFrame">
-            {{ frozenDataURL ? t("aegis.cameras.unfreezeFrame") : t("aegis.cameras.freezeFrame") }}
+    <!-- Header & Dual Mode Switcher -->
+    <section class="aegis-panel !py-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <el-button size="small" :icon="IconBack" @click="router.push('/cameras/index')">
+            {{ t("aegis.common.back") }}
           </el-button>
+          <h1 class="aegis-page-title">
+            {{ camera?.name || cameraId }}
+          </h1>
+          <el-tag v-if="camera?.workstation_code" size="small" type="info" effect="plain">
+            {{ camera.workstation_code }}
+          </el-tag>
+          <el-tag v-if="pipeline.config_version > 0" size="small" type="success" effect="plain">
+            Pipeline v{{ pipeline.config_version }}
+          </el-tag>
         </div>
-      </header>
-
-      <div class="roi-studio-grid">
-        <!-- Left: Responsive 16:9 Canvas + Draw Controls -->
-        <div class="min-w-0 flex flex-col gap-3">
-          <div ref="editorContainerRef" class="roi-stage">
-            <img
-              v-if="frozenDataURL"
-              :src="frozenDataURL"
-              class="absolute inset-0 w-full h-full object-contain"
-              alt="Frozen camera frame"
-            />
-            <WhepPlayer
-              v-else-if="cameraId"
-              class="roi-stage__player"
-              :camera-id="cameraId"
-              :camera-name="camera?.name"
-              controls="minimal"
-              @video-resize="sz => Object.assign(videoSize, sz)"
-            />
-            <RoiEditor
-              v-model="draftPoints"
-              :container-width="editorContainerSize.width || 800"
-              :container-height="editorContainerSize.height || 450"
-              :video-width="videoSize.width"
-              :video-height="videoSize.height"
-              :stroke-color="draftRoiColor"
-              :existing-rois="rois"
-            />
-          </div>
-
-          <div class="aegis-filter-bar !mb-0">
-            <el-input v-model="draftRoiName" :placeholder="t('aegis.cameras.roiNamePlaceholder')" style="width: 195px" size="small" />
-            <el-color-picker v-model="draftRoiColor" size="small" />
-            <el-button type="primary" size="small" :loading="savingRoi" @click="savePolygonROI">
-              {{ t("aegis.cameras.addPolygonRoi") }} ({{ draftPoints.length }})
-            </el-button>
-            <el-button size="small" :loading="savingRoi" @click="saveFullFrameROI">
-              {{ t("aegis.cameras.addFullFrameRoi") }}
-            </el-button>
-            <el-button size="small" @click="draftPoints = []">
-              {{ t("aegis.cameras.clearPoints") }}
-            </el-button>
-          </div>
-        </div>
-
-        <!-- Right: Configured ROIs List -->
-        <div class="min-w-0 flex flex-col gap-2">
-          <div class="text-xs font-semibold text-zinc-500">
-            {{ t("aegis.cameras.roiSection") }} ({{ rois.length }})
-          </div>
-          <div class="aegis-table-wrap">
-            <el-table :data="rois" size="small" max-height="380" border stripe>
-              <el-table-column prop="name" :label="t('aegis.cameras.roi')" min-width="115" show-overflow-tooltip />
-              <el-table-column :label="t('aegis.cameras.roiColor')" width="64" align="center">
-                <template #default="{ row }">
-                  <span
-                    class="inline-block w-4 h-4 rounded-full border align-middle"
-                    :style="{ backgroundColor: row.color || '#38bdf8' }"
-                  />
-                </template>
-              </el-table-column>
-              <el-table-column prop="roi_type" :label="t('aegis.cameras.roiType')" width="104">
-                <template #default="{ row }">
-                  <el-tag size="small" type="info" effect="plain">{{ formatRoiType(row.roi_type, t) }}</el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column :label="t('aegis.common.actions')" width="78" fixed="right">
-                <template #default="{ row }">
-                  <el-button link type="danger" @click="removeROI(row.id)">
-                    {{ t("aegis.common.delete") }}
-                  </el-button>
-                </template>
-              </el-table-column>
-            </el-table>
-          </div>
+        <div class="flex items-center gap-2">
+          <el-radio-group v-model="configMode" size="small" data-testid="mode-switcher">
+            <el-radio-button value="standard">{{ t("aegis.pipeline.standardMode") }}</el-radio-button>
+            <el-radio-button value="advanced">{{ t("aegis.pipeline.advancedMode") }}</el-radio-button>
+          </el-radio-group>
         </div>
       </div>
+      <p class="text-xs text-gray-500 mt-1.5 mb-0">{{ t("aegis.pipeline.modeSwitchHint") }}</p>
     </section>
 
-    <!-- Rules Section -->
-    <section class="aegis-panel">
-      <header class="aegis-page-header">
-        <div class="aegis-page-title-group">
-          <h2 class="aegis-page-title">{{ t("aegis.cameras.ruleSection") }}</h2>
+    <!-- Shared Base Operator Deduplication Banner -->
+    <el-alert
+      v-if="compilePreview && compilePreview.shared_base_operators?.length > 0"
+      type="success"
+      show-icon
+      :closable="false"
+      data-testid="shared-base-banner"
+      :title="t('aegis.pipeline.sharedBaseBannerTitle')"
+    >
+      <template #default>
+        <div class="text-xs">
+          <span>{{ t("aegis.pipeline.sharedBaseBannerDesc") }}</span>
+          <el-tag
+            v-for="sh in compilePreview.shared_base_operators"
+            :key="sh.operator_key"
+            size="small"
+            type="success"
+            class="ml-1.5"
+          >
+            {{ sh.operator_key }} ({{ sh.shared_by_count }} {{ t("aegis.pipeline.sharedByTimes") }})
+          </el-tag>
         </div>
-        <div class="aegis-header-actions">
-          <el-button type="primary" size="small" @click="openCreateRule">
-            {{ t("aegis.cameras.addRule") }}
-          </el-button>
-        </div>
-      </header>
+      </template>
+    </el-alert>
 
-      <el-alert
-        v-if="!loading && rois.length === 0"
-        type="warning"
-        show-icon
-        :closable="false"
-        :title="t('aegis.cameras.noRoiWarning')"
-        class="mb-3"
+    <!-- ADVANCED MODE: @vue-flow/core DAG Canvas -->
+    <section v-if="configMode === 'advanced'" class="aegis-panel">
+      <PipelineDagEditor
+        v-model="pipeline.dag_spec"
+        :operator-versions="versions"
+        :saving="savingPipeline"
+        @save="handleSaveDagPipeline"
+        @check-nodes="handleCheckNodes"
       />
-
-      <div class="aegis-table-wrap">
-        <el-table :data="pagedRules" size="small" max-height="420" border stripe>
-          <el-table-column prop="name" :label="t('aegis.cameras.ruleName')" min-width="160" show-overflow-tooltip />
-          <el-table-column :label="t('aegis.cameras.roi')" min-width="120" show-overflow-tooltip>
-            <template #default="{ row }">
-              {{ roiNameMap.get(row.roi_id) || "—" }}
-            </template>
-          </el-table-column>
-          <el-table-column prop="rule_mode" :label="t('aegis.alarms.ruleMode')" width="142">
-            <template #default="{ row }">
-              <el-tag :type="row.rule_mode === 'sop_sequence' ? 'warning' : 'info'" size="small">
-                {{ formatRuleMode(row.rule_mode, t) }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('aegis.cameras.targetLabels')" min-width="180">
-            <template #default="{ row }">
-              <div class="flex flex-wrap gap-1">
-                <el-tooltip
-                  v-for="lbl in summarizeRuleLabels(row)"
-                  :key="lbl"
-                  :content="formatBehaviorLabelWithCode(lbl, t)"
-                  placement="top"
-                >
-                  <el-tag size="small" type="primary" effect="plain">
-                    {{ formatBehaviorLabel(lbl, t) }}
-                  </el-tag>
-                </el-tooltip>
-                <span v-if="summarizeRuleLabels(row).length === 0" class="text-xs text-zinc-400">—</span>
-              </div>
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('aegis.cameras.armingSchedule')" min-width="145" show-overflow-tooltip>
-            <template #default="{ row }">
-              {{ row.schedule_id ? scheduleNameMap.get(row.schedule_id) || row.schedule_id : t("aegis.cameras.alwaysArmed") }}
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('aegis.cameras.scheduleMode')" width="102">
-            <template #default="{ row }">
-              {{ formatScheduleMode(row.schedule_mode, t) }}
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('aegis.cameras.recordVideo')" width="110">
-            <template #default="{ row }">
-              <el-tag :type="row.record_video ? 'success' : 'info'" size="small" effect="plain">
-                {{ row.record_video ? t("aegis.common.yes") : t("aegis.common.no") }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('aegis.common.enabled')" width="84">
-            <template #default="{ row }">
-              <el-tag :type="row.enabled ? 'success' : 'danger'" size="small">
-                {{ row.enabled ? t("aegis.common.enabled") : t("aegis.common.disabled") }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('aegis.common.actions')" width="136" fixed="right">
-            <template #default="{ row }">
-              <el-button link type="primary" @click="openEditRule(row)">
-                {{ t("aegis.common.edit") }}
-              </el-button>
-              <el-button link type="danger" @click="removeRule(row.id)">
-                {{ t("aegis.common.delete") }}
-              </el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-      </div>
-
-      <div v-if="rules.length > rulePageSize" class="aegis-pagination">
-        <el-pagination
-          v-model:current-page="rulePage"
-          v-model:page-size="rulePageSize"
-          :page-sizes="[10, 20, 50]"
-          :total="rules.length"
-          layout="total, sizes, prev, pager, next"
-          @size-change="rulePage = 1"
-        />
-      </div>
     </section>
 
-    <!-- Create / Edit Rule Dialog (with Visual SOP Sequence Orchestrator) -->
+    <!-- STANDARD MODE: ROI Workspace + Behavior Rules -->
+    <template v-else>
+      <section v-loading="loading" class="aegis-panel">
+        <header class="aegis-page-header">
+          <div class="aegis-page-title-group">
+            <h2 class="aegis-page-title">{{ t("aegis.cameras.roiSection") }}</h2>
+            <p class="aegis-page-subtitle">{{ t("aegis.cameras.roiHint") }}</p>
+          </div>
+          <div class="aegis-header-actions">
+            <el-button size="small" :type="frozenDataURL ? 'warning' : 'default'" @click="toggleFreezeFrame">
+              {{ frozenDataURL ? t("aegis.cameras.unfreezeFrame") : t("aegis.cameras.freezeFrame") }}
+            </el-button>
+          </div>
+        </header>
+
+        <div class="roi-studio-grid">
+          <div class="min-w-0 flex flex-col gap-3">
+            <div ref="editorContainerRef" class="roi-stage">
+              <img
+                v-if="frozenDataURL"
+                :src="frozenDataURL"
+                class="absolute inset-0 w-full h-full object-contain"
+                alt="Frozen camera frame"
+              />
+              <WhepPlayer
+                v-else-if="cameraId"
+                class="roi-stage__player"
+                :camera-id="cameraId"
+                :camera-name="camera?.name"
+                controls="minimal"
+                @video-resize="sz => Object.assign(videoSize, sz)"
+              />
+              <RoiEditor
+                v-model="draftPoints"
+                :container-width="editorContainerSize.width || 800"
+                :container-height="editorContainerSize.height || 450"
+                :video-width="videoSize.width"
+                :video-height="videoSize.height"
+                :stroke-color="draftRoiColor"
+                :existing-rois="rois"
+              />
+            </div>
+
+            <div class="aegis-filter-bar !mb-0">
+              <el-input v-model="draftRoiName" :placeholder="t('aegis.cameras.roiNamePlaceholder')" style="width: 195px" size="small" />
+              <el-color-picker v-model="draftRoiColor" size="small" />
+              <el-button type="primary" size="small" :loading="savingRoi" @click="savePolygonROI">
+                {{ t("aegis.cameras.addPolygonRoi") }} ({{ draftPoints.length }})
+              </el-button>
+              <el-button size="small" :loading="savingRoi" @click="saveFullFrameROI">
+                {{ t("aegis.cameras.addFullFrameRoi") }}
+              </el-button>
+              <el-button size="small" @click="draftPoints = []">
+                {{ t("aegis.cameras.clearPoints") }}
+              </el-button>
+            </div>
+          </div>
+
+          <div class="min-w-0 flex flex-col gap-2">
+            <div class="text-xs font-semibold text-zinc-500">
+              {{ t("aegis.cameras.roiSection") }} ({{ rois.length }})
+            </div>
+            <div class="aegis-table-wrap">
+              <el-table :data="rois" size="small" max-height="380" border stripe>
+                <el-table-column prop="name" :label="t('aegis.cameras.roi')" min-width="115" show-overflow-tooltip />
+                <el-table-column :label="t('aegis.cameras.roiColor')" width="64" align="center">
+                  <template #default="{ row }">
+                    <span
+                      class="inline-block w-4 h-4 rounded-full border align-middle"
+                      :style="{ backgroundColor: row.color || '#38bdf8' }"
+                    />
+                  </template>
+                </el-table-column>
+                <el-table-column prop="roi_type" :label="t('aegis.cameras.roiType')" width="104">
+                  <template #default="{ row }">
+                    <el-tag size="small" type="info" effect="plain">{{ formatRoiType(row.roi_type, t) }}</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column :label="t('aegis.common.actions')" width="78" fixed="right">
+                  <template #default="{ row }">
+                    <el-button link type="danger" @click="removeROI(row.id)">
+                      {{ t("aegis.common.delete") }}
+                    </el-button>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="aegis-panel">
+        <header class="aegis-page-header">
+          <div class="aegis-page-title-group">
+            <h2 class="aegis-page-title">{{ t("aegis.cameras.ruleSection") }}</h2>
+          </div>
+          <div class="aegis-header-actions">
+            <el-button type="primary" size="small" @click="openCreateRule">
+              {{ t("aegis.cameras.addRule") }}
+            </el-button>
+          </div>
+        </header>
+
+        <el-alert
+          v-if="!loading && rois.length === 0"
+          type="warning"
+          show-icon
+          :closable="false"
+          :title="t('aegis.cameras.noRoiWarning')"
+          class="mb-3"
+        />
+
+        <div class="aegis-table-wrap">
+          <el-table :data="pagedRules" size="small" max-height="420" border stripe>
+            <el-table-column prop="name" :label="t('aegis.cameras.ruleName')" min-width="160" show-overflow-tooltip />
+            <el-table-column :label="t('aegis.cameras.roi')" min-width="120" show-overflow-tooltip>
+              <template #default="{ row }">{{ roiNameMap.get(row.roi_id) || "—" }}</template>
+            </el-table-column>
+            <el-table-column prop="rule_mode" :label="t('aegis.alarms.ruleMode')" width="142">
+              <template #default="{ row }">
+                <el-tag :type="row.rule_mode === 'sop_sequence' ? 'warning' : 'info'" size="small">
+                  {{ formatRuleMode(row.rule_mode, t) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column :label="t('aegis.cameras.targetLabels')" min-width="180">
+              <template #default="{ row }">
+                <div class="flex flex-wrap gap-1">
+                  <el-tooltip
+                    v-for="lbl in summarizeRuleLabels(row)"
+                    :key="lbl"
+                    :content="formatBehaviorLabelWithCode(lbl, t)"
+                    placement="top"
+                  >
+                    <el-tag size="small" type="primary" effect="plain">
+                      {{ formatBehaviorLabel(lbl, t) }}
+                    </el-tag>
+                  </el-tooltip>
+                  <span v-if="summarizeRuleLabels(row).length === 0" class="text-xs text-zinc-400">—</span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column :label="t('aegis.cameras.armingSchedule')" min-width="145" show-overflow-tooltip>
+              <template #default="{ row }">
+                {{ row.schedule_id ? scheduleNameMap.get(row.schedule_id) || row.schedule_id : t("aegis.cameras.alwaysArmed") }}
+              </template>
+            </el-table-column>
+            <el-table-column :label="t('aegis.cameras.recordVideo')" width="100">
+              <template #default="{ row }">
+                <el-tag :type="row.record_video ? 'success' : 'info'" size="small" effect="plain">
+                  {{ row.record_video ? t("aegis.common.yes") : t("aegis.common.no") }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column :label="t('aegis.common.enabled')" width="84">
+              <template #default="{ row }">
+                <el-tag :type="row.enabled ? 'success' : 'danger'" size="small">
+                  {{ row.enabled ? t("aegis.common.enabled") : t("aegis.common.disabled") }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column :label="t('aegis.common.actions')" width="136" fixed="right">
+              <template #default="{ row }">
+                <el-button link type="primary" @click="openEditRule(row)">
+                  {{ t("aegis.common.edit") }}
+                </el-button>
+                <el-button link type="danger" @click="removeRule(row.id)">
+                  {{ t("aegis.common.delete") }}
+                </el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+
+        <div v-if="rules.length > rulePageSize" class="aegis-pagination">
+          <el-pagination
+            v-model:current-page="rulePage"
+            v-model:page-size="rulePageSize"
+            :page-sizes="[10, 20, 50]"
+            :total="rules.length"
+            layout="total, sizes, prev, pager, next"
+            @size-change="rulePage = 1"
+          />
+        </div>
+      </section>
+    </template>
+
+    <!-- Create / Edit Rule Dialog -->
     <el-dialog
       v-model="ruleDialogVisible"
       :title="editingRuleId ? t('aegis.common.edit') : t('aegis.cameras.addRule')"
-      width="740px"
+      width="760px"
     >
       <el-form label-width="145px" size="small">
+        <el-form-item v-if="!editingRuleId && templates.length > 0" :label="t('aegis.pipeline.selectBehavior')">
+          <el-select
+            v-model="ruleForm.behavior_template_id"
+            clearable
+            class="w-full"
+            @change="onTemplateChange"
+          >
+            <el-option
+              v-for="tp in templates"
+              :key="tp.id"
+              :label="`${tp.name} (${tp.template_key})`"
+              :value="tp.id"
+            />
+          </el-select>
+        </el-form-item>
+
         <el-form-item :label="t('aegis.cameras.ruleName')">
           <el-input v-model="ruleForm.name" />
         </el-form-item>
+
         <el-form-item v-if="!editingRuleId" :label="t('aegis.cameras.roi')">
           <el-select v-model="ruleForm.roi_id" class="w-full">
             <el-option v-for="r in rois" :key="r.id" :label="r.name" :value="r.id" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="!editingRuleId" :label="t('aegis.cameras.algorithmVersion')">
-          <el-select v-model="ruleForm.algorithm_version_id" class="w-full">
-            <el-option v-for="v in versions" :key="v.id" :label="v.algoName" :value="v.id" />
+
+        <el-form-item v-if="!editingRuleId" :label="t('aegis.operators.name')">
+          <el-select v-model="ruleForm.operator_version_id" class="w-full">
+            <el-option
+              v-for="v in versions"
+              :key="v.id"
+              :label="`${v.operator_name || v.operator_key} v${v.version} [${formatOperatorRole(v.role, t)}]`"
+              :value="v.id"
+            />
           </el-select>
         </el-form-item>
+
+        <!-- Dynamic Operator Self-Described Parameters Form -->
+        <el-form-item
+          v-if="selectedOperatorVersion && selectedOperatorVersion.params_schema?.length > 0"
+          :label="t('aegis.pipeline.behaviorParams')"
+        >
+          <div class="w-full p-2.5 border rounded bg-gray-50 dark:bg-neutral-900">
+            <OperatorParamsForm
+              v-model="ruleForm.node_params_override"
+              :schema="selectedOperatorVersion.params_schema"
+              :locale="uiLocale"
+              compact
+            />
+          </div>
+        </el-form-item>
+
         <el-form-item :label="t('aegis.alarms.ruleMode')">
           <el-select v-model="ruleForm.rule_mode" class="w-full">
             <el-option :label="formatRuleMode('anomaly_detect', t)" value="anomaly_detect" />
@@ -815,6 +1045,7 @@ onBeforeUnmount(() => {
             <el-option :label="formatRuleMode('sop_sequence', t)" value="sop_sequence" />
           </el-select>
         </el-form-item>
+
         <el-form-item :label="t('aegis.cameras.armingSchedule')">
           <el-select
             v-model="ruleForm.schedule_id"
@@ -854,7 +1085,10 @@ onBeforeUnmount(() => {
               <el-input-number v-model="ruleForm.consecutive_frames" :min="1" :max="30" />
             </div>
           </el-form-item>
-          <el-form-item v-if="ruleForm.rule_mode === 'count_threshold' || ruleForm.rule_mode === 'absence_detect'" :label="t('aegis.cameras.minMaxCount')">
+          <el-form-item
+            v-if="ruleForm.rule_mode === 'count_threshold' || ruleForm.rule_mode === 'absence_detect'"
+            :label="t('aegis.cameras.minMaxCount')"
+          >
             <div class="flex gap-2">
               <el-input-number v-model="ruleForm.min_count" :min="0" />
               <el-input-number v-if="ruleForm.rule_mode === 'count_threshold'" v-model="ruleForm.max_count" :min="1" />
@@ -923,9 +1157,9 @@ onBeforeUnmount(() => {
                   <span class="font-medium text-xs">#{{ idx + 1 }} ({{ step.step_id }})</span>
                   <div class="flex items-center gap-1">
                     <el-switch v-model="step.required" :active-text="t('aegis.cameras.stepRequired')" />
-                    <el-button size="small" link :disabled="idx === 0" :aria-label="t('aegis.cameras.moveStepUp')" @click="moveSOPStep(idx, -1)">↑</el-button>
-                    <el-button size="small" link :disabled="idx === ruleForm.steps.length - 1" :aria-label="t('aegis.cameras.moveStepDown')" @click="moveSOPStep(idx, 1)">↓</el-button>
-                    <el-button size="small" link type="danger" :disabled="ruleForm.steps.length <= 1" :aria-label="t('aegis.cameras.removeStep')" @click="removeSOPStep(idx)">×</el-button>
+                    <el-button size="small" link :disabled="idx === 0" @click="moveSOPStep(idx, -1)">↑</el-button>
+                    <el-button size="small" link :disabled="idx === ruleForm.steps.length - 1" @click="moveSOPStep(idx, 1)">↓</el-button>
+                    <el-button size="small" link type="danger" :disabled="ruleForm.steps.length <= 1" @click="removeSOPStep(idx)">×</el-button>
                   </div>
                 </div>
                 <div class="grid grid-cols-2 gap-2">
@@ -951,8 +1185,8 @@ onBeforeUnmount(() => {
                   <el-select v-model="step.roi_id" clearable :placeholder="t('aegis.cameras.stepRoi')">
                     <el-option v-for="r in rois" :key="r.id" :label="r.name" :value="r.id" />
                   </el-select>
-                  <el-input-number v-model="step.min_dwell_frames" :min="1" :max="30" :placeholder="t('aegis.cameras.stepDwell')" />
-                  <el-input-number v-model="step.max_wait_seconds" :min="0" :max="600" :placeholder="t('aegis.cameras.stepMaxWait')" />
+                  <el-input-number v-model="step.min_dwell_frames" :min="1" :max="30" />
+                  <el-input-number v-model="step.max_wait_seconds" :min="0" :max="600" />
                 </div>
               </div>
               <el-button size="small" @click="addSOPStep">+ {{ t("aegis.cameras.addStep") }}</el-button>
@@ -981,6 +1215,48 @@ onBeforeUnmount(() => {
         <el-button type="primary" :loading="savingRule" @click="saveRule">{{ t("aegis.common.save") }}</el-button>
       </template>
     </el-dialog>
+
+    <!-- Compatible Nodes Drawer (for DAG Editor) -->
+    <el-drawer
+      v-model="compatDrawerVisible"
+      :title="t('aegis.pipeline.compatibleNodesTitle')"
+      size="520px"
+    >
+      <div v-loading="compatLoading" class="space-y-3">
+        <div
+          v-for="node in compatNodes"
+          :key="node.node_id"
+          class="p-3 border rounded flex flex-col gap-1.5"
+        >
+          <div class="flex items-center justify-between">
+            <div class="font-medium">{{ node.hostname || node.node_id }}</div>
+            <el-tag :type="node.compatible ? 'success' : 'danger'" size="small">
+              {{ node.compatible ? t("aegis.operators.compatible") : t("aegis.operators.incompatible") }}
+            </el-tag>
+          </div>
+          <div class="text-xs text-gray-500">
+            {{ node.gpu_model || node.accelerator }} · VRAM {{ node.vram_used_mb }} / {{ node.vram_total_mb }} MB
+          </div>
+          <div v-if="node.missing_version_ids?.length > 0" class="flex items-center justify-between mt-1">
+            <span class="text-xs text-amber-600">
+              {{ t("aegis.pipeline.missingOperators") }}: {{ node.missing_version_ids.length }}
+            </span>
+            <el-button
+              v-if="node.compatible"
+              type="primary"
+              size="small"
+              plain
+              @click="handleQuickDeployMissing(node)"
+            >
+              {{ t("aegis.pipeline.oneClickDeployMissing") }}
+            </el-button>
+          </div>
+          <div v-if="node.reasons?.length > 0" class="text-xs text-red-500">
+            {{ node.reasons.join("; ") }}
+          </div>
+        </div>
+      </div>
+    </el-drawer>
   </div>
 </template>
 

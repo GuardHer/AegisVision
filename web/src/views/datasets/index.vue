@@ -207,8 +207,8 @@ onMounted(() => {
                 <div class="text-xs text-slate-500 truncate">
                   {{ sample.zone_name || "—" }} / {{ sample.camera_name || sample.camera_id }}
                 </div>
-                <div v-if="sample.algorithm_name" class="text-xs text-slate-500 truncate">
-                  {{ sample.algorithm_name }} {{ sample.algorithm_version }}
+                <div v-if="sample.operator_name" class="text-xs text-slate-500 truncate">
+                  {{ sample.operator_name }} {{ sample.operator_version }}
                 </div>
                 <div
                   v-if="sample.handle_note"

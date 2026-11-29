@@ -136,3 +136,12 @@
 | `make test` | 运行全部单元测试（含 `-race` 竞态检测） |
 | `make test-integration` | 运行数据库/MQ/Redis/S3 集成测试 |
 | `make build-all` | 交叉编译输出全部 6 个 Go 可执行文件至 `backend/bin/` |
+
+
+---
+
+## 附录：纯逻辑共享包 `internal/dagcompiler` 与 `internal/platform/oparchive`
+
+- 为保持 6 个服务业务包（`api`、`scheduler`、`ingest`、`ws`、`notifier`/`evidence`、`agent`）彼此零直接 `import` 铁律：
+  - 将标准模式 DAG 共享基础算子去重编译与有向无环图/端口类型校验抽离为无副作用纯逻辑包 **`backend/internal/dagcompiler`**，供 `internal/api`（保存/编译预览）与 `internal/scheduler` 共同调用；
+  - 将 `.aegisop.tar.gz` 安全解压（路径穿越、符号链接、文件数/大小上限）与 `operator.yaml` 校验抽离至 **`backend/internal/platform/oparchive`**，供 `internal/api` 与 `internal/agent` 复用。

@@ -28,7 +28,7 @@ import {
   formatRuleMode,
   formatVersionStatus
 } from "@/utils/aegisLabels";
-import { extractApiError } from "@/utils/error";
+import { extractErrorMessage } from "@/utils/error";
 import OperatorParamsForm from "@/components/aegis/OperatorParamsForm.vue";
 
 defineOptions({ name: "AegisOperators" });
@@ -67,7 +67,7 @@ async function fetchOperators() {
     operators.value = opRes.data ?? [];
     templates.value = tplRes.data ?? [];
   } catch (e) {
-    ElMessage.error(extractApiError(e, t("aegis.common.loadFailed")));
+    ElMessage.error(extractErrorMessage(e, t("aegis.common.loadFailed")));
   } finally {
     loading.value = false;
   }
@@ -79,7 +79,7 @@ async function handleExpand(row: OperatorItem, expandedRows: OperatorItem[]) {
       const res = await listOperatorVersions(row.id);
       versionsMap[row.id] = res.data ?? [];
     } catch (e) {
-      ElMessage.error(extractApiError(e, t("aegis.common.loadFailed")));
+      ElMessage.error(extractErrorMessage(e, t("aegis.common.loadFailed")));
     }
   }
 }
@@ -89,7 +89,7 @@ async function refreshVersions(operatorId: string) {
     const res = await listOperatorVersions(operatorId);
     versionsMap[operatorId] = res.data ?? [];
   } catch (e) {
-    ElMessage.error(extractApiError(e, t("aegis.common.loadFailed")));
+    ElMessage.error(extractErrorMessage(e, t("aegis.common.loadFailed")));
   }
 }
 
@@ -103,7 +103,7 @@ async function toggleVersionStatus(opId: string, ver: OperatorVersionItem) {
     ElMessage.success(t("aegis.common.saveSuccess"));
     await refreshVersions(opId);
   } catch (e) {
-    ElMessage.error(extractApiError(e, t("aegis.common.loadFailed")));
+    ElMessage.error(extractErrorMessage(e, t("aegis.common.loadFailed")));
   }
 }
 
@@ -117,7 +117,7 @@ async function handleDeleteOperator(op: OperatorItem) {
     await fetchOperators();
   } catch (e) {
     if (e !== "cancel") {
-      ElMessage.error(extractApiError(e, t("aegis.common.loadFailed")));
+      ElMessage.error(extractErrorMessage(e, t("aegis.common.loadFailed")));
     }
   }
 }
@@ -143,7 +143,7 @@ async function handlePackageBeforeUpload(rawFile: UploadRawFile) {
       await refreshVersions(res.data.operator.id);
     }
   } catch (e) {
-    ElMessage.error(extractApiError(e, t("aegis.common.loadFailed")));
+    ElMessage.error(extractErrorMessage(e, t("aegis.common.loadFailed")));
   } finally {
     uploading.value = false;
   }
@@ -167,7 +167,7 @@ async function openDeployDrawer(op: OperatorItem, ver: OperatorVersionItem) {
     const res = await checkNodesCompatibility([ver.id]);
     compatNodes.value = res.data ?? [];
   } catch (e) {
-    ElMessage.error(extractApiError(e, t("aegis.common.loadFailed")));
+    ElMessage.error(extractErrorMessage(e, t("aegis.common.loadFailed")));
   } finally {
     deployLoading.value = false;
   }
@@ -186,7 +186,7 @@ async function submitDeploy() {
     deployDrawerVisible.value = false;
     await refreshVersions(deployTargetVersion.value.op.id);
   } catch (e) {
-    ElMessage.error(extractApiError(e, t("aegis.common.loadFailed")));
+    ElMessage.error(extractErrorMessage(e, t("aegis.common.loadFailed")));
   } finally {
     deploySubmitting.value = false;
   }
@@ -280,7 +280,7 @@ async function saveTemplate() {
     tplDialogVisible.value = false;
     await fetchOperators();
   } catch (e) {
-    ElMessage.error(extractApiError(e, t("aegis.common.loadFailed")));
+    ElMessage.error(extractErrorMessage(e, t("aegis.common.loadFailed")));
   }
 }
 
@@ -294,7 +294,7 @@ async function handleDeleteTemplate(row: BehaviorTemplateItem) {
     await fetchOperators();
   } catch (e) {
     if (e !== "cancel") {
-      ElMessage.error(extractApiError(e, t("aegis.common.loadFailed")));
+      ElMessage.error(extractErrorMessage(e, t("aegis.common.loadFailed")));
     }
   }
 }

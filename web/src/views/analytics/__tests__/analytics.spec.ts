@@ -36,10 +36,10 @@ vi.mock("@/api/aegis", () => ({
       trend: [{ bucket: "2026-11-27", safety_count: 8, sop_count: 4 }],
       by_zone: [{ zone_id: "z1", zone_name: "Workshop-1", safety_count: 8, sop_count: 4, confirmed_count: 9, false_positive_count: 3 }],
       top_sop_steps: [{ step_name: "Wear ESD", violation_type: "missing_step", count: 4 }],
-      algo_precision: [
+      operator_precision: [
         {
-          algorithm_version_id: "v1",
-          algorithm_name: "SmokingDet",
+          operator_version_id: "v1",
+          operator_name: "SmokingDet",
           version: "1.0.0",
           total_alarms: 12,
           confirmed_count: 9,

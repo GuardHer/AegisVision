@@ -229,3 +229,19 @@ service AlgorithmRuntime {
   }
 }
 ```
+
+
+---
+
+## 附录：算子注册中心、单常驻 Runtime 与 DAG 管道协议演进
+
+> 完整权威规格见 [`docs/superpowers/specs/2026-11-29-operator-runtime-dag-design.md`](../superpowers/specs/2026-11-29-operator-runtime-dag-design.md)。
+
+1. **Protobuf 协议升级（`backend/api/proto/`）**：
+   - `agent/v1/agent.proto`：`Register` 与 `Heartbeat` 上报 `NodeHardwareProfile`、`NodeVRAMMetrics`、`LoadedOperatorStatus` 与 `PipelineStatus`；`PlatformDownstream` 替换为 `DeployOperatorCommand`、`UnloadOperatorCommand`、`UpsertPipelineCommand`、`RemovePipelineCommand`、`RenewLeaseCommand`；`Detection` 携带 `pipeline_node_id` 与 `operator_version_id`。
+   - `runtime/v1/runtime.proto`：升级为 `UnifiedOperatorRuntime` 服务（`GetRuntimeInfo`、`LoadOperator`、`UnloadOperator`、`UpsertPipeline`、`RemovePipeline`、`RenewLease`、`StreamResults`）。
+2. **REST API 升级（`backend/internal/api/`）**：
+   - 算子与行为模板：`GET/POST/PUT/DELETE /api/v1/operators`、`POST /api/v1/operators/upload`（`.aegisop.tar.gz` 多部分上传与安全校验）、`GET /api/v1/operators/:id/versions`、`GET /api/v1/operator-versions`、`PUT /api/v1/operator-versions/:version_id`、`GET /api/v1/operator-versions/:version_id/artifact`（HMAC 签名下载代理）、`GET/POST/PUT/DELETE /api/v1/behavior-templates`。
+   - 摄像头管道：`GET/PUT /api/v1/cameras/:id/pipeline`、`POST /api/v1/cameras/:id/pipeline/compile-preview`。
+   - 算力节点算子生命周期：`PATCH /api/v1/nodes/:node_id`（`auto_deploy_operators`）、`GET /api/v1/nodes/:node_id/operators`、`POST /api/v1/nodes/:node_id/operators/deploy`、`POST /api/v1/nodes/:node_id/operators/unload`（引用计数 > 0 返回 409）、`POST /api/v1/nodes/compatibility`。
+   - 统计分析与误报样本集同步更新为 `operator_precision` 与 `operator_version_id`/`operator_name`/`operator_version`。

@@ -303,3 +303,24 @@ type ObjectStorage interface {
 - 外部系统与前端统一通过 Nginx 入口访问：`GET /api/v1/evidence/{alarm_id}/image` 与 `GET /api/v1/evidence/{alarm_id}/video`：
   - **已登录浏览器**：携带 JWT Access Token 访问；
   - **外部 Webhook 接收方**：携带 URL 签名参数 `?exp=<unix_ts>&sig=<hmac_sha256(secret, alarm_id + ":" + kind + ":" + exp)>`（默认有效期 24 小时，可配置），校验通过后由 `aegis-api` 直接从 S3 透传流式返回，并完整透传 `Range` / `Content-Range` / `Accept-Ranges` 头支持 MP4 进度条拖拽播放。
+
+
+---
+
+## 附录：单常驻算子 Runtime 与单摄像头 DAG 管道架构变更（Migration `00003_operator_runtime_dag.sql`）
+
+> 完整权威规格见 [`docs/superpowers/specs/2026-11-29-operator-runtime-dag-design.md`](../superpowers/specs/2026-11-29-operator-runtime-dag-design.md)。
+
+1. **废弃并删除旧表**：`inference_tasks`、`roi_algorithm_rules`、`algorithm_versions`、`algorithms`。
+2. **新增核心表**：
+   - `operators`（`role ∈ {base_ai, task_ai, logic}`、`io_spec`、`depends_on`、`supported_labels`）
+   - `operator_versions`（`arch`、`accelerator`、`artifact_object_key`、`artifact_sha256`、`manifest_json`、`params_schema`、`default_params`、`base_vram_mb`、`per_stream_vram_mb`）
+   - `behavior_templates`（面向用户的检测行为模板，内置 5 个默认场景模板）
+   - `node_operator_deployments`（节点算子部署状态、手动/自动来源、`ref_count`、`vram_used_mb`）
+   - `camera_pipelines`（每路摄像头唯一单路共享解码 DAG 管道，`mode ∈ {standard, advanced}`、`dag_spec`、`required_operator_version_ids`、`config_version`）
+   - `camera_pipeline_tasks`（每路摄像头最多 1 条活跃任务，部分唯一索引 `uq_active_pipeline_cam`）
+   - `camera_rules`（替代 `roi_algorithm_rules`，绑定 `behavior_template_id`/`operator_version_id`、`pipeline_node_id` 与每摄像头独立 `node_params_override`）
+3. **表字段演进**：
+   - `agent_nodes` 移除 `runtime_keys`/`max_tasks`/`running_tasks`，新增硬件画像（`arch`、`accelerator`、`gpu_model`、`cuda_version`、`runtime_api_version`）、VRAM 账本（`vram_total_mb`、`vram_used_mb`、`vram_free_mb`、`vram_reserved_mb`）、`max_video_streams`、`running_streams` 与 `auto_deploy_operators`（默认 `false`）。
+   - `alarms` 与 `sop_cycles` 将 `algorithm_version_id` 升级为 `operator_version_id`（`alarms` 另增 `pipeline_node_id`）。
+   - S3/ObjectStorage 新增算子包前缀 `operators/<operator_key>/<version>/<sha256_prefix>.aegisop.tar.gz`，经 `aegis-api` HMAC 签名代理下发。

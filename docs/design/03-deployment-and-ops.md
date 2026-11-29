@@ -149,3 +149,13 @@ server {
 | `aegis-scheduler` | 部署 2 个实例（1 主 1 备） | 争抢 Redis 分布式锁 `scheduler:leader`（TTL 10s，每 3s 续约），主节点宕机 10s 内备节点自动接管 |
 | `aegis-ingest` | 部署多实例 + gRPC L4 负载均衡（Nginx Stream / HAProxy） | Agent 连入任一实例后在 Redis 写入 `agent:route:<node_id> -> ingest_instance_id`，`aegis-scheduler` 经 RabbitMQ 定向发指令到该实例 |
 | `aegis-agent` | 新增计算主机并部署 1 个 Agent | 主动连平台自动注册上线；整机掉线超过心跳阈值（15s）后，`aegis-scheduler` 自动将其承载任务迁移至其他具备对应 `runtime_key` 的健康主机 |
+
+
+---
+
+## 附录：单常驻 Unified Operator Runtime 计算节点部署说明
+
+- 每台计算节点仅部署 **1 个 `aegis-agent`**（纯 Go）+ **1 个常驻 `Unified Operator Runtime`**（`python -m aegis_runtime`，默认监听本机 `127.0.0.1:50051`），统一共享宿主机 CUDA/ONNX/TensorRT 运行环境，不再按 `runtime_key` 启停多进程。
+- 算子包（`.aegisop.tar.gz`）通过 `aegis-api` 签名代理下载至 `aegis-agent` 本地缓存目录（SHA-256 校验 + 路径穿越防卫），再通过 gRPC `LoadOperator` 加载到常驻 Runtime 独立命名空间 `aegis_op_<version_id>`。
+- 若常驻 Runtime 意外重启，`aegis-agent` 自动重放当前已部署算子与活跃摄像头 DAG 管道，实现无感自愈。
+- 前端依赖（含 `@vue-flow/core`、`@vue-flow/background`、`@vue-flow/controls`）全部通过 Vite 本地打包至 `web/dist/`，零外网 CDN 依赖。

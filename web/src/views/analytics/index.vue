@@ -44,7 +44,7 @@ const summary = ref<AnalyticsSummary>({
   trend: [],
   by_zone: [],
   top_sop_steps: [],
-  algo_precision: []
+  operator_precision: []
 });
 
 const flatZones = computed(() => {
@@ -356,9 +356,9 @@ onBeforeUnmount(() => {
       <el-card shadow="never">
         <template #header><span class="font-medium text-sm">{{ t("aegis.analytics.algoPrecision") }}</span></template>
         <div class="aegis-table-wrap">
-          <el-table :data="summary.algo_precision" size="small" border stripe max-height="288">
-            <el-table-column prop="algorithm_name" :label="t('aegis.algorithms.name')" min-width="130" show-overflow-tooltip />
-            <el-table-column prop="version" :label="t('aegis.algorithms.version')" width="85" />
+          <el-table :data="summary.operator_precision" size="small" border stripe max-height="288">
+            <el-table-column prop="operator_name" :label="t('aegis.operators.name')" min-width="130" show-overflow-tooltip />
+            <el-table-column prop="version" :label="t('aegis.operators.version')" width="85" />
             <el-table-column prop="total_alarms" :label="t('aegis.analytics.totalCol')" width="78" align="right" />
             <el-table-column prop="confirmed_count" :label="t('aegis.analytics.confirmedCol')" width="84" align="right" />
             <el-table-column prop="false_positive_count" :label="t('aegis.analytics.fpCol')" width="78" align="right" />

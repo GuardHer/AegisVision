@@ -22,12 +22,12 @@
 
 | 涉及变更域 | 必读权威文档 |
 | :--- | :--- |
-| 架构与核心流程 | [`DESIGN.md`](./DESIGN.md)、[`docs/superpowers/specs/2026-11-26-video-ai-alarm-platform-design.md`](./docs/superpowers/specs/2026-11-26-video-ai-alarm-platform-design.md) |
+| 架构与核心流程 | [`DESIGN.md`](./DESIGN.md)、[`docs/superpowers/specs/2026-11-29-operator-runtime-dag-design.md`](./docs/superpowers/specs/2026-11-29-operator-runtime-dag-design.md) |
 | 表结构、索引、JSONB、S3 存储 | [`docs/design/01-database-and-storage.md`](./docs/design/01-database-and-storage.md) |
 | gRPC `.proto`、REST API、RBAC、WS、MQ、Redis、Webhook | [`docs/design/02-protocols-and-apis.md`](./docs/design/02-protocols-and-apis.md) |
 | Go 目录结构、包隔离、日志、错误、并发与 Lint | [`docs/design/04-go-coding-standards.md`](./docs/design/04-go-coding-standards.md) |
 | Nginx、MediaMTX、Docker Compose、裸机与扩容 | [`docs/design/03-deployment-and-ops.md`](./docs/design/03-deployment-and-ops.md) |
-| 分阶段任务与验收测试 | [`docs/superpowers/plans/2026-11-26-phase1-implementation-plan.md`](./docs/superpowers/plans/2026-11-26-phase1-implementation-plan.md) |
+| 分阶段任务与验收测试 | [`docs/superpowers/plans/2026-11-29-operator-runtime-dag-plan.md`](./docs/superpowers/plans/2026-11-29-operator-runtime-dag-plan.md) |
 
 ---
 
@@ -38,17 +38,17 @@
 - **包隔离规则**：
   - `cmd/*` 仅做配置加载、显式构造函数 DI 组装与优雅停机，严禁写业务逻辑；
   - `internal/domain` 零第三方框架依赖；
-  - 6 个进程业务包（`api`、`scheduler`、`ingest`、`ws`、`notifier`/`evidence`、`agent`）**彼此禁止直接 `import`**（仅允许 `ingest` 调用纯逻辑包 `rules`）。
+  - 6 个进程业务包（`api`、`scheduler`、`ingest`、`ws`、`notifier`/`evidence`、`agent`）**彼此禁止直接 `import`**（允许 `ingest` 调用纯逻辑包 `rules`，允许 `api`/`scheduler` 调用纯逻辑包 `dagcompiler`）。
 - **数据库与协议**：禁止 `AutoMigrate`，全部 DDL 走 `migrations/`（`goose`），查询全部走 `sqlc` 生成，多表写走 `WithTx`；全部 `.proto` 使用 **`buf`** 管理（`buf lint` + `buf breaking` + `buf generate`），禁止手改 `gen/go/`。
 - **日志与错误**：统一用标准库 **`log/slog`**（JSON 结构化日志，禁 `fmt.Println`），禁止日志泄露密码/Token/Secret；对外 HTTP 响应使用 `domain.AppError`，禁止泄露原生 SQL 或堆栈；禁止无理由吞错。
 - **并发与停机**：全链路透传带超时的 `context.Context`；禁止野生 Goroutine（必须由 `errgroup` 或 `Run(ctx)` 托管）；规则引擎状态按 `camera_id` 分片锁避免全局大锁；全进程实现 `SIGINT/SIGTERM` 10s 内优雅停机。
 
 ### 3.2 `web/`（Vue Pure Admin 精简国际版）
 - 基于 `pure-admin-thin`（`i18n` 分支），所有新增界面文案必须同步维护 `web/locales/zh-CN.yaml` 与 `web/locales/en.yaml`。
-- 核心视觉组件（`web/src/components/aegis/WhepPlayer.vue`、`CanvasOverlay.vue`、`RoiEditor.vue`）必须与中后台模板解耦，基于浏览器原生 `RTCPeerConnection`、Canvas 2D 与 SVG 实现；坐标严格采用 `[0.0, 1.0]` 归一化并按 `object-fit: contain` 实际渲染视频矩形换算。
+- 核心视觉组件（`web/src/components/aegis/WhepPlayer.vue`、`CanvasOverlay.vue`、`RoiEditor.vue`、`OperatorParamsForm.vue`、`PipelineDagEditor.vue`）必须与中后台模板解耦，基于浏览器原生 `RTCPeerConnection`、Canvas 2D、SVG 与本地打包的 `@vue-flow/core` 实现；坐标严格采用 `[0.0, 1.0]` 归一化并按 `object-fit: contain` 实际渲染视频矩形换算。
 
-### 3.3 `runtime/`（Python Runtime SDK & Mock）
-- 严格遵守 `backend/api/proto/runtime/v1/runtime.proto`；必须内置租约看门狗（超过 `lease_ttl_seconds` 未收到 `RenewLease` 自动停止拉流与推理释放显存）及无目标空帧心跳（默认每 1s）。
+### 3.3 `runtime/`（Unified Operator Runtime & Built-in Operators）
+- 严格遵守 `backend/api/proto/runtime/v1/runtime.proto` 与标准算子包规范（`.aegisop.tar.gz` + `operator.yaml` + `params_schema`）；单机唯一常驻 Unified Operator Runtime 统一管理算子池（`aegis_op_<version_id>` 隔离命名空间 + 显存记账 + 引用计数安全卸载）、单路摄像头共享解码 `StreamPool` 与零中断热更新 `PipelineManager`；内置租约看门狗（超过 `lease_ttl_seconds` 未收到 `RenewLease` 自动停止拉流与推理释放显存）及无目标空帧心跳（默认每 1s）。
 
 ---
 
@@ -58,9 +58,9 @@
 - **后端验证命令**（在 `backend/` 下）：
   - 改 `.proto` 后：`make proto`（含 `buf lint` & `buf breaking`）
   - 改 SQL 后：`make sqlc`
-  - 提交前必跑：`make lint && make test`（`go test -race ./...`）
+  - 提交前必跑：`make lint && make test`（Pure Go `CGO_ENABLED=0 go build ./cmd/...`）
 - **前端验证命令**：
   - 提交前必跑：`pnpm --dir web typecheck && pnpm --dir web test:unit && pnpm --dir web build`
-- **Python SDK 验证命令**：
-  - 提交前必跑：`pytest runtime/python-sdk/tests -v`
+- **Python Unified Runtime 验证命令**：
+  - 提交前必跑：`pytest runtime/unified-runtime/tests -v`
 - **架构变更同步**：任何新增表、变更协议、增减进程或修改中间件拓扑的 PR，必须同步更新 `DESIGN.md` 与 `docs/design/` 中对应文档。
