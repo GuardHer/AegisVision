@@ -110,6 +110,33 @@ func (r *PostgresRepo) UpdateNodeOperatorState(ctx context.Context, nodeID, oper
 	})
 }
 
+// ReconcileNodeOperators reconciles node_operator_deployments against the live set of loaded operators
+// reported by a healthy runtime:
+// 1. Operators with desired_state='unloaded' that are no longer loaded transition to actual_state='unloaded'.
+// 2. Operators with desired_state='loaded' & actual_state='loaded' that vanished (e.g. runtime restart)
+//    transition back to actual_state='pending' so the scheduler re-deploys them.
+func (r *PostgresRepo) ReconcileNodeOperators(ctx context.Context, nodeID string, loadedVersionIDs []string) error {
+	if nodeID == "" {
+		return nil
+	}
+	ids := make([]uuid.UUID, 0, len(loadedVersionIDs))
+	for _, raw := range loadedVersionIDs {
+		if id, err := uuid.Parse(raw); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	if err := r.store.Queries().ReconcileMissingUnloadedOperators(ctx, sqlcgen.ReconcileMissingUnloadedOperatorsParams{
+		NodeID:  nodeID,
+		Column2: ids,
+	}); err != nil {
+		return err
+	}
+	return r.store.Queries().ReconcileMissingLoadedOperators(ctx, sqlcgen.ReconcileMissingLoadedOperatorsParams{
+		NodeID:  nodeID,
+		Column2: ids,
+	})
+}
+
 // UpdateTaskState updates camera_pipeline_tasks.actual_state and error_message.
 func (r *PostgresRepo) UpdateTaskState(ctx context.Context, taskID, actualState, errMsg string) error {
 	id, err := uuid.Parse(taskID)

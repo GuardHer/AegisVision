@@ -4,6 +4,8 @@ import ElementPlus from "element-plus";
 
 const zhDict: Record<string, string> = {
   "aegis.enums.nodeStatus.online": "在线",
+  "aegis.enums.runtimeStatus.ready": "就绪",
+  "aegis.enums.runtimeStatus.offline": "离线",
   "aegis.enums.accelerator.cuda": "NVIDIA CUDA",
   "aegis.enums.deployState.loaded": "已就绪",
   "aegis.enums.pipelineState.running": "运行中",
@@ -51,7 +53,8 @@ describe("Nodes & Single-Camera Pipeline Tasks View", () => {
           accelerator: "cuda",
           gpu_model: "NVIDIA L4",
           cuda_version: "12.4",
-          runtime_api_version: "1",
+          runtime_api_version: "1.0",
+          runtime_status: "ready",
           vram_total_mb: 24576,
           vram_used_mb: 4096,
           vram_free_mb: 20480,
@@ -129,6 +132,10 @@ describe("Nodes & Single-Camera Pipeline Tasks View", () => {
     expect(text).toContain("NVIDIA L4");
     expect(text).toContain("3 / 16");
     expect(text).toContain("4096");
+    expect(text).toContain("API v1.0");
+    const rtBadge = wrapper.find("[data-testid='runtime-status-gpu-node-01']");
+    expect(rtBadge.exists()).toBe(true);
+    expect(rtBadge.text()).toContain("就绪");
 
     const sw = wrapper.findComponent({ name: "ElSwitch" });
     expect(sw.exists()).toBe(true);

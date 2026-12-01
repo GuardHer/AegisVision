@@ -49,8 +49,11 @@ type Querier interface {
 	DeleteCameraPipeline(ctx context.Context, cameraID uuid.UUID) error
 	DeleteCameraROI(ctx context.Context, id uuid.UUID) error
 	DeleteCameraRule(ctx context.Context, id uuid.UUID) error
+	DeleteDeploymentsByOperatorVersion(ctx context.Context, operatorVersionID uuid.UUID) error
 	DeleteMonitorPreset(ctx context.Context, id uuid.UUID) error
+	DeleteNodeOperatorDeployment(ctx context.Context, arg DeleteNodeOperatorDeploymentParams) error
 	DeleteOperator(ctx context.Context, id uuid.UUID) error
+	DeleteOperatorVersion(ctx context.Context, id uuid.UUID) error
 	DeleteUser(ctx context.Context, id uuid.UUID) error
 	DeleteUserZonesByUser(ctx context.Context, userID uuid.UUID) error
 	DeleteZone(ctx context.Context, id uuid.UUID) error
@@ -113,8 +116,10 @@ type Querier interface {
 	ListCameraROIsByCamera(ctx context.Context, cameraID uuid.UUID) ([]CameraRoi, error)
 	ListCameras(ctx context.Context) ([]Camera, error)
 	ListCamerasUsingOperatorOnNode(ctx context.Context, arg ListCamerasUsingOperatorOnNodeParams) ([]ListCamerasUsingOperatorOnNodeRow, error)
+	ListCamerasUsingOperatorVersion(ctx context.Context, dollar_1 []uuid.UUID) ([]ListCamerasUsingOperatorVersionRow, error)
 	ListChannelsByRule(ctx context.Context, ruleID uuid.UUID) ([]AlarmChannel, error)
 	ListDeliveriesByAlarm(ctx context.Context, alarmID uuid.UUID) ([]AlarmDelivery, error)
+	ListDeploymentsByOperatorVersion(ctx context.Context, operatorVersionID uuid.UUID) ([]ListDeploymentsByOperatorVersionRow, error)
 	ListEnabledAlarmChannels(ctx context.Context) ([]AlarmChannel, error)
 	ListEnabledCameraPipelines(ctx context.Context) ([]CameraPipeline, error)
 	ListEnabledCameras(ctx context.Context) ([]Camera, error)
@@ -133,6 +138,8 @@ type Querier interface {
 	ListUserZoneIDs(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error)
 	ListUsers(ctx context.Context) ([]User, error)
 	ListZones(ctx context.Context) ([]Zone, error)
+	ReconcileMissingLoadedOperators(ctx context.Context, arg ReconcileMissingLoadedOperatorsParams) error
+	ReconcileMissingUnloadedOperators(ctx context.Context, arg ReconcileMissingUnloadedOperatorsParams) error
 	RequestNodeOperatorUnload(ctx context.Context, arg RequestNodeOperatorUnloadParams) (NodeOperatorDeployment, error)
 	ResetCameraPipelineTaskForReschedule(ctx context.Context, id uuid.UUID) (CameraPipelineTask, error)
 	RevokeAllUserRefreshTokens(ctx context.Context, userID uuid.UUID) error

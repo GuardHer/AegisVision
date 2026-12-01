@@ -165,6 +165,11 @@ export function formatNodeStatus(status: string | null | undefined, t?: Translat
   return formatEnum("nodeStatus", status, t);
 }
 
+/** 推理 Runtime 状态: ready / offline / degraded */
+export function formatRuntimeStatus(status: string | null | undefined, t?: TranslateFn): string {
+  return formatEnum("runtimeStatus", status || "offline", t);
+}
+
 /** 算子角色: base_ai / task_ai / logic */
 export function formatOperatorRole(role: string | null | undefined, t?: TranslateFn): string {
   return formatEnum("operatorRole", role, t);

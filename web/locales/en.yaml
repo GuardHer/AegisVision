@@ -181,6 +181,10 @@ aegis:
       online: Online
       offline: Offline
       draining: Draining
+    runtimeStatus:
+      ready: Ready
+      offline: Offline
+      degraded: Degraded
     taskState:
       running: Running
       starting: Starting
@@ -693,6 +697,9 @@ aegis:
     hostname: Hostname
     ipAddr: IP Address
     hardwareProfile: Hardware & Runtime
+    agentStatus: Agent Status
+    runtimeStatus: Runtime Status
+    runtimeOfflineHint: Agent is online, but local Runtime is offline. Check the Unified Operator Runtime process.
     vramLedger: VRAM Used / Reserved / Free
     streamLoad: Video Streams
     autoDeploy: Auto-Deploy Operators

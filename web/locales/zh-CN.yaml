@@ -181,6 +181,10 @@ aegis:
       online: 在线
       offline: 离线
       draining: 排水维护中
+    runtimeStatus:
+      ready: 就绪
+      offline: 离线
+      degraded: 降级
     taskState:
       running: 运行中
       starting: 启动中
@@ -693,6 +697,9 @@ aegis:
     hostname: 主机名
     ipAddr: 内网 IP
     hardwareProfile: 硬件与 Runtime
+    agentStatus: Agent 状态
+    runtimeStatus: Runtime 状态
+    runtimeOfflineHint: Agent 已在线，但本地 Runtime 未就绪，请检查 Unified Operator Runtime 进程
     vramLedger: 显存使用 / 预留 / 空闲
     streamLoad: 视频流路数
     autoDeploy: 自动按需部署算子

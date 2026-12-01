@@ -25,7 +25,8 @@ import {
   formatDeployState,
   formatNodeStatus,
   formatOperatorRole,
-  formatPipelineState
+  formatPipelineState,
+  formatRuntimeStatus
 } from "@/utils/aegisLabels";
 
 defineOptions({ name: "AegisNodes" });
@@ -69,6 +70,12 @@ function nodeStatusType(status: string): "success" | "warning" | "danger" | "inf
   if (status === "draining") return "warning";
   if (status === "offline") return "danger";
   return "info";
+}
+
+function runtimeStatusType(status?: string): "success" | "warning" | "danger" | "info" {
+  if (status === "ready") return "success";
+  if (status === "degraded") return "warning";
+  return "danger";
 }
 
 function pipelineStateType(state: string): "success" | "warning" | "danger" | "info" {
@@ -325,11 +332,42 @@ onMounted(loadData);
               </template>
             </el-table-column>
 
-            <el-table-column :label="t('aegis.common.status')" width="110" align="center">
+            <el-table-column :label="t('aegis.nodes.agentStatus')" width="110" align="center">
               <template #default="{ row }">
                 <el-tag :type="nodeStatusType(row.status)" size="small">
                   {{ formatNodeStatus(row.status, t) }}
                 </el-tag>
+              </template>
+            </el-table-column>
+
+            <el-table-column :label="t('aegis.nodes.runtimeStatus')" width="145" align="center">
+              <template #default="{ row }">
+                <div class="flex flex-col items-center gap-0.5">
+                  <el-tooltip
+                    v-if="row.status === 'online' && row.runtime_status !== 'ready'"
+                    :content="t('aegis.nodes.runtimeOfflineHint')"
+                    placement="top"
+                  >
+                    <el-tag
+                      :type="runtimeStatusType(row.runtime_status)"
+                      size="small"
+                      :data-testid="`runtime-status-${row.node_id}`"
+                    >
+                      {{ formatRuntimeStatus(row.runtime_status, t) }}
+                    </el-tag>
+                  </el-tooltip>
+                  <el-tag
+                    v-else
+                    :type="runtimeStatusType(row.runtime_status)"
+                    size="small"
+                    :data-testid="`runtime-status-${row.node_id}`"
+                  >
+                    {{ formatRuntimeStatus(row.runtime_status, t) }}
+                  </el-tag>
+                  <span v-if="row.runtime_api_version" class="text-[11px] text-gray-400">
+                    API v{{ row.runtime_api_version }}
+                  </span>
+                </div>
               </template>
             </el-table-column>
 

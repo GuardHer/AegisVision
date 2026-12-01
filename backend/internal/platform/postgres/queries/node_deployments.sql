@@ -67,3 +67,44 @@ SELECT
     COUNT(*) FILTER (WHERE desired_state = 'loaded')::bigint AS desired_nodes
 FROM node_operator_deployments
 GROUP BY operator_version_id;
+
+-- name: DeleteNodeOperatorDeployment :exec
+DELETE FROM node_operator_deployments
+WHERE node_id = $1 AND operator_version_id = $2;
+
+-- name: ListDeploymentsByOperatorVersion :many
+SELECT
+    d.*,
+    n.status AS node_status,
+    n.runtime_status AS node_runtime_status
+FROM node_operator_deployments d
+JOIN agent_nodes n ON n.node_id = d.node_id
+WHERE d.operator_version_id = $1;
+
+-- name: DeleteDeploymentsByOperatorVersion :exec
+DELETE FROM node_operator_deployments
+WHERE operator_version_id = $1;
+
+-- name: ReconcileMissingUnloadedOperators :exec
+UPDATE node_operator_deployments
+SET actual_state = 'unloaded',
+    ref_count = 0,
+    actual_vram_mb = 0,
+    error_message = '',
+    updated_at = NOW()
+WHERE node_id = $1
+  AND desired_state = 'unloaded'
+  AND actual_state != 'unloaded'
+  AND NOT (operator_version_id = ANY($2::uuid[]));
+
+-- name: ReconcileMissingLoadedOperators :exec
+UPDATE node_operator_deployments
+SET actual_state = 'pending',
+    ref_count = 0,
+    actual_vram_mb = 0,
+    error_message = 'runtime restarted; pending re-deploy',
+    updated_at = NOW()
+WHERE node_id = $1
+  AND desired_state = 'loaded'
+  AND actual_state = 'loaded'
+  AND NOT (operator_version_id = ANY($2::uuid[]));

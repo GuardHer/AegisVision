@@ -139,6 +139,15 @@ func (q *Queries) DeleteOperator(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const deleteOperatorVersion = `-- name: DeleteOperatorVersion :exec
+DELETE FROM operator_versions WHERE id = $1
+`
+
+func (q *Queries) DeleteOperatorVersion(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteOperatorVersion, id)
+	return err
+}
+
 const getOperatorByID = `-- name: GetOperatorByID :one
 SELECT id, operator_key, name, role, category, description, supported_labels, io_spec, depends_on, created_at, updated_at FROM operators WHERE id = $1
 `
@@ -293,6 +302,38 @@ func (q *Queries) ListAllOperatorVersions(ctx context.Context) ([]OperatorVersio
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCamerasUsingOperatorVersion = `-- name: ListCamerasUsingOperatorVersion :many
+SELECT c.id AS camera_id, c.name AS camera_name
+FROM camera_pipelines p
+JOIN cameras c ON c.id = p.camera_id
+WHERE p.required_operator_version_ids @> $1::uuid[]
+`
+
+type ListCamerasUsingOperatorVersionRow struct {
+	CameraID   uuid.UUID `json:"camera_id"`
+	CameraName string    `json:"camera_name"`
+}
+
+func (q *Queries) ListCamerasUsingOperatorVersion(ctx context.Context, dollar_1 []uuid.UUID) ([]ListCamerasUsingOperatorVersionRow, error) {
+	rows, err := q.db.Query(ctx, listCamerasUsingOperatorVersion, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCamerasUsingOperatorVersionRow{}
+	for rows.Next() {
+		var i ListCamerasUsingOperatorVersionRow
+		if err := rows.Scan(&i.CameraID, &i.CameraName); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

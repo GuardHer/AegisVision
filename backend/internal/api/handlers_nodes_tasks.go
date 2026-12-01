@@ -276,6 +276,27 @@ func (h *NodesTasksHandler) UnloadNodeOperator(c *gin.Context) {
 		return
 	}
 
+	node, nodeErr := h.store.Queries().GetAgentNodeByID(ctx, nodeID)
+	nodeReady := nodeErr == nil && node.Status == domain.NodeStatusOnline && node.RuntimeStatus == "ready"
+	notActivelyLoaded := dep.ActualState == domain.DeployStatePending ||
+		dep.ActualState == domain.DeployStateDownloading ||
+		dep.ActualState == domain.DeployStateFailed ||
+		dep.ActualState == domain.DeployStateUnloaded
+
+	if !nodeReady || notActivelyLoaded {
+		if delErr := h.store.Queries().DeleteNodeOperatorDeployment(ctx, sqlcgen.DeleteNodeOperatorDeploymentParams{
+			NodeID:            nodeID,
+			OperatorVersionID: verID,
+		}); delErr != nil {
+			respondErr(c, delErr)
+			return
+		}
+		emitConfigEvent(ctx, h.pub, h.log, "node_deployment", "unload", nodeID)
+		recordAudit(c, h.store, h.log, "node.unload_operator", "node", nodeID, "Removed non-active operator deployment "+verID.String(), nil)
+		respondOK(c, gin.H{"unloaded": true, "removed": true, "node_id": nodeID, "operator_version_id": verID})
+		return
+	}
+
 	updated, err := h.store.Queries().RequestNodeOperatorUnload(ctx, sqlcgen.RequestNodeOperatorUnloadParams{
 		NodeID:            nodeID,
 		OperatorVersionID: verID,

@@ -238,3 +238,88 @@ func TestNodeAgent_DeployOperatorAndUpsertPipelineAndOfflineBufferSplit(t *testi
 		t.Fatalf("expected strictly 1 abnormal frame buffered offline, got %d", len(buffered))
 	}
 }
+
+func TestUnifiedRuntimeClientReconnectsAndReplaysAfterRestart(t *testing.T) {
+	// Start runtime instance #1 on a fixed local TCP port.
+	lis1, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen 1: %v", err)
+	}
+	addr := lis1.Addr().String()
+	fake1 := newFakeUnifiedRuntimeServer()
+	srv1 := grpc.NewServer()
+	runtimev1.RegisterUnifiedOperatorRuntimeServer(srv1, fake1)
+	go func() { _ = srv1.Serve(lis1) }()
+
+	cache, err := NewOperatorCache(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewOperatorCache: %v", err)
+	}
+	rtClient := NewUnifiedRuntimeClient(addr, cache, nil)
+	defer rtClient.Close()
+
+	readyCh := make(chan struct{}, 4)
+	rtClient.SetOnReadyHandler(func() {
+		select {
+		case readyCh <- struct{}{}:
+		default:
+		}
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	rtClient.StartResultStream(ctx)
+
+	// Wait for initial connection.
+	select {
+	case <-readyCh:
+	case <-time.After(4 * time.Second):
+		t.Fatal("timed out waiting for initial runtime ready")
+	}
+
+	// Register a pipeline & desired operator on instance #1.
+	rtClient.mu.Lock()
+	rtClient.desiredOps["ver-op-1"] = "/tmp/op1"
+	rtClient.mu.Unlock()
+	if err := rtClient.UpsertPipeline(ctx, &agentv1.UpsertPipelineCommand{
+		TaskId:         "task-1",
+		CameraId:       "cam-1",
+		StreamUrl:      "rtsp://127.0.0.1/cam1",
+		StreamProtocol: "rtsp",
+		LeaseId:        "lease-1",
+		Dag:            &agentv1.PipelineDAGSpec{TargetFps: 5},
+	}); err != nil {
+		t.Fatalf("UpsertPipeline on instance 1: %v", err)
+	}
+
+	// Stop runtime instance #1 to simulate crash/restart.
+	srv1.Stop()
+	_ = lis1.Close()
+
+	// Wait briefly, then start a brand-new runtime instance #2 on the exact same address.
+	time.Sleep(300 * time.Millisecond)
+	lis2, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Fatalf("listen 2 on %s: %v", addr, err)
+	}
+	fake2 := newFakeUnifiedRuntimeServer()
+	srv2 := grpc.NewServer()
+	runtimev1.RegisterUnifiedOperatorRuntimeServer(srv2, fake2)
+	go func() { _ = srv2.Serve(lis2) }()
+	defer srv2.Stop()
+
+	// Expect automatic reconnect + onReady callback + replay of desiredOps and activePipes on instance #2.
+	select {
+	case <-readyCh:
+	case <-time.After(6 * time.Second):
+		t.Fatal("timed out waiting for reconnect after runtime restart")
+	}
+
+	fake2.mu.Lock()
+	_, opReplayed := fake2.loadedOps["ver-op-1"]
+	_, pipeReplayed := fake2.pipelines["cam-1"]
+	fake2.mu.Unlock()
+	if !opReplayed || !pipeReplayed {
+		t.Fatalf("expected operator and pipeline replayed after restart; op=%v pipe=%v", opReplayed, pipeReplayed)
+	}
+}

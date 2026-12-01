@@ -400,6 +400,7 @@ export interface AgentNodeItem {
   gpu_model: string;
   cuda_version: string;
   runtime_api_version: string;
+  runtime_status?: "ready" | "offline" | "degraded" | string;
   vram_total_mb: number;
   vram_used_mb: number;
   vram_free_mb: number;

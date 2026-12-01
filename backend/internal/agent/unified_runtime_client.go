@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/keepalive"
 
 	agentv1 "aegisvision/backend/gen/go/agent/v1"
 	runtimev1 "aegisvision/backend/gen/go/runtime/v1"
@@ -30,6 +32,7 @@ type UnifiedRuntimeClient struct {
 	conn           *grpc.ClientConn
 	client         runtimev1.UnifiedOperatorRuntimeClient
 	handler        ResultHandler
+	onReady        func()
 	desiredOps     map[string]string // operator_version_id -> local package_dir
 	activePipes    map[string]*runtimev1.UpsertPipelineRequest
 	pipeStates     map[string]*agentv1.RunningPipelineStatus
@@ -60,6 +63,14 @@ func (c *UnifiedRuntimeClient) SetResultHandler(h ResultHandler) {
 	c.mu.Unlock()
 }
 
+// SetOnReadyHandler registers a callback invoked whenever the local runtime transitions to ready
+// (including initial connect after Agent startup and reconnect after Runtime restart).
+func (c *UnifiedRuntimeClient) SetOnReadyHandler(fn func()) {
+	c.mu.Lock()
+	c.onReady = fn
+	c.mu.Unlock()
+}
+
 func (c *UnifiedRuntimeClient) ensureClient() (runtimev1.UnifiedOperatorRuntimeClient, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -69,13 +80,42 @@ func (c *UnifiedRuntimeClient) ensureClient() (runtimev1.UnifiedOperatorRuntimeC
 	if c.addr == "" {
 		return nil, fmt.Errorf("runtime_addr is empty")
 	}
-	conn, err := grpc.NewClient(c.addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(
+		c.addr,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithConnectParams(grpc.ConnectParams{
+			Backoff: backoff.Config{
+				BaseDelay:  500 * time.Millisecond,
+				Multiplier: 1.5,
+				Jitter:     0.2,
+				MaxDelay:   3 * time.Second,
+			},
+			MinConnectTimeout: 2 * time.Second,
+		}),
+		grpc.WithKeepaliveParams(keepalive.ClientParameters{
+			Time:                10 * time.Second,
+			Timeout:             3 * time.Second,
+			PermitWithoutStream: true,
+		}),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("dial unified runtime %q: %w", c.addr, err)
 	}
 	c.conn = conn
 	c.client = runtimev1.NewUnifiedOperatorRuntimeClient(conn)
 	return c.client, nil
+}
+
+// resetClient tears down a broken gRPC channel so the next probe immediately dials fresh.
+func (c *UnifiedRuntimeClient) resetClient() {
+	c.mu.Lock()
+	conn := c.conn
+	c.conn = nil
+	c.client = nil
+	c.mu.Unlock()
+	if conn != nil {
+		_ = conn.Close()
+	}
 }
 
 // StartResultStream launches a background goroutine pumping StreamResults with reconnect & replay.
@@ -113,26 +153,35 @@ func (c *UnifiedRuntimeClient) pumpResults(ctx context.Context) {
 		hCancel()
 		if err != nil || !health.GetReady() {
 			c.setHealthy(false)
+			c.resetClient()
 			select {
 			case <-ctx.Done():
 				return
 			case <-time.After(backoff):
 			}
-			if backoff < 10*time.Second {
-				backoff *= 2
+			if backoff < 3*time.Second {
+				backoff += 500 * time.Millisecond
 			}
 			continue
 		}
 
 		wasUnhealthy := !c.setHealthy(true)
 		if wasUnhealthy {
+			c.log.Info("connected to local unified runtime", "addr", c.addr)
 			c.replayDesiredState(ctx, cli)
+			c.mu.Lock()
+			cb := c.onReady
+			c.mu.Unlock()
+			if cb != nil {
+				cb()
+			}
 		}
 		backoff = time.Second
 
 		stream, err := cli.StreamResults(ctx, &runtimev1.StreamResultsRequest{})
 		if err != nil {
 			c.setHealthy(false)
+			c.resetClient()
 			select {
 			case <-ctx.Done():
 				return
@@ -148,6 +197,7 @@ func (c *UnifiedRuntimeClient) pumpResults(ctx context.Context) {
 					c.log.Warn("unified runtime StreamResults ended", "err", err)
 				}
 				c.setHealthy(false)
+				c.resetClient()
 				break
 			}
 			c.mu.Lock()

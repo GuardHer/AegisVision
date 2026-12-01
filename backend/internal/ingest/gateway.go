@@ -172,8 +172,17 @@ func (g *Gateway) ControlStream(stream grpc.BidiStreamingServer[agentv1.AgentUps
 				}); err != nil {
 					g.log.Warn("upsert agent node failed", "node_id", reg.GetNodeId(), "err", err)
 				}
+				loadedIDs := make([]string, 0, len(reg.GetLoadedOperators()))
 				for _, op := range reg.GetLoadedOperators() {
+					loadedIDs = append(loadedIDs, op.GetOperatorVersionId())
 					_ = g.repo.UpdateNodeOperatorState(ctx, reg.GetNodeId(), op.GetOperatorVersionId(), op.GetState(), int(op.GetRefCount()), int(op.GetActualVramMb()), op.GetErrorMessage())
+				}
+				if reg.GetRuntimeStatus() == "ready" {
+					if rec, ok := g.repo.(interface {
+						ReconcileNodeOperators(ctx context.Context, nodeID string, loadedVersionIDs []string) error
+					}); ok {
+						_ = rec.ReconcileNodeOperators(ctx, reg.GetNodeId(), loadedIDs)
+					}
 				}
 			}
 			if g.redis != nil && reg.GetNodeId() != "" {
@@ -213,8 +222,17 @@ func (g *Gateway) ControlStream(stream grpc.BidiStreamingServer[agentv1.AgentUps
 					RuntimeStatus:  hb.GetRuntimeStatus(),
 					Meta:           metaBytes,
 				})
+				loadedIDs := make([]string, 0, len(hb.GetLoadedOperators()))
 				for _, op := range hb.GetLoadedOperators() {
+					loadedIDs = append(loadedIDs, op.GetOperatorVersionId())
 					_ = g.repo.UpdateNodeOperatorState(ctx, hb.GetNodeId(), op.GetOperatorVersionId(), op.GetState(), int(op.GetRefCount()), int(op.GetActualVramMb()), op.GetErrorMessage())
+				}
+				if hb.GetRuntimeStatus() == "ready" {
+					if rec, ok := g.repo.(interface {
+						ReconcileNodeOperators(ctx context.Context, nodeID string, loadedVersionIDs []string) error
+					}); ok {
+						_ = rec.ReconcileNodeOperators(ctx, hb.GetNodeId(), loadedIDs)
+					}
 				}
 				for _, pipe := range hb.GetRunningPipelines() {
 					_ = g.repo.UpdateTaskState(ctx, pipe.GetTaskId(), pipe.GetActualState(), pipe.GetErrorMessage())

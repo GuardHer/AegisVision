@@ -13,7 +13,9 @@ import (
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/metadata"
 
 	agentv1 "aegisvision/backend/gen/go/agent/v1"
@@ -51,8 +53,9 @@ type NodeAgent struct {
 	buffer            *LocalBuffer
 	log               *slog.Logger
 
-	online atomic.Bool
-	liveCh chan *agentv1.DetectionFrame
+	online         atomic.Bool
+	liveCh         chan *agentv1.DetectionFrame
+	runtimeReadyCh chan struct{}
 
 	cmdMu sync.Mutex
 }
@@ -84,11 +87,20 @@ func NewNodeAgent(deps NodeAgentDeps) *NodeAgent {
 		buffer:            deps.Buffer,
 		log:               deps.Logger,
 		liveCh:            make(chan *agentv1.DetectionFrame, 64),
+		runtimeReadyCh:    make(chan struct{}, 1),
 	}
 	if na.runtimeClient != nil {
 		na.runtimeClient.SetResultHandler(na.HandleRuntimeResult)
+		na.runtimeClient.SetOnReadyHandler(na.notifyRuntimeReady)
 	}
 	return na
+}
+
+func (a *NodeAgent) notifyRuntimeReady() {
+	select {
+	case a.runtimeReadyCh <- struct{}{}:
+	default:
+	}
 }
 
 // HandleRuntimeResult applies strict split-forwarding:
@@ -242,21 +254,24 @@ func (a *NodeAgent) Run(ctx context.Context) error {
 	if a.runtimeClient != nil {
 		a.runtimeClient.StartResultStream(ctx)
 	}
-	backoff := time.Second
+	backoffDelay := time.Second
 	for {
 		err := a.runSession(ctx)
-		a.online.Store(false)
+		wasOnline := a.online.Swap(false)
+		if wasOnline {
+			backoffDelay = time.Second
+		}
 		if ctx.Err() != nil {
 			return nil
 		}
-		a.log.Warn("agent session disconnected; reconnecting", "backoff", backoff, "err", err)
+		a.log.Warn("agent session disconnected; reconnecting", "backoff", backoffDelay, "err", err)
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-time.After(backoff):
+		case <-time.After(backoffDelay):
 		}
-		if backoff < 15*time.Second {
-			backoff *= 2
+		if backoffDelay < 10*time.Second {
+			backoffDelay *= 2
 		}
 	}
 }
@@ -305,7 +320,24 @@ func (a *NodeAgent) buildHardwareAndOperators(ctx context.Context) (*agentv1.Nod
 }
 
 func (a *NodeAgent) runSession(ctx context.Context) error {
-	conn, err := grpc.NewClient(a.ingestAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(
+		a.ingestAddr,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithConnectParams(grpc.ConnectParams{
+			Backoff: backoff.Config{
+				BaseDelay:  500 * time.Millisecond,
+				Multiplier: 1.5,
+				Jitter:     0.2,
+				MaxDelay:   5 * time.Second,
+			},
+			MinConnectTimeout: 3 * time.Second,
+		}),
+		grpc.WithKeepaliveParams(keepalive.ClientParameters{
+			Time:                15 * time.Second,
+			Timeout:             5 * time.Second,
+			PermitWithoutStream: true,
+		}),
+	)
 	if err != nil {
 		return fmt.Errorf("dial ingest %q: %w", a.ingestAddr, err)
 	}
@@ -321,20 +353,35 @@ func (a *NodeAgent) runSession(ctx context.Context) error {
 		return fmt.Errorf("open ControlStream: %w", err)
 	}
 
-	hw, loadedOps, rtStatus := a.buildHardwareAndOperators(sessionCtx)
-	if err := ctrl.Send(&agentv1.AgentUpstream{
-		Payload: &agentv1.AgentUpstream_Register{
-			Register: &agentv1.RegisterRequest{
-				NodeId:          a.nodeID,
-				Hostname:        a.hostname,
-				IpAddr:          a.ipAddr,
-				AgentVersion:    a.agentVersion,
-				Hardware:        hw,
-				LoadedOperators: loadedOps,
-				RuntimeStatus:   rtStatus,
+	var sendMu sync.Mutex
+	sendUpstream := func(msg *agentv1.AgentUpstream) error {
+		sendMu.Lock()
+		defer sendMu.Unlock()
+		return ctrl.Send(msg)
+	}
+
+	sendRegister := func() (string, error) {
+		hw, loadedOps, rtStatus := a.buildHardwareAndOperators(sessionCtx)
+		if err := sendUpstream(&agentv1.AgentUpstream{
+			Payload: &agentv1.AgentUpstream_Register{
+				Register: &agentv1.RegisterRequest{
+					NodeId:          a.nodeID,
+					Hostname:        a.hostname,
+					IpAddr:          a.ipAddr,
+					AgentVersion:    a.agentVersion,
+					Hardware:        hw,
+					LoadedOperators: loadedOps,
+					RuntimeStatus:   rtStatus,
+				},
 			},
-		},
-	}); err != nil {
+		}); err != nil {
+			return rtStatus, err
+		}
+		return rtStatus, nil
+	}
+
+	rtStatus, err := sendRegister()
+	if err != nil {
 		return fmt.Errorf("send RegisterRequest: %w", err)
 	}
 
@@ -347,26 +394,35 @@ func (a *NodeAgent) runSession(ctx context.Context) error {
 		}
 	}()
 
-	var sendMu sync.Mutex
-	sendUpstream := func(msg *agentv1.AgentUpstream) error {
-		sendMu.Lock()
-		defer sendMu.Unlock()
-		return ctrl.Send(msg)
-	}
-
 	errCh := make(chan error, 3)
 
-	// Heartbeat loop
+	// Heartbeat & runtime-ready re-register loop
 	go func() {
 		ticker := time.NewTicker(a.heartbeatInterval)
 		defer ticker.Stop()
+		lastRuntimeStatus := rtStatus
 		for {
 			select {
 			case <-sessionCtx.Done():
 				return
+			case <-a.runtimeReadyCh:
+				newStatus, regErr := sendRegister()
+				if regErr != nil {
+					errCh <- fmt.Errorf("re-register after runtime ready: %w", regErr)
+					return
+				}
+				lastRuntimeStatus = newStatus
+				a.log.Info("re-registered node after runtime became ready", "node_id", a.nodeID, "runtime_status", newStatus)
 			case <-ticker.C:
 				metrics := CollectHostMetrics(sessionCtx)
 				hwSnap, opsSnap, statusSnap := a.buildHardwareAndOperators(sessionCtx)
+				if statusSnap == "ready" && lastRuntimeStatus != "ready" {
+					if _, regErr := sendRegister(); regErr != nil {
+						errCh <- fmt.Errorf("re-register on runtime recovery: %w", regErr)
+						return
+					}
+				}
+				lastRuntimeStatus = statusSnap
 				if metrics.GetVramTotalMb() == 0 && hwSnap.GetVramTotalMb() > 0 {
 					metrics.VramTotalMb = hwSnap.GetVramTotalMb()
 					metrics.VramFreeMb = hwSnap.GetVramFreeMb()

@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -194,18 +195,120 @@ func (h *OperatorsHandler) UpdateOperator(c *gin.Context) {
 	respondOK(c, item)
 }
 
-// DeleteOperator deletes an operator (restricted if versions exist).
+func (h *OperatorsHandler) checkVersionDeletable(ctx context.Context, verID uuid.UUID) error {
+	cams, err := h.store.Queries().ListCamerasUsingOperatorVersion(ctx, []uuid.UUID{verID})
+	if err != nil {
+		return err
+	}
+	if len(cams) > 0 {
+		names := make([]string, 0, len(cams))
+		for _, cm := range cams {
+			names = append(names, cm.CameraName)
+		}
+		return domain.NewConflictError(
+			fmt.Sprintf("operator version is still used by camera pipelines: [%s]", strings.Join(names, ", ")),
+			nil,
+		)
+	}
+	deps, err := h.store.Queries().ListDeploymentsByOperatorVersion(ctx, verID)
+	if err != nil {
+		return err
+	}
+	activeNodes := make([]string, 0)
+	for _, d := range deps {
+		nodeReady := d.NodeStatus == domain.NodeStatusOnline && d.NodeRuntimeStatus == "ready"
+		activelyLoaded := d.ActualState == domain.DeployStateLoaded ||
+			d.ActualState == domain.DeployStateLoading ||
+			d.ActualState == domain.DeployStateDownloading
+		if nodeReady && activelyLoaded {
+			activeNodes = append(activeNodes, d.NodeID)
+		}
+	}
+	if len(activeNodes) > 0 {
+		return domain.NewConflictError(
+			fmt.Sprintf("operator version is still loaded on online nodes: [%s]; please unload it first", strings.Join(activeNodes, ", ")),
+			nil,
+		)
+	}
+	return nil
+}
+
+// DeleteOperator deletes an operator and its unused versions/unloaded deployment records.
 func (h *OperatorsHandler) DeleteOperator(c *gin.Context) {
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		respondErr(c, domain.NewInvalidArgumentError("invalid operator id", err))
 		return
 	}
-	if err := h.store.Queries().DeleteOperator(c.Request.Context(), id); err != nil {
+	ctx := c.Request.Context()
+	versions, err := h.store.Queries().ListOperatorVersionsByOperator(ctx, id)
+	if err != nil {
 		respondErr(c, err)
 		return
 	}
+	for _, v := range versions {
+		if cErr := h.checkVersionDeletable(ctx, v.ID); cErr != nil {
+			respondErr(c, cErr)
+			return
+		}
+	}
+	if err := h.store.WithTx(ctx, func(q *sqlcgen.Queries) error {
+		for _, v := range versions {
+			if dErr := q.DeleteDeploymentsByOperatorVersion(ctx, v.ID); dErr != nil {
+				return dErr
+			}
+			if dErr := q.DeleteOperatorVersion(ctx, v.ID); dErr != nil {
+				return dErr
+			}
+		}
+		return q.DeleteOperator(ctx, id)
+	}); err != nil {
+		respondErr(c, err)
+		return
+	}
+	if h.storage != nil {
+		for _, v := range versions {
+			if v.ArtifactObjectKey != "" {
+				_ = h.storage.DeleteObject(ctx, v.ArtifactObjectKey)
+			}
+		}
+	}
+	emitConfigEvent(ctx, h.pub, h.log, "operator", "deleted", id.String())
 	recordAudit(c, h.store, h.log, "operator.delete", "operator", id.String(), "Deleted operator", nil)
+	respondOK(c, gin.H{"deleted": true})
+}
+
+// DeleteVersion deletes a single operator version if no camera pipeline or active online node uses it.
+func (h *OperatorsHandler) DeleteVersion(c *gin.Context) {
+	verID, err := uuid.Parse(c.Param("version_id"))
+	if err != nil {
+		respondErr(c, domain.NewInvalidArgumentError("invalid version id", err))
+		return
+	}
+	ctx := c.Request.Context()
+	ver, err := h.store.Queries().GetOperatorVersionByID(ctx, verID)
+	if err != nil {
+		respondErr(c, err)
+		return
+	}
+	if cErr := h.checkVersionDeletable(ctx, verID); cErr != nil {
+		respondErr(c, cErr)
+		return
+	}
+	if err := h.store.WithTx(ctx, func(q *sqlcgen.Queries) error {
+		if dErr := q.DeleteDeploymentsByOperatorVersion(ctx, verID); dErr != nil {
+			return dErr
+		}
+		return q.DeleteOperatorVersion(ctx, verID)
+	}); err != nil {
+		respondErr(c, err)
+		return
+	}
+	if h.storage != nil && ver.ArtifactObjectKey != "" {
+		_ = h.storage.DeleteObject(ctx, ver.ArtifactObjectKey)
+	}
+	emitConfigEvent(ctx, h.pub, h.log, "operator_version", "deleted", verID.String())
+	recordAudit(c, h.store, h.log, "operator.delete_version", "operator", verID.String(), "Deleted operator version "+ver.Version, nil)
 	respondOK(c, gin.H{"deleted": true})
 }
 

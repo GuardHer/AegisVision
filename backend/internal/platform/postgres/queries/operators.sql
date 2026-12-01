@@ -30,6 +30,15 @@ RETURNING *;
 -- name: DeleteOperator :exec
 DELETE FROM operators WHERE id = $1;
 
+-- name: DeleteOperatorVersion :exec
+DELETE FROM operator_versions WHERE id = $1;
+
+-- name: ListCamerasUsingOperatorVersion :many
+SELECT c.id AS camera_id, c.name AS camera_name
+FROM camera_pipelines p
+JOIN cameras c ON c.id = p.camera_id
+WHERE p.required_operator_version_ids @> $1::uuid[];
+
 -- name: CreateOperatorVersion :one
 INSERT INTO operator_versions (
     id, operator_id, version, arch, accelerator, runtime_api_version,

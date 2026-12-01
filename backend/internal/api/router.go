@@ -154,6 +154,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 	authed.GET("/operator-versions", allRoles, opsH.ListAllVersions)
 	authed.POST("/operators/upload", adminOnly, opsH.UploadPackage)
 	authed.PATCH("/operator-versions/:version_id", adminOnly, opsH.UpdateVersion)
+	authed.DELETE("/operator-versions/:version_id", adminOnly, opsH.DeleteVersion)
 	authed.GET("/behavior-templates", allRoles, opsH.ListBehaviorTemplates)
 	authed.POST("/behavior-templates", adminOnly, opsH.CreateBehaviorTemplate)
 	authed.PUT("/behavior-templates/:id", adminOnly, opsH.UpdateBehaviorTemplate)

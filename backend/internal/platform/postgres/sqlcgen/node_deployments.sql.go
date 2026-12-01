@@ -47,6 +47,31 @@ func (q *Queries) CountLoadedNodesByOperatorVersion(ctx context.Context) ([]Coun
 	return items, nil
 }
 
+const deleteDeploymentsByOperatorVersion = `-- name: DeleteDeploymentsByOperatorVersion :exec
+DELETE FROM node_operator_deployments
+WHERE operator_version_id = $1
+`
+
+func (q *Queries) DeleteDeploymentsByOperatorVersion(ctx context.Context, operatorVersionID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteDeploymentsByOperatorVersion, operatorVersionID)
+	return err
+}
+
+const deleteNodeOperatorDeployment = `-- name: DeleteNodeOperatorDeployment :exec
+DELETE FROM node_operator_deployments
+WHERE node_id = $1 AND operator_version_id = $2
+`
+
+type DeleteNodeOperatorDeploymentParams struct {
+	NodeID            string    `json:"node_id"`
+	OperatorVersionID uuid.UUID `json:"operator_version_id"`
+}
+
+func (q *Queries) DeleteNodeOperatorDeployment(ctx context.Context, arg DeleteNodeOperatorDeploymentParams) error {
+	_, err := q.db.Exec(ctx, deleteNodeOperatorDeployment, arg.NodeID, arg.OperatorVersionID)
+	return err
+}
+
 const getNodeOperatorDeployment = `-- name: GetNodeOperatorDeployment :one
 SELECT id, node_id, operator_version_id, desired_state, actual_state, deploy_source, ref_count, actual_vram_mb, error_message, created_at, updated_at FROM node_operator_deployments
 WHERE node_id = $1 AND operator_version_id = $2
@@ -102,6 +127,66 @@ func (q *Queries) ListAllNodeOperatorDeployments(ctx context.Context) ([]NodeOpe
 			&i.ErrorMessage,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDeploymentsByOperatorVersion = `-- name: ListDeploymentsByOperatorVersion :many
+SELECT
+    d.id, d.node_id, d.operator_version_id, d.desired_state, d.actual_state, d.deploy_source, d.ref_count, d.actual_vram_mb, d.error_message, d.created_at, d.updated_at,
+    n.status AS node_status,
+    n.runtime_status AS node_runtime_status
+FROM node_operator_deployments d
+JOIN agent_nodes n ON n.node_id = d.node_id
+WHERE d.operator_version_id = $1
+`
+
+type ListDeploymentsByOperatorVersionRow struct {
+	ID                uuid.UUID `json:"id"`
+	NodeID            string    `json:"node_id"`
+	OperatorVersionID uuid.UUID `json:"operator_version_id"`
+	DesiredState      string    `json:"desired_state"`
+	ActualState       string    `json:"actual_state"`
+	DeploySource      string    `json:"deploy_source"`
+	RefCount          int32     `json:"ref_count"`
+	ActualVramMb      int32     `json:"actual_vram_mb"`
+	ErrorMessage      string    `json:"error_message"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+	NodeStatus        string    `json:"node_status"`
+	NodeRuntimeStatus string    `json:"node_runtime_status"`
+}
+
+func (q *Queries) ListDeploymentsByOperatorVersion(ctx context.Context, operatorVersionID uuid.UUID) ([]ListDeploymentsByOperatorVersionRow, error) {
+	rows, err := q.db.Query(ctx, listDeploymentsByOperatorVersion, operatorVersionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDeploymentsByOperatorVersionRow{}
+	for rows.Next() {
+		var i ListDeploymentsByOperatorVersionRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.NodeID,
+			&i.OperatorVersionID,
+			&i.DesiredState,
+			&i.ActualState,
+			&i.DeploySource,
+			&i.RefCount,
+			&i.ActualVramMb,
+			&i.ErrorMessage,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.NodeStatus,
+			&i.NodeRuntimeStatus,
 		); err != nil {
 			return nil, err
 		}
@@ -191,6 +276,52 @@ func (q *Queries) ListNodeOperatorDeploymentsByNode(ctx context.Context, nodeID 
 		return nil, err
 	}
 	return items, nil
+}
+
+const reconcileMissingLoadedOperators = `-- name: ReconcileMissingLoadedOperators :exec
+UPDATE node_operator_deployments
+SET actual_state = 'pending',
+    ref_count = 0,
+    actual_vram_mb = 0,
+    error_message = 'runtime restarted; pending re-deploy',
+    updated_at = NOW()
+WHERE node_id = $1
+  AND desired_state = 'loaded'
+  AND actual_state = 'loaded'
+  AND NOT (operator_version_id = ANY($2::uuid[]))
+`
+
+type ReconcileMissingLoadedOperatorsParams struct {
+	NodeID  string      `json:"node_id"`
+	Column2 []uuid.UUID `json:"column_2"`
+}
+
+func (q *Queries) ReconcileMissingLoadedOperators(ctx context.Context, arg ReconcileMissingLoadedOperatorsParams) error {
+	_, err := q.db.Exec(ctx, reconcileMissingLoadedOperators, arg.NodeID, arg.Column2)
+	return err
+}
+
+const reconcileMissingUnloadedOperators = `-- name: ReconcileMissingUnloadedOperators :exec
+UPDATE node_operator_deployments
+SET actual_state = 'unloaded',
+    ref_count = 0,
+    actual_vram_mb = 0,
+    error_message = '',
+    updated_at = NOW()
+WHERE node_id = $1
+  AND desired_state = 'unloaded'
+  AND actual_state != 'unloaded'
+  AND NOT (operator_version_id = ANY($2::uuid[]))
+`
+
+type ReconcileMissingUnloadedOperatorsParams struct {
+	NodeID  string      `json:"node_id"`
+	Column2 []uuid.UUID `json:"column_2"`
+}
+
+func (q *Queries) ReconcileMissingUnloadedOperators(ctx context.Context, arg ReconcileMissingUnloadedOperatorsParams) error {
+	_, err := q.db.Exec(ctx, reconcileMissingUnloadedOperators, arg.NodeID, arg.Column2)
+	return err
 }
 
 const requestNodeOperatorUnload = `-- name: RequestNodeOperatorUnload :one
