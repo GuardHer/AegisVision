@@ -2,6 +2,7 @@ package agent
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -120,5 +121,62 @@ func TestOperatorCache_RejectsSHA256MismatchAndPathTraversal(t *testing.T) {
 
 	if _, err := cache.EnsureDownloaded(context.Background(), "ver-evil", srvEvil.URL, evilSHA); err == nil {
 		t.Fatal("expected path traversal rejection, got nil")
+	}
+}
+
+
+func makeTestOpZip(t *testing.T, entries map[string]string, evilPath string) ([]byte, string) {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, body := range entries {
+		fw, err := zw.Create(name)
+		if err != nil {
+			t.Fatalf("zip create %s: %v", name, err)
+		}
+		_, _ = fw.Write([]byte(body))
+	}
+	if evilPath != "" {
+		fw, _ := zw.Create(evilPath)
+		_, _ = fw.Write([]byte("evil"))
+	}
+	_ = zw.Close()
+	sum := sha256.Sum256(buf.Bytes())
+	return buf.Bytes(), hex.EncodeToString(sum[:])
+}
+
+func TestOperatorCache_SupportsZipExtractAndRejectsZipTraversal(t *testing.T) {
+	zipBytes, sha := makeTestOpZip(t, map[string]string{
+		"operator.yaml": "operator_key: person_det\n",
+		"op.py":         "class PersonDetector: pass\n",
+	}, "")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/zip")
+		_, _ = w.Write(zipBytes)
+	}))
+	defer srv.Close()
+
+	cache, err := NewOperatorCache(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewOperatorCache: %v", err)
+	}
+	dir, err := cache.EnsureDownloaded(context.Background(), "ver-zip-1", srv.URL+"/pkg.zip", sha)
+	if err != nil {
+		t.Fatalf("EnsureDownloaded zip: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "op.py")); err != nil {
+		t.Fatalf("expected extracted op.py from zip: %v", err)
+	}
+
+	evilZip, evilSHA := makeTestOpZip(t, map[string]string{
+		"operator.yaml": "operator_key: evil\n",
+	}, "../escape.txt")
+	srvEvil := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(evilZip)
+	}))
+	defer srvEvil.Close()
+
+	if _, err := cache.EnsureDownloaded(context.Background(), "ver-zip-evil", srvEvil.URL, evilSHA); err == nil {
+		t.Fatal("expected zip path traversal rejection, got nil")
 	}
 }

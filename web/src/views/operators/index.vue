@@ -529,7 +529,7 @@ onMounted(fetchOperators);
         drag
         :show-file-list="false"
         :before-upload="handlePackageBeforeUpload"
-        accept=".gz,.tgz"
+        accept=".gz,.tgz,.zip"
         :disabled="uploading"
       >
         <div class="py-4">

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -90,7 +91,7 @@ func (c *OperatorCache) EnsureDownloaded(ctx context.Context, operatorVersionID,
 		return "", fmt.Errorf("download operator archive HTTP %d", resp.StatusCode)
 	}
 
-	tmpArchive, err := os.CreateTemp(c.rootDir, "dl-*.tar.gz")
+	tmpArchive, err := os.CreateTemp(c.rootDir, "dl-*.pkg")
 	if err != nil {
 		return "", fmt.Errorf("create temp archive: %w", err)
 	}
@@ -128,7 +129,7 @@ func (c *OperatorCache) EnsureDownloaded(ctx context.Context, operatorVersionID,
 		}
 	}()
 
-	if err := extractSafeTarGz(tmpArchivePath, stageDir, maxOperatorExtractBytes); err != nil {
+	if err := extractSafeArchive(tmpArchivePath, stageDir, maxOperatorExtractBytes); err != nil {
 		return "", err
 	}
 	if err := os.WriteFile(filepath.Join(stageDir, shaMarkerFile), []byte(actualSHA), 0o600); err != nil {
@@ -150,6 +151,102 @@ func (c *OperatorCache) LocalDir(operatorVersionID string) (string, bool) {
 		return targetDir, true
 	}
 	return "", false
+}
+
+func extractSafeArchive(archivePath, destDir string, maxBytes int64) error {
+	f, err := os.Open(archivePath) // #nosec G304 -- temp file created by OperatorCache
+	if err != nil {
+		return fmt.Errorf("open archive: %w", err)
+	}
+	var magic [2]byte
+	n, readErr := io.ReadFull(f, magic[:])
+	_ = f.Close()
+	if readErr != nil || n < 2 {
+		return fmt.Errorf("read archive header: %w", readErr)
+	}
+	if magic[0] == 'P' && magic[1] == 'K' {
+		return extractSafeZip(archivePath, destDir, maxBytes)
+	}
+	if magic[0] == 0x1f && magic[1] == 0x8b {
+		return extractSafeTarGz(archivePath, destDir, maxBytes)
+	}
+	return errors.New("unsupported operator archive format: expected .tar.gz or .zip")
+}
+
+func extractSafeZip(archivePath, destDir string, maxBytes int64) error {
+	zr, err := zip.OpenReader(archivePath)
+	if err != nil {
+		return fmt.Errorf("open zip: %w", err)
+	}
+	defer func() { _ = zr.Close() }()
+
+	const maxArchiveEntries = 10000
+	if len(zr.File) > maxArchiveEntries {
+		return fmt.Errorf("archive entry count exceeds limit %d", maxArchiveEntries)
+	}
+
+	var total int64
+	cleanDest := filepath.Clean(destDir) + string(os.PathSeparator)
+
+	for _, zf := range zr.File {
+		mode := zf.Mode()
+		if mode&os.ModeSymlink != 0 {
+			return fmt.Errorf("symlink forbidden in zip archive: %q", zf.Name)
+		}
+		isDir := zf.FileInfo().IsDir() || strings.HasSuffix(zf.Name, "/")
+		if isDir {
+			trimmed := strings.TrimRight(strings.ReplaceAll(zf.Name, "\\", "/"), "/")
+			if trimmed == "" || trimmed == "." {
+				continue
+			}
+		} else if !mode.IsRegular() && mode != 0 {
+			return fmt.Errorf("unsupported zip entry mode %v for %q", mode, zf.Name)
+		}
+
+		rel, err := domain.CleanArchivePath(zf.Name)
+		if err != nil {
+			return err
+		}
+		outPath := filepath.Join(destDir, filepath.FromSlash(rel))
+		if !strings.HasPrefix(filepath.Clean(outPath), cleanDest) {
+			return fmt.Errorf("archive path escapes dest: %q", zf.Name)
+		}
+
+		if isDir {
+			if err := os.MkdirAll(outPath, 0o750); err != nil {
+				return fmt.Errorf("mkdir %s: %w", rel, err)
+			}
+			continue
+		}
+
+		if err := os.MkdirAll(filepath.Dir(outPath), 0o750); err != nil {
+			return fmt.Errorf("mkdir parent for %s: %w", rel, err)
+		}
+		rc, err := zf.Open()
+		if err != nil {
+			return fmt.Errorf("open zip entry %s: %w", rel, err)
+		}
+		outFile, err := os.OpenFile(outPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) // #nosec G304 -- validated inside destDir
+		if err != nil {
+			_ = rc.Close()
+			return fmt.Errorf("create %s: %w", rel, err)
+		}
+		remain := maxBytes - total
+		written, copyErr := io.Copy(outFile, io.LimitReader(rc, remain+1))
+		_ = rc.Close()
+		closeErr := outFile.Close()
+		if copyErr != nil {
+			return fmt.Errorf("write %s: %w", rel, copyErr)
+		}
+		if closeErr != nil {
+			return fmt.Errorf("close %s: %w", rel, closeErr)
+		}
+		total += written
+		if total > maxBytes {
+			return fmt.Errorf("archive extracted size exceeds %d bytes", maxBytes)
+		}
+	}
+	return nil
 }
 
 func extractSafeTarGz(archivePath, destDir string, maxBytes int64) error {

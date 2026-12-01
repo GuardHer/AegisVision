@@ -1,4 +1,4 @@
-"""aegis-op CLI: validate and pack AegisVision operator packages (.aegisop.tar.gz)."""
+"""aegis-op CLI: validate and pack AegisVision operator packages (.aegisop.tar.gz / .zip)."""
 
 from __future__ import annotations
 
@@ -16,14 +16,14 @@ from aegis_runtime.contract.manifest import (
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="aegis-op",
-        description="Validate and pack AegisVision operator packages (.aegisop.tar.gz).",
+        description="Validate and pack AegisVision operator packages (.aegisop.tar.gz or .zip).",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_val = sub.add_parser("validate", help="Validate an operator directory or .aegisop.tar.gz archive")
-    p_val.add_argument("target", type=Path, help="Operator directory or .aegisop.tar.gz path")
+    p_val = sub.add_parser("validate", help="Validate an operator directory or .aegisop.tar.gz / .zip archive")
+    p_val.add_argument("target", type=Path, help="Operator directory or .aegisop.tar.gz / .zip path")
 
-    p_pack = sub.add_parser("pack", help="Pack an operator directory into .aegisop.tar.gz")
+    p_pack = sub.add_parser("pack", help="Pack an operator directory into .aegisop.tar.gz or .zip")
     p_pack.add_argument("src_dir", type=Path, help="Operator source directory")
     p_pack.add_argument("-o", "--output", type=Path, required=True, help="Output archive file path")
 

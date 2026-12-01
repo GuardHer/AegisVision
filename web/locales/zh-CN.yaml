@@ -623,9 +623,9 @@ aegis:
     paramsSchema: 算子自描述参数
     noParams: 该算子无可调参数
     advancedParams: 高级参数
-    uploadPackage: 上传算子包 (.aegisop.tar.gz)
+    uploadPackage: 上传算子包 (.aegisop.tar.gz / .zip)
     uploadTitle: 上传并注册标准算子包
-    uploadHint: 拖拽 .aegisop.tar.gz 到此处，或点击选择文件。平台将自动校验 operator.yaml、提取参数表单定义并存入对象存储。
+    uploadHint: 拖拽 .aegisop.tar.gz 或 .zip 到此处，或点击选择文件。平台将自动校验根目录 operator.yaml、提取参数表单定义并存入对象存储。
     uploadSuccess: 算子包上传并注册成功
     deployToNodes: 一键部署到节点
     deployDrawerTitle: 部署算子到算力节点

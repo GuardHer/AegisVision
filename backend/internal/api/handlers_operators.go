@@ -298,7 +298,7 @@ func (h *OperatorsHandler) ListAllVersions(c *gin.Context) {
 func (h *OperatorsHandler) UploadPackage(c *gin.Context) {
 	fileHeader, err := c.FormFile("file")
 	if err != nil {
-		respondErr(c, domain.NewInvalidArgumentError("multipart field 'file' (.aegisop.tar.gz) is required", err))
+		respondErr(c, domain.NewInvalidArgumentError("multipart field 'file' (.aegisop.tar.gz or .zip) is required", err))
 		return
 	}
 	f, err := fileHeader.Open()
@@ -329,15 +329,23 @@ func (h *OperatorsHandler) UploadPackage(c *gin.Context) {
 		return
 	}
 
-	objectKey := fmt.Sprintf("operators/%s/%s/%s-%s/%s.aegisop.tar.gz",
+	archiveExt := "aegisop.tar.gz"
+	contentType := "application/gzip"
+	if format, fErr := oparchive.DetectFormat(rawBytes); fErr == nil && format == oparchive.FormatZip {
+		archiveExt = "zip"
+		contentType = "application/zip"
+	}
+
+	objectKey := fmt.Sprintf("operators/%s/%s/%s-%s/%s.%s",
 		manifest.OperatorKey,
 		manifest.Version,
 		manifest.Arch,
 		manifest.Accelerator,
 		sha256Hex[:12],
+		archiveExt,
 	)
 	ctx := c.Request.Context()
-	if err := h.storage.PutObject(ctx, objectKey, bytes.NewReader(rawBytes), archiveSize, "application/gzip"); err != nil {
+	if err := h.storage.PutObject(ctx, objectKey, bytes.NewReader(rawBytes), archiveSize, contentType); err != nil {
 		respondErr(c, domain.NewInternalError("upload operator archive to storage failed", err))
 		return
 	}
@@ -458,7 +466,11 @@ func (h *OperatorsHandler) ServeArtifact(c *gin.Context) {
 		return
 	}
 	defer func() { _ = rc.Close() }()
-	c.DataFromReader(http.StatusOK, meta.ContentLength, "application/gzip", rc, map[string]string{
+	artifactCT := "application/gzip"
+	if strings.HasSuffix(strings.ToLower(ver.ArtifactObjectKey), ".zip") {
+		artifactCT = "application/zip"
+	}
+	c.DataFromReader(http.StatusOK, meta.ContentLength, artifactCT, rc, map[string]string{
 		"X-Content-SHA256": ver.ArtifactSha256,
 	})
 }

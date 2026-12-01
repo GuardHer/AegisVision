@@ -2,8 +2,10 @@ package oparchive
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"os"
 	"testing"
 )
 
@@ -158,5 +160,75 @@ func TestValidateOperatorArchive_RejectsPathTraversalAndSymlink(t *testing.T) {
 				t.Fatalf("case %q: expected error, got nil", tc.name)
 			}
 		})
+	}
+}
+
+
+type zipEntry struct {
+	name string
+	body string
+	mode os.FileMode
+}
+
+func buildZip(t *testing.T, entries []zipEntry) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, e := range entries {
+		hdr := &zip.FileHeader{
+			Name:   e.name,
+			Method: zip.Deflate,
+		}
+		if e.mode != 0 {
+			hdr.SetMode(e.mode)
+		} else {
+			hdr.SetMode(0o644)
+		}
+		fw, err := zw.CreateHeader(hdr)
+		if err != nil {
+			t.Fatalf("create zip header %s: %v", e.name, err)
+		}
+		if _, err := fw.Write([]byte(e.body)); err != nil {
+			t.Fatalf("write zip body %s: %v", e.name, err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatalf("close zip: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func TestValidateOperatorArchive_ZipValidAndSecurity(t *testing.T) {
+	raw := buildZip(t, []zipEntry{
+		{name: "operator.yaml", body: validManifestYAML},
+		{name: "op.py", body: "class PersonDetector:\n    pass\n"},
+	})
+	manifest, sha, size, err := ValidateOperatorArchive(bytes.NewReader(raw), 10*1024*1024)
+	if err != nil {
+		t.Fatalf("expected valid zip archive, got error: %v", err)
+	}
+	if manifest.OperatorKey != "person_det" || manifest.Role != "base_ai" {
+		t.Fatalf("unexpected manifest from zip: %+v", manifest)
+	}
+	if len(sha) != 64 || size != int64(len(raw)) {
+		t.Fatalf("unexpected zip sha/size: sha=%q size=%d want=%d", sha, size, len(raw))
+	}
+
+	// Reject path traversal in zip
+	evilTraversal := buildZip(t, []zipEntry{
+		{name: "operator.yaml", body: validManifestYAML},
+		{name: "../evil.py", body: "boom"},
+	})
+	if _, _, _, err := ValidateOperatorArchive(bytes.NewReader(evilTraversal), 10*1024*1024); err == nil {
+		t.Fatal("expected zip path traversal rejection, got nil")
+	}
+
+	// Reject symlink in zip
+	evilSymlink := buildZip(t, []zipEntry{
+		{name: "operator.yaml", body: validManifestYAML},
+		{name: "op.py", body: "/etc/passwd", mode: os.ModeSymlink | 0o777},
+	})
+	if _, _, _, err := ValidateOperatorArchive(bytes.NewReader(evilSymlink), 10*1024*1024); err == nil {
+		t.Fatal("expected zip symlink rejection, got nil")
 	}
 }

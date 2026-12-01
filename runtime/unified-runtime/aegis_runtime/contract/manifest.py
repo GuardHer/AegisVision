@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import stat
 import tarfile
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -345,6 +347,50 @@ DEFAULT_MAX_ARCHIVE_ENTRIES = 10_000
 MAX_MANIFEST_BYTES = 2 * 1024 * 1024
 
 
+def _validate_zip_archive(
+    archive_path: Path,
+    max_extract_bytes: int,
+    max_entries: int,
+) -> tuple[set[str], bytes | None]:
+    total_size = 0
+    file_set: set[str] = set()
+    manifest_bytes: bytes | None = None
+
+    with zipfile.ZipFile(archive_path, "r") as zf:
+        infos = zf.infolist()
+        if len(infos) > max_entries:
+            raise ValueError(f"archive entry count exceeds limit {max_entries}")
+        for info in infos:
+            mode = info.external_attr >> 16
+            if stat.S_ISLNK(mode):
+                raise ValueError(f"symlink forbidden in zip archive: {info.filename!r}")
+            is_dir = info.is_dir() or info.filename.endswith("/")
+            if is_dir:
+                if info.filename.replace("\\", "/").rstrip("/") in ("", "."):
+                    continue
+            clean = _clean_archive_member_name(info.filename)
+            if is_dir:
+                continue
+            if info.file_size < 0:
+                raise ValueError(f"negative file size in archive: {info.filename!r}")
+            total_size += info.file_size
+            if total_size > max_extract_bytes:
+                raise ValueError(
+                    f"archive extracted size {total_size} exceeds limit {max_extract_bytes}"
+                )
+            file_set.add(clean)
+            if clean == "operator.yaml":
+                if info.file_size > MAX_MANIFEST_BYTES:
+                    raise ValueError(
+                        f"operator.yaml size {info.file_size} exceeds limit {MAX_MANIFEST_BYTES}"
+                    )
+                with zf.open(info, "r") as fh:
+                    manifest_bytes = fh.read(MAX_MANIFEST_BYTES + 1)
+                    if len(manifest_bytes) > MAX_MANIFEST_BYTES:
+                        raise ValueError("operator.yaml exceeds size limit")
+    return file_set, manifest_bytes
+
+
 def validate_archive(
     archive_path: Path,
     max_extract_bytes: int = DEFAULT_MAX_EXTRACT_BYTES,
@@ -353,42 +399,52 @@ def validate_archive(
     if not archive_path.is_file():
         raise ValueError(f"archive not found: {archive_path}")
 
-    total_size = 0
-    entry_count = 0
+    with archive_path.open("rb") as fh:
+        magic = fh.read(2)
+
     file_set: set[str] = set()
     manifest_bytes: bytes | None = None
 
-    with tarfile.open(archive_path, "r:gz") as tf:
-        for member in tf:
-            entry_count += 1
-            if entry_count > max_entries:
-                raise ValueError(f"archive entry count exceeds limit {max_entries}")
-            if member.issym() or member.islnk():
-                raise ValueError(f"symlink or hardlink forbidden in archive: {member.name!r}")
-            if not (member.isfile() or member.isdir()):
-                raise ValueError(f"unsupported tar entry type for {member.name!r}")
-            if member.isdir() and member.name.replace("\\", "/").rstrip("/") in ("", "."):
-                continue
-            clean = _clean_archive_member_name(member.name)
-            if member.isfile():
-                if member.size < 0:
-                    raise ValueError(f"negative file size in archive: {member.name!r}")
-                total_size += member.size
-                if total_size > max_extract_bytes:
-                    raise ValueError(
-                        f"archive extracted size {total_size} exceeds limit {max_extract_bytes}"
-                    )
-                file_set.add(clean)
-                if clean == "operator.yaml":
-                    if member.size > MAX_MANIFEST_BYTES:
+    if magic == b"PK":
+        file_set, manifest_bytes = _validate_zip_archive(
+            archive_path, max_extract_bytes=max_extract_bytes, max_entries=max_entries
+        )
+    elif magic == b"\x1f\x8b":
+        total_size = 0
+        entry_count = 0
+        with tarfile.open(archive_path, "r:gz") as tf:
+            for member in tf:
+                entry_count += 1
+                if entry_count > max_entries:
+                    raise ValueError(f"archive entry count exceeds limit {max_entries}")
+                if member.issym() or member.islnk():
+                    raise ValueError(f"symlink or hardlink forbidden in archive: {member.name!r}")
+                if not (member.isfile() or member.isdir()):
+                    raise ValueError(f"unsupported tar entry type for {member.name!r}")
+                if member.isdir() and member.name.replace("\\", "/").rstrip("/") in ("", "."):
+                    continue
+                clean = _clean_archive_member_name(member.name)
+                if member.isfile():
+                    if member.size < 0:
+                        raise ValueError(f"negative file size in archive: {member.name!r}")
+                    total_size += member.size
+                    if total_size > max_extract_bytes:
                         raise ValueError(
-                            f"operator.yaml size {member.size} exceeds limit {MAX_MANIFEST_BYTES}"
+                            f"archive extracted size {total_size} exceeds limit {max_extract_bytes}"
                         )
-                    f = tf.extractfile(member)
-                    if f is not None:
-                        manifest_bytes = f.read(MAX_MANIFEST_BYTES + 1)
-                        if len(manifest_bytes) > MAX_MANIFEST_BYTES:
-                            raise ValueError("operator.yaml exceeds size limit")
+                    file_set.add(clean)
+                    if clean == "operator.yaml":
+                        if member.size > MAX_MANIFEST_BYTES:
+                            raise ValueError(
+                                f"operator.yaml size {member.size} exceeds limit {MAX_MANIFEST_BYTES}"
+                            )
+                        f = tf.extractfile(member)
+                        if f is not None:
+                            manifest_bytes = f.read(MAX_MANIFEST_BYTES + 1)
+                            if len(manifest_bytes) > MAX_MANIFEST_BYTES:
+                                raise ValueError("operator.yaml exceeds size limit")
+    else:
+        raise ValueError("unsupported operator archive format: expected .tar.gz or .zip")
 
     if manifest_bytes is None:
         raise ValueError("archive must contain operator.yaml at root")
@@ -406,17 +462,31 @@ def pack_operator(src_dir: Path, out_file: Path) -> tuple[Path, str]:
     validate_operator_dir(src_dir)
     out_file.parent.mkdir(parents=True, exist_ok=True)
 
-    with tarfile.open(out_file, "w:gz") as tf:
-        for root, dirs, files in os.walk(src_dir):
-            dirs[:] = sorted(d for d in dirs if d not in _EXCLUDED_PACK_DIRS)
-            for fname in sorted(files):
-                if fname.endswith(_EXCLUDED_PACK_SUFFIXES):
-                    continue
-                full = Path(root) / fname
-                if full.is_symlink():
-                    raise ValueError(f"cannot pack symlink: {full}")
-                arcname = full.relative_to(src_dir).as_posix()
-                tf.add(full, arcname=arcname, recursive=False)
+    is_zip = out_file.suffix.lower() == ".zip"
+    if is_zip:
+        with zipfile.ZipFile(out_file, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for root, dirs, files in os.walk(src_dir):
+                dirs[:] = sorted(d for d in dirs if d not in _EXCLUDED_PACK_DIRS)
+                for fname in sorted(files):
+                    if fname.endswith(_EXCLUDED_PACK_SUFFIXES):
+                        continue
+                    full = Path(root) / fname
+                    if full.is_symlink():
+                        raise ValueError(f"cannot pack symlink: {full}")
+                    arcname = full.relative_to(src_dir).as_posix()
+                    zf.write(full, arcname=arcname)
+    else:
+        with tarfile.open(out_file, "w:gz") as tf:
+            for root, dirs, files in os.walk(src_dir):
+                dirs[:] = sorted(d for d in dirs if d not in _EXCLUDED_PACK_DIRS)
+                for fname in sorted(files):
+                    if fname.endswith(_EXCLUDED_PACK_SUFFIXES):
+                        continue
+                    full = Path(root) / fname
+                    if full.is_symlink():
+                        raise ValueError(f"cannot pack symlink: {full}")
+                    arcname = full.relative_to(src_dir).as_posix()
+                    tf.add(full, arcname=arcname, recursive=False)
 
     h = hashlib.sha256()
     with out_file.open("rb") as fh:

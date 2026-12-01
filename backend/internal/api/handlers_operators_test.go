@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -92,6 +93,19 @@ func TestOperatorUploadRejectsTraversalWithoutDB(t *testing.T) {
 	rec := doMultipartUpload(t, router, "/api/v1/operators/upload", "", "evil.aegisop.tar.gz", malicious)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for path traversal archive, got %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Malicious .zip archive with path traversal must also be rejected with 400 before touching storage/DB.
+	var zipBuf bytes.Buffer
+	zw := zip.NewWriter(&zipBuf)
+	fw1, _ := zw.Create("operator.yaml")
+	_, _ = fw1.Write([]byte("schema_version: \"1.0\"\noperator_key: evil\nname: Evil\nversion: 1.0.0\nrole: task_ai\nentrypoint: op:Evil\n"))
+	fw2, _ := zw.Create("../../etc/evil.txt")
+	_, _ = fw2.Write([]byte("pwn"))
+	_ = zw.Close()
+	recZip := doMultipartUpload(t, router, "/api/v1/operators/upload", "", "evil.zip", zipBuf.Bytes())
+	if recZip.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for path traversal zip archive, got %d body=%s", recZip.Code, recZip.Body.String())
 	}
 
 	// Signed artifact endpoint must reject tampered signature with 401.

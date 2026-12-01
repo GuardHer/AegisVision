@@ -193,3 +193,34 @@ def test_archive_root_dot_dir_allowed_and_entry_limit_enforced(tmp_path: Path) -
 
     with pytest.raises(ValueError, match="entry count"):
         validate_archive(dot_tar, max_entries=2)
+
+
+def test_zip_archive_pack_validate_and_security(tmp_path: Path) -> None:
+    import zipfile
+
+    op_dir = _write_valid_op_dir(tmp_path / "person_det_zip")
+    out_zip = tmp_path / "person_det.zip"
+    packed_path, sha = pack_operator(op_dir, out_zip)
+    assert packed_path == out_zip
+    assert len(sha) == 64
+
+    m = validate_archive(out_zip)
+    assert m.operator_key == "person_det"
+
+    # Path traversal in zip must be rejected
+    evil_zip = tmp_path / "evil.zip"
+    with zipfile.ZipFile(evil_zip, "w") as zf:
+        zf.writestr("operator.yaml", VALID_PERSON_DET_YAML)
+        zf.writestr("../escape.py", "boom")
+    with pytest.raises(ValueError, match="traversal|invalid path"):
+        validate_archive(evil_zip)
+
+    # Symlink in zip must be rejected
+    sym_zip = tmp_path / "sym.zip"
+    with zipfile.ZipFile(sym_zip, "w") as zf:
+        zf.writestr("operator.yaml", VALID_PERSON_DET_YAML)
+        zi = zipfile.ZipInfo("op.py")
+        zi.external_attr = (0o120777 << 16)
+        zf.writestr(zi, "/etc/passwd")
+    with pytest.raises(ValueError, match="symlink"):
+        validate_archive(sym_zip)

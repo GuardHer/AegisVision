@@ -623,9 +623,9 @@ aegis:
     paramsSchema: Self-Described Parameters
     noParams: No configurable parameters
     advancedParams: Advanced Parameters
-    uploadPackage: Upload Package (.aegisop.tar.gz)
+    uploadPackage: Upload Package (.aegisop.tar.gz / .zip)
     uploadTitle: Upload & Register Operator Package
-    uploadHint: Drop .aegisop.tar.gz here or click to select. The platform validates operator.yaml, extracts params_schema, and stores it in Object Storage.
+    uploadHint: Drop .aegisop.tar.gz or .zip here or click to select. The platform validates root operator.yaml, extracts params_schema, and stores it in Object Storage.
     uploadSuccess: Operator package uploaded and registered
     deployToNodes: Deploy to Nodes
     deployDrawerTitle: Deploy Operator to Compute Nodes
