@@ -13,7 +13,7 @@ from aegis_runtime.contract import (
     validate_operator_dir,
 )
 
-BUILTIN_ROOT = Path(__file__).resolve().parents[2] / "builtin-operators"
+BUILTIN_ROOT = Path(__file__).resolve().parents[2] / "operators" / "operators"
 EXPECTED_OPERATORS = [
     ("person_det", "base_ai"),
     ("vehicle_det", "base_ai"),

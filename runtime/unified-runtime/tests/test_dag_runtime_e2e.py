@@ -18,7 +18,7 @@ from aegis_runtime.core.server import UnifiedRuntimeServer
 from aegis_runtime.core.stream_pool import FrameSource, StreamPool
 from aegis_runtime.pb import runtime_pb2, runtime_pb2_grpc
 
-BUILTIN_ROOT = Path(__file__).resolve().parents[2] / "builtin-operators"
+BUILTIN_ROOT = Path(__file__).resolve().parents[2] / "operators" / "operators"
 
 
 class CountingFrameSource(FrameSource):

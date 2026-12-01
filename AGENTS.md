@@ -47,8 +47,9 @@
 - 基于 `pure-admin-thin`（`i18n` 分支），所有新增界面文案必须同步维护 `web/locales/zh-CN.yaml` 与 `web/locales/en.yaml`。
 - 核心视觉组件（`web/src/components/aegis/WhepPlayer.vue`、`CanvasOverlay.vue`、`RoiEditor.vue`、`OperatorParamsForm.vue`、`PipelineDagEditor.vue`）必须与中后台模板解耦，基于浏览器原生 `RTCPeerConnection`、Canvas 2D、SVG 与本地打包的 `@vue-flow/core` 实现；坐标严格采用 `[0.0, 1.0]` 归一化并按 `object-fit: contain` 实际渲染视频矩形换算。
 
-### 3.3 `runtime/`（Unified Operator Runtime & Built-in Operators）
-- 严格遵守 `backend/api/proto/runtime/v1/runtime.proto` 与标准算子包规范（`.aegisop.tar.gz` + `operator.yaml` + `params_schema`）；单机唯一常驻 Unified Operator Runtime 统一管理算子池（`aegis_op_<version_id>` 隔离命名空间 + 显存记账 + 引用计数安全卸载）、单路摄像头共享解码 `StreamPool` 与零中断热更新 `PipelineManager`；内置租约看门狗（超过 `lease_ttl_seconds` 未收到 `RenewLease` 自动停止拉流与推理释放显存）及无目标空帧心跳（默认每 1s）。
+### 3.3 `runtime/`（Unified Operator Runtime & Operators Submodule）
+- 严格遵守 `backend/api/proto/runtime/v1/runtime.proto` 与标准算子包规范（`.zip` / `.aegisop.tar.gz` + `operator.yaml` + `params_schema`）；单机唯一常驻 Unified Operator Runtime 统一管理算子池（`aegis_op_<version_id>` 隔离命名空间 + 显存记账 + 引用计数安全卸载）、单路摄像头共享解码 `StreamPool` 与零中断热更新 `PipelineManager`；内置租约看门狗（超过 `lease_ttl_seconds` 未收到 `RenewLease` 自动停止拉流与推理释放显存）及无目标空帧心跳（默认每 1s）。
+- 预置与业务算法算子独立维护在 [`GuardHer/aegis-operators`](https://github.com/GuardHer/aegis-operators)，作为 Git Submodule 挂载在 `runtime/operators/`；首次克隆或切换分支后请执行 `git submodule update --init --recursive`。
 
 ---
 
