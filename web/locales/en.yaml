@@ -430,6 +430,7 @@ aegis:
     title: Alarm Title
     zone: Workshop / Zone
     camera: Camera
+    deletedCamera: Deleted Camera
     ruleMode: Rule Mode
     severity: Severity
     keyword: Search title

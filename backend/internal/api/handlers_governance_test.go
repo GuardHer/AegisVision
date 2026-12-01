@@ -117,7 +117,7 @@ func TestGovernanceAuditRedactionSettingsHealthAndAlgoStats(t *testing.T) {
 	for _, st := range []string{domain.HandleStatusConfirmed, domain.HandleStatusFalsePositive} {
 		aid := uuid.Must(uuid.NewV7())
 		_, _ = store.Queries().CreateAlarm(ctx, sqlcgen.CreateAlarmParams{
-			ID: aid, CameraID: camID, OperatorVersionID: uuid.NullUUID{UUID: verID, Valid: true},
+			ID: aid, CameraID: uuid.NullUUID{UUID: camID, Valid: true}, OperatorVersionID: uuid.NullUUID{UUID: verID, Valid: true},
 			RuleMode: domain.RuleModeAnomalyDetect, Title: "GovAlarm", Severity: domain.SeverityWarning,
 			TriggeredAt: time.Now().UTC(), DetectedCount: 1, DetectionsSnapshot: json.RawMessage(`[]`), RoiSnapshot: json.RawMessage(`{}`), VideoStatus: domain.VideoStatusNone,
 		})

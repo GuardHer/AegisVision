@@ -92,7 +92,7 @@ func TestAlarmBatchHandleAndStreamingCSVZIPExport(t *testing.T) {
 	}{{a1ID, imgKey}, {a2ID, ""}} {
 		_, err = store.Queries().CreateAlarm(ctx, sqlcgen.CreateAlarmParams{
 			ID:                 pair.id,
-			CameraID:           camID,
+			CameraID:           uuid.NullUUID{UUID: camID, Valid: true},
 			RuleMode:           domain.RuleModeAnomalyDetect,
 			Title:              "Smoking Alert " + string(rune('A'+idx)),
 			Severity:           domain.SeverityCritical,

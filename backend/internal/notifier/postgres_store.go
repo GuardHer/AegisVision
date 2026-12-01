@@ -35,7 +35,6 @@ func (p *PostgresDeliveryStore) GetAlarmContext(ctx context.Context, alarmID uui
 		Severity:       a.Severity,
 		RuleMode:       a.RuleMode,
 		Title:          a.Title,
-		Camera:         CameraRef{ID: a.CameraID.String()},
 		DetectedCount:  int(a.DetectedCount),
 		Detections:     a.DetectionsSnapshot,
 		ImageObjectKey: a.ImageObjectKey,
@@ -43,9 +42,12 @@ func (p *PostgresDeliveryStore) GetAlarmContext(ctx context.Context, alarmID uui
 		VideoStatus:    a.VideoStatus,
 	}
 
-	if cam, camErr := q.GetCameraByID(ctx, a.CameraID); camErr == nil {
-		out.Camera.Name = cam.Name
-		out.Camera.Location = cam.Location
+	if a.CameraID.Valid {
+		out.Camera.ID = a.CameraID.UUID.String()
+		if cam, camErr := q.GetCameraByID(ctx, a.CameraID.UUID); camErr == nil {
+			out.Camera.Name = cam.Name
+			out.Camera.Location = cam.Location
+		}
 	}
 	if a.RoiID.Valid {
 		out.ROI.ID = a.RoiID.UUID.String()

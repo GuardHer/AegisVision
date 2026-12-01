@@ -344,7 +344,7 @@ onBeforeUnmount(() => {
                   <span class="truncate">{{ alert.title }}</span>
                 </div>
                 <div class="text-zinc-500 mt-1 aegis-tabular truncate">
-                  {{ alert.zone_name || "—" }} · {{ alert.camera_name }} · {{ formatDateTime(alert.triggered_at) }}
+                  {{ alert.zone_name || "—" }} · {{ alert.camera_name || t("aegis.alarms.deletedCamera") }} · {{ formatDateTime(alert.triggered_at) }}
                 </div>
               </div>
               <div v-if="allowHandle" class="flex gap-1 shrink-0">

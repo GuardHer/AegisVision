@@ -92,7 +92,7 @@ func TestAnalyticsSummaryZeroSafetySOPComplianceAndCSVExport(t *testing.T) {
 		{aSOP, domain.RuleModeSOPSequence, domain.HandleStatusConfirmed, json.RawMessage(`{"violation_type":"missing_step","violated_step_name":"=WearESD"}`)},
 	} {
 		_, cErr := store.Queries().CreateAlarm(ctx, sqlcgen.CreateAlarmParams{
-			ID: spec.id, CameraID: camID, ZoneID: uuid.NullUUID{UUID: zoneID, Valid: true}, RoiID: uuid.NullUUID{UUID: roiID, Valid: true},
+			ID: spec.id, CameraID: uuid.NullUUID{UUID: camID, Valid: true}, ZoneID: uuid.NullUUID{UUID: zoneID, Valid: true}, RoiID: uuid.NullUUID{UUID: roiID, Valid: true},
 			RuleID: uuid.NullUUID{UUID: ruleID, Valid: true}, OperatorVersionID: uuid.NullUUID{UUID: verID, Valid: true},
 			RuleMode: spec.mode, Title: "AnAlarm", Severity: domain.SeverityWarning, TriggeredAt: now,
 			DetectedCount: 1, DetectionsSnapshot: json.RawMessage(`[]`), RoiSnapshot: json.RawMessage(`{}`),

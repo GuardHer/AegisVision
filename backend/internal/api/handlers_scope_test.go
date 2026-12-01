@@ -85,13 +85,13 @@ func TestWorkshopDataScopeRBACEnforcement(t *testing.T) {
 	alarmBID := uuid.Must(uuid.NewV7())
 	now := time.Now().UTC()
 	_, _ = store.Queries().CreateAlarm(ctx, sqlcgen.CreateAlarmParams{
-		ID: alarmAID, CameraID: camAID, ZoneID: uuid.NullUUID{UUID: stAID, Valid: true},
+		ID: alarmAID, CameraID: uuid.NullUUID{UUID: camAID, Valid: true}, ZoneID: uuid.NullUUID{UUID: stAID, Valid: true},
 		RuleMode: domain.RuleModeAnomalyDetect, Title: "Alarm-A-" + suffix, Severity: domain.SeverityCritical,
 		TriggeredAt: now, DetectedCount: 1, DetectionsSnapshot: json.RawMessage(`[]`), RoiSnapshot: json.RawMessage(`{}`),
 		ImageObjectKey: imgA, VideoStatus: domain.VideoStatusNone,
 	})
 	_, _ = store.Queries().CreateAlarm(ctx, sqlcgen.CreateAlarmParams{
-		ID: alarmBID, CameraID: camBID, ZoneID: uuid.NullUUID{UUID: stBID, Valid: true},
+		ID: alarmBID, CameraID: uuid.NullUUID{UUID: camBID, Valid: true}, ZoneID: uuid.NullUUID{UUID: stBID, Valid: true},
 		RuleMode: domain.RuleModeAnomalyDetect, Title: "Alarm-B-" + suffix, Severity: domain.SeverityCritical,
 		TriggeredAt: now, DetectedCount: 1, DetectionsSnapshot: json.RawMessage(`[]`), RoiSnapshot: json.RawMessage(`{}`),
 		ImageObjectKey: imgB, VideoStatus: domain.VideoStatusNone,

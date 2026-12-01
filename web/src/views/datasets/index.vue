@@ -205,7 +205,7 @@ onMounted(() => {
                   </el-tag>
                 </div>
                 <div class="text-xs text-slate-500 truncate">
-                  {{ sample.zone_name || "—" }} / {{ sample.camera_name || sample.camera_id }}
+                  {{ sample.zone_name || "—" }} / {{ sample.camera_name || sample.camera_id || t("aegis.alarms.deletedCamera") }}
                 </div>
                 <div v-if="sample.operator_name" class="text-xs text-slate-500 truncate">
                   {{ sample.operator_name }} {{ sample.operator_version }}

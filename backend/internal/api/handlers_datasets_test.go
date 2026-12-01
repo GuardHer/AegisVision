@@ -103,7 +103,7 @@ func TestFalsePositiveDatasetsListAndZIPExport(t *testing.T) {
 		{confirmedWithImg, imgKey, domain.HandleStatusConfirmed, "", "real incident"},
 	} {
 		_, cErr := store.Queries().CreateAlarm(ctx, sqlcgen.CreateAlarmParams{
-			ID: spec.id, CameraID: camID, ZoneID: uuid.NullUUID{UUID: zoneID, Valid: true},
+			ID: spec.id, CameraID: uuid.NullUUID{UUID: camID, Valid: true}, ZoneID: uuid.NullUUID{UUID: zoneID, Valid: true},
 			OperatorVersionID: uuid.NullUUID{UUID: verID, Valid: true},
 			RuleMode:          domain.RuleModeAnomalyDetect, Title: "Smoke", Severity: domain.SeverityWarning,
 			TriggeredAt: now, DetectedCount: 1, DetectionsSnapshot: json.RawMessage(`[{"label":"smoking","confidence":0.82}]`),

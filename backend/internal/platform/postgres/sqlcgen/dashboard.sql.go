@@ -285,7 +285,7 @@ LIMIT 10
 
 type ListRecentHighSeverityAlarmsRow struct {
 	ID             uuid.UUID     `json:"id"`
-	CameraID       uuid.UUID     `json:"camera_id"`
+	CameraID       uuid.NullUUID `json:"camera_id"`
 	CameraName     string        `json:"camera_name"`
 	ZoneID         uuid.NullUUID `json:"zone_id"`
 	ZoneName       string        `json:"zone_name"`

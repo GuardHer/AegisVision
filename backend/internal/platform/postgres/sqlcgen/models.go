@@ -38,7 +38,7 @@ type AgentNode struct {
 type Alarm struct {
 	ID                  uuid.UUID       `json:"id"`
 	EventDedupKey       pgtype.Text     `json:"event_dedup_key"`
-	CameraID            uuid.UUID       `json:"camera_id"`
+	CameraID            uuid.NullUUID   `json:"camera_id"`
 	RoiID               uuid.NullUUID   `json:"roi_id"`
 	RuleMode            string          `json:"rule_mode"`
 	Title               string          `json:"title"`

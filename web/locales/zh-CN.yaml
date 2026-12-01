@@ -430,6 +430,7 @@ aegis:
     title: 报警标题
     zone: 所属车间/工位
     camera: 摄像头
+    deletedCamera: 已删除摄像头
     ruleMode: 规则模式
     severity: 级别
     keyword: 搜索告警标题

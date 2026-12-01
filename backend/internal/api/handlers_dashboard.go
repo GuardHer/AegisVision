@@ -64,7 +64,7 @@ type RuleModeSlice struct {
 // RecentAlertItem is a concise high-severity unhandled alert row for the dashboard feed.
 type RecentAlertItem struct {
 	ID             uuid.UUID  `json:"id"`
-	CameraID       uuid.UUID  `json:"camera_id"`
+	CameraID       *uuid.UUID `json:"camera_id"`
 	CameraName     string     `json:"camera_name"`
 	ZoneID         *uuid.UUID `json:"zone_id"`
 	ZoneName       string     `json:"zone_name"`
@@ -223,6 +223,11 @@ func (h *DashboardHandler) Overview(c *gin.Context) {
 	}
 	recentAlerts := make([]RecentAlertItem, 0, len(rawRecent))
 	for _, a := range rawRecent {
+		var cid *uuid.UUID
+		if a.CameraID.Valid {
+			v := a.CameraID.UUID
+			cid = &v
+		}
 		var zid *uuid.UUID
 		if a.ZoneID.Valid {
 			v := a.ZoneID.UUID
@@ -230,7 +235,7 @@ func (h *DashboardHandler) Overview(c *gin.Context) {
 		}
 		recentAlerts = append(recentAlerts, RecentAlertItem{
 			ID:             a.ID,
-			CameraID:       a.CameraID,
+			CameraID:       cid,
 			CameraName:     a.CameraName,
 			ZoneID:         zid,
 			ZoneName:       a.ZoneName,

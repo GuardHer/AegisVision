@@ -94,10 +94,12 @@ const cameraMap = computed(() => {
 });
 
 function resolveCameraName(row: AlarmItem): string {
-  return cameraMap.value.get(row.camera_id)?.name || row.camera_id || "—";
+  if (!row.camera_id) return t("aegis.alarms.deletedCamera");
+  return cameraMap.value.get(row.camera_id)?.name || row.camera_id;
 }
 
 function resolveZoneName(row: AlarmItem): string {
+  if (!row.camera_id) return "";
   const cam = cameraMap.value.get(row.camera_id);
   if (!cam?.zone_id) return "";
   return zoneNameMap.value.get(cam.zone_id) || "";

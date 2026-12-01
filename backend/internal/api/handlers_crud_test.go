@@ -397,7 +397,7 @@ func TestAlarmHandleAuditAndManualRetry(t *testing.T) {
 
 	_, err = store.Queries().CreateAlarm(ctx, sqlcgen.CreateAlarmParams{
 		ID:                 alarmID,
-		CameraID:           camID,
+		CameraID:           uuid.NullUUID{UUID: camID, Valid: true},
 		RuleMode:           domain.RuleModeAnomalyDetect,
 		Title:              "Intrusion Detected",
 		Severity:           domain.SeverityCritical,

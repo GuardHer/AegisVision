@@ -98,7 +98,7 @@ RETURNING id, event_dedup_key, camera_id, roi_id, rule_mode, title, severity, tr
 type CreateAlarmParams struct {
 	ID                 uuid.UUID       `json:"id"`
 	EventDedupKey      pgtype.Text     `json:"event_dedup_key"`
-	CameraID           uuid.UUID       `json:"camera_id"`
+	CameraID           uuid.NullUUID   `json:"camera_id"`
 	ZoneID             uuid.NullUUID   `json:"zone_id"`
 	RoiID              uuid.NullUUID   `json:"roi_id"`
 	RuleID             uuid.NullUUID   `json:"rule_id"`
@@ -487,7 +487,7 @@ type ListAlarmsForExportParams struct {
 type ListAlarmsForExportRow struct {
 	ID                  uuid.UUID       `json:"id"`
 	EventDedupKey       pgtype.Text     `json:"event_dedup_key"`
-	CameraID            uuid.UUID       `json:"camera_id"`
+	CameraID            uuid.NullUUID   `json:"camera_id"`
 	RoiID               uuid.NullUUID   `json:"roi_id"`
 	RuleMode            string          `json:"rule_mode"`
 	Title               string          `json:"title"`

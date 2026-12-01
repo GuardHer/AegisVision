@@ -41,7 +41,7 @@ func NewDatasetsHandler(store *postgres.Store, objStore storage.ObjectStorage, l
 // FalsePositiveSampleItem is a single false-positive training sample returned by the list API.
 type FalsePositiveSampleItem struct {
 	AlarmID             uuid.UUID       `json:"alarm_id"`
-	CameraID            uuid.UUID       `json:"camera_id"`
+	CameraID            *uuid.UUID      `json:"camera_id"`
 	CameraName          string          `json:"camera_name"`
 	ZoneID              *uuid.UUID      `json:"zone_id"`
 	ZoneName            string          `json:"zone_name"`
@@ -171,9 +171,14 @@ func (h *DatasetsHandler) ListFalsePositives(c *gin.Context) {
 		if len(roi) == 0 {
 			roi = json.RawMessage(`{}`)
 		}
+		var cid *uuid.UUID
+		if r.CameraID.Valid {
+			v := r.CameraID.UUID
+			cid = &v
+		}
 		items = append(items, FalsePositiveSampleItem{
 			AlarmID:             r.ID,
-			CameraID:            r.CameraID,
+			CameraID:            cid,
 			CameraName:          r.CameraName,
 			ZoneID:              zid,
 			ZoneName:            r.ZoneName,

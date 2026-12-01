@@ -187,7 +187,7 @@ func (r *PostgresRepo) CreateAlarmIdempotent(ctx context.Context, alarm Persiste
 		if _, err := q.CreateAlarm(ctx, sqlcgen.CreateAlarmParams{
 			ID:                 alarm.ID,
 			EventDedupKey:      dedup,
-			CameraID:           alarm.CameraID,
+			CameraID:           uuid.NullUUID{UUID: alarm.CameraID, Valid: alarm.CameraID != uuid.Nil},
 			ZoneID:             zoneID,
 			RoiID:              alarm.ROIID,
 			RuleID:             alarm.RuleID,
