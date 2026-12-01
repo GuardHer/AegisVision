@@ -109,8 +109,10 @@ func (h *PipelinesHandler) SavePipeline(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
+	var opsByVer map[uuid.UUID]dagcompiler.OperatorVersionMeta
 	if len(req.DAGSpec.Nodes) > 0 {
-		opsByVer, err := loadOperatorVersionMetaByID(ctx, h.store)
+		var err error
+		opsByVer, err = loadOperatorVersionMetaByID(ctx, h.store)
 		if err != nil {
 			respondErr(c, err)
 			return
@@ -144,9 +146,94 @@ func (h *PipelinesHandler) SavePipeline(c *gin.Context) {
 		respondErr(c, err)
 		return
 	}
+	if synced := syncCameraRulesWithPipeline(ctx, h.store, camID, req.DAGSpec, opsByVer); synced > 0 {
+		emitConfigEvent(ctx, h.pub, h.log, "rule", "updated", camID.String())
+	}
 	emitConfigEvent(ctx, h.pub, h.log, "camera_pipeline", "updated", camID.String())
 	recordAudit(c, h.store, h.log, "pipeline.save", "camera", camID.String(), "Saved camera DAG pipeline", map[string]any{"mode": mode, "config_version": pipe.ConfigVersion})
 	respondOK(c, pipe)
+}
+
+// syncCameraRulesWithPipeline keeps existing camera_rules bound to the latest DAG node_id and
+// operator_version_id when a user upgrades operator versions or edits nodes in advanced mode.
+func syncCameraRulesWithPipeline(
+	ctx context.Context,
+	store *postgres.Store,
+	camID uuid.UUID,
+	dag dagcompiler.DAGSpec,
+	opsByVer map[uuid.UUID]dagcompiler.OperatorVersionMeta,
+) int {
+	if len(dag.Nodes) == 0 {
+		return 0
+	}
+	rules, err := store.Queries().ListRulesByCamera(ctx, camID)
+	if err != nil || len(rules) == 0 {
+		return 0
+	}
+	if opsByVer == nil {
+		opsByVer, _ = loadOperatorVersionMetaByID(ctx, store)
+	}
+	nodeByID := make(map[string]dagcompiler.DAGNode, len(dag.Nodes))
+	emitByKey := make(map[string][]dagcompiler.DAGNode)
+	allByKey := make(map[string][]dagcompiler.DAGNode)
+	for _, n := range dag.Nodes {
+		nodeByID[n.NodeID] = n
+		opKey := n.OperatorKey
+		if opKey == "" && opsByVer != nil && n.OperatorVersionID != uuid.Nil {
+			opKey = opsByVer[n.OperatorVersionID].OperatorKey
+		}
+		if opKey != "" {
+			allByKey[opKey] = append(allByKey[opKey], n)
+			if n.EmitOutput {
+				emitByKey[opKey] = append(emitByKey[opKey], n)
+			}
+		}
+	}
+
+	updatedCount := 0
+	for _, r := range rules {
+		var target *dagcompiler.DAGNode
+		if n, ok := nodeByID[r.PipelineNodeID]; ok {
+			nCopy := n
+			target = &nCopy
+		} else if r.OperatorVersionID.Valid && opsByVer != nil {
+			if opKey := opsByVer[r.OperatorVersionID.UUID].OperatorKey; opKey != "" {
+				if cands := emitByKey[opKey]; len(cands) == 1 {
+					nCopy := cands[0]
+					target = &nCopy
+				} else if cands := allByKey[opKey]; len(cands) == 1 {
+					nCopy := cands[0]
+					target = &nCopy
+				}
+			}
+		}
+		if target == nil || target.OperatorVersionID == uuid.Nil {
+			continue
+		}
+		targetVerID := target.OperatorVersionID
+		if r.PipelineNodeID == target.NodeID && r.OperatorVersionID.Valid && r.OperatorVersionID.UUID == targetVerID {
+			continue
+		}
+		if _, uErr := store.Queries().UpdateCameraRule(ctx, sqlcgen.UpdateCameraRuleParams{
+			ID:                 r.ID,
+			RoiID:              r.RoiID,
+			BehaviorTemplateID: r.BehaviorTemplateID,
+			PipelineNodeID:     target.NodeID,
+			OperatorVersionID:  uuid.NullUUID{UUID: targetVerID, Valid: true},
+			Name:               r.Name,
+			RuleMode:           r.RuleMode,
+			Params:             r.Params,
+			NodeParamsOverride: r.NodeParamsOverride,
+			ScheduleID:         r.ScheduleID,
+			RecordVideo:        r.RecordVideo,
+			VideoPreSeconds:    r.VideoPreSeconds,
+			VideoPostSeconds:   r.VideoPostSeconds,
+			Enabled:            r.Enabled,
+		}); uErr == nil {
+			updatedCount++
+		}
+	}
+	return updatedCount
 }
 
 // CompilePreview compiles standard-mode behavior selections into a deduplicated DAG preview without persisting.
