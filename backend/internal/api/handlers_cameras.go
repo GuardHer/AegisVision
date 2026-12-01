@@ -149,29 +149,39 @@ func (h *CamerasHandler) ListCameras(c *gin.Context) {
 		items = scoped
 	}
 	if rawZone := strings.TrimSpace(c.Query("zone_id")); rawZone != "" {
-		zid, parseErr := uuid.Parse(rawZone)
-		if parseErr != nil {
-			respondErr(c, domain.NewInvalidArgumentError("invalid zone_id filter", parseErr))
-			return
-		}
-		allowed, descErr := collectZoneDescendants(ctx, h.store.Queries(), zid)
-		if descErr != nil {
-			respondErr(c, descErr)
-			return
-		}
-		allowedSet := make(map[uuid.UUID]struct{}, len(allowed))
-		for _, id := range allowed {
-			allowedSet[id] = struct{}{}
-		}
-		filtered := make([]sqlcgen.Camera, 0, len(items))
-		for _, cam := range items {
-			if cam.ZoneID.Valid {
-				if _, ok := allowedSet[cam.ZoneID.UUID]; ok {
+		if rawZone == "unassigned" {
+			filtered := make([]sqlcgen.Camera, 0, len(items))
+			for _, cam := range items {
+				if !cam.ZoneID.Valid {
 					filtered = append(filtered, cam)
 				}
 			}
+			items = filtered
+		} else {
+			zid, parseErr := uuid.Parse(rawZone)
+			if parseErr != nil {
+				respondErr(c, domain.NewInvalidArgumentError("invalid zone_id filter", parseErr))
+				return
+			}
+			allowed, descErr := collectZoneDescendants(ctx, h.store.Queries(), zid)
+			if descErr != nil {
+				respondErr(c, descErr)
+				return
+			}
+			allowedSet := make(map[uuid.UUID]struct{}, len(allowed))
+			for _, id := range allowed {
+				allowedSet[id] = struct{}{}
+			}
+			filtered := make([]sqlcgen.Camera, 0, len(items))
+			for _, cam := range items {
+				if cam.ZoneID.Valid {
+					if _, ok := allowedSet[cam.ZoneID.UUID]; ok {
+						filtered = append(filtered, cam)
+					}
+				}
+			}
+			items = filtered
 		}
-		items = filtered
 	}
 	respondOK(c, items)
 }
@@ -371,8 +381,18 @@ func (h *CamerasHandler) BatchUpdate(c *gin.Context) {
 			ZoneID: zoneID,
 			Ids:    ids,
 		})
+	case "delete":
+		err = h.store.WithTx(ctx, func(q *sqlcgen.Queries) error {
+			for _, camID := range ids {
+				if dErr := q.DeleteCamera(ctx, camID); dErr != nil {
+					return dErr
+				}
+				affected++
+			}
+			return nil
+		})
 	default:
-		respondErr(c, domain.NewInvalidArgumentError("action must be enable, disable, or move_zone", nil))
+		respondErr(c, domain.NewInvalidArgumentError("action must be enable, disable, move_zone, or delete", nil))
 		return
 	}
 	if err != nil {
@@ -380,7 +400,7 @@ func (h *CamerasHandler) BatchUpdate(c *gin.Context) {
 		return
 	}
 	emitConfigEvent(ctx, h.pub, h.log, "camera", "batch_"+req.Action, "")
-	if req.Action == "move_zone" {
+	if req.Action == "move_zone" || req.Action == "delete" {
 		notifyAllScopesChanged(ctx, h.cache)
 	}
 	recordAudit(c, h.store, h.log, "camera.batch_"+req.Action, "camera", "", "Batch updated cameras", map[string]any{"action": req.Action, "count": affected, "zone_id": req.ZoneID})

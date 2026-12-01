@@ -480,6 +480,8 @@ aegis:
     batchEnable: Batch Enable
     batchDisable: Batch Disable
     batchMoveZone: Move Zone
+    batchDelete: Batch Delete
+    confirmBatchDelete: Delete selected cameras? Historical alarms and evidence will be preserved.
     importCsv: Import CSV
     importHint: "CSV columns: name,rtsp_url,sub_stream_url,workstation_code,zone_id,codec_hint"
     location: Location Note

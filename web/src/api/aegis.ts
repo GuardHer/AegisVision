@@ -714,7 +714,7 @@ export const listCameras = (zoneId?: string) =>
   });
 export const batchUpdateCameras = (data: {
   camera_ids: string[];
-  action: "enable" | "disable" | "move_zone";
+  action: "enable" | "disable" | "move_zone" | "delete";
   zone_id?: string;
 }) => http.request<ApiEnvelope<{ updated_count: number }>>("post", "/api/v1/cameras/batch", { data });
 export const importCamerasCSV = (csv: string) =>

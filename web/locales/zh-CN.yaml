@@ -480,6 +480,8 @@ aegis:
     batchEnable: 批量启用
     batchDisable: 批量停用
     batchMoveZone: 批量调区
+    batchDelete: 批量删除
+    confirmBatchDelete: 确认删除选中的点位？历史告警存证将被保留。
     importCsv: CSV 批量导入
     importHint: "每行格式：名称,主码流RTSP,子码流RTSP(选填),工位编码(选填),区域ID(选填),编码(h264/h265)"
     location: 点位描述

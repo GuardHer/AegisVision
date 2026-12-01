@@ -167,6 +167,11 @@ function clearZoneFilter() {
   void loadCameras();
 }
 
+function selectUnassignedZone() {
+  selectedZoneId.value = "unassigned";
+  void loadCameras();
+}
+
 function openCreateZone(parentId = "") {
   editingZoneId.value = null;
   Object.assign(zoneForm, {
@@ -236,7 +241,7 @@ function openCreateCamera() {
   editingId.value = null;
   Object.assign(form, {
     name: "",
-    zone_id: selectedZoneId.value,
+    zone_id: selectedZoneId.value === "unassigned" ? "" : selectedZoneId.value,
     workstation_code: "",
     tags_text: "",
     location: "",
@@ -341,8 +346,32 @@ async function runBatchEnable(enabled: boolean) {
 
 function openMoveZone() {
   if (selectedCameraIds.value.length === 0) return;
-  moveTargetZoneId.value = selectedZoneId.value;
+  moveTargetZoneId.value = selectedZoneId.value === "unassigned" ? "" : selectedZoneId.value;
   moveDialogVisible.value = true;
+}
+
+async function runBatchDelete() {
+  if (selectedCameraIds.value.length === 0) return;
+  try {
+    await ElMessageBox.confirm(t("aegis.cameras.confirmBatchDelete"), t("aegis.common.confirmTitle"), {
+      type: "warning"
+    });
+    const res = await batchUpdateCameras({
+      camera_ids: selectedCameraIds.value,
+      action: "delete"
+    });
+    ElNotification({
+      title: t("aegis.common.actionSuccess"),
+      message: `${res?.data?.updated_count ?? selectedCameraIds.value.length}`,
+      type: "success",
+      duration: 3000
+    });
+    selectedCameraIds.value = [];
+    await loadAll();
+  } catch (err: any) {
+    if (isCancelError(err)) return;
+    showError(err);
+  }
 }
 
 async function submitMoveZone() {
@@ -400,15 +429,26 @@ onMounted(loadAll);
           </el-button>
         </div>
 
-        <el-button
-          size="small"
-          :type="selectedZoneId === '' ? 'primary' : 'default'"
-          plain
-          class="w-full shrink-0"
-          @click="clearZoneFilter"
-        >
-          {{ t("aegis.cameras.allZones") }}
-        </el-button>
+        <div class="flex gap-1.5 shrink-0">
+          <el-button
+            size="small"
+            :type="selectedZoneId === '' ? 'primary' : 'default'"
+            plain
+            class="flex-1 !ml-0"
+            @click="clearZoneFilter"
+          >
+            {{ t("aegis.cameras.allZones") }}
+          </el-button>
+          <el-button
+            size="small"
+            :type="selectedZoneId === 'unassigned' ? 'primary' : 'default'"
+            plain
+            class="flex-1 !ml-0"
+            @click="selectUnassignedZone"
+          >
+            {{ t("aegis.common.unassigned") }}
+          </el-button>
+        </div>
 
         <el-scrollbar class="flex-1 min-h-0">
           <el-tree
@@ -467,7 +507,11 @@ onMounted(loadAll);
             <div class="flex items-center gap-2">
               <h1 class="aegis-page-title">{{ t("menus.aegisCameras") }}</h1>
               <el-tag v-if="selectedZoneId" size="small" closable @close="clearZoneFilter">
-                {{ zoneNameMap.get(selectedZoneId) || selectedZoneId }}
+                {{
+                  selectedZoneId === "unassigned"
+                    ? t("aegis.common.unassigned")
+                    : zoneNameMap.get(selectedZoneId) || selectedZoneId
+                }}
               </el-tag>
             </div>
           </div>
@@ -506,6 +550,15 @@ onMounted(loadAll);
             </el-button>
             <el-button size="small" :disabled="selectedCameraIds.length === 0" @click="openMoveZone">
               {{ t("aegis.cameras.batchMoveZone") }}
+            </el-button>
+            <el-button
+              size="small"
+              type="danger"
+              plain
+              :disabled="selectedCameraIds.length === 0"
+              @click="runBatchDelete"
+            >
+              {{ t("aegis.cameras.batchDelete") }}
             </el-button>
           </div>
         </div>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   computed,
+  onActivated,
   onBeforeUnmount,
   onMounted,
   reactive,
@@ -304,6 +305,9 @@ async function loadInitialData() {
       });
     }
   }
+
+  const validCamIds = new Set(cameras.value.map(c => c.id));
+  selectedSlots.value = selectedSlots.value.map(id => (id && validCamIds.has(id) ? id : ""));
 
   cameras.value.slice(0, 16).forEach((cam, idx) => {
     if (!selectedSlots.value[idx]) {
@@ -629,6 +633,10 @@ onMounted(() => {
   }
   void loadInitialData();
   connectWS();
+});
+
+onActivated(() => {
+  void loadInitialData();
 });
 
 onBeforeUnmount(() => {
