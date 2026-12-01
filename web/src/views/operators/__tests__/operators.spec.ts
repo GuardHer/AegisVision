@@ -185,3 +185,98 @@ describe("Operators & Behavior Templates View", () => {
     expect(wrapper.text()).not.toContain("安全帽佩戴识别");
   });
 });
+
+
+describe("Behavior Template Visual Flow Builder", () => {
+  it("builds dag_blueprint visually without raw JSON textarea and auto-wires compatible ports", async () => {
+    apiMocks.listOperators.mockResolvedValue({
+      code: 0,
+      data: [
+        {
+          id: "op-person",
+          operator_key: "person_det",
+          name: "基础人员检测",
+          role: "base_ai",
+          category: "general",
+          description: "",
+          supported_labels: ["person"],
+          io_spec: {
+            inputs: [{ name: "frame", type: "image" }],
+            outputs: [{ name: "detections", type: "detections", labels: ["person"] }]
+          },
+          depends_on: [],
+          created_at: ""
+        },
+        {
+          id: "op-helmet",
+          operator_key: "helmet_cls",
+          name: "安全帽佩戴识别",
+          role: "task_ai",
+          category: "safety",
+          description: "",
+          supported_labels: ["helmet", "no_helmet"],
+          io_spec: {
+            inputs: [
+              { name: "frame", type: "image" },
+              { name: "persons", type: "detections" }
+            ],
+            outputs: [{ name: "detections", type: "detections", labels: ["no_helmet"] }]
+          },
+          depends_on: [{ operator_key: "person_det" }],
+          created_at: ""
+        }
+      ]
+    });
+    apiMocks.listBehaviorTemplates.mockResolvedValue({ code: 0, data: [] });
+    apiMocks.createBehaviorTemplate.mockResolvedValue({ code: 0, data: { id: "tpl-new" } });
+
+    const wrapper = mount(OperatorsView, {
+      global: { plugins: [ElementPlus] }
+    });
+    await flushPromises();
+
+    const vm = wrapper.vm as any;
+    vm.openCreateTemplate();
+    await flushPromises();
+
+    // Must NOT render any raw JSON textarea for dag_blueprint
+    expect(wrapper.find("[data-testid='tpl-visual-builder']").exists()).toBe(true);
+    expect(wrapper.find("textarea").exists()).toBe(false);
+
+    // Add two operator nodes visually and submit
+    vm.tplForm.template_key = "helmet_check";
+    vm.tplForm.name = "安全帽合规检查";
+    vm.addTemplateNode("person_det");
+    vm.addTemplateNode("helmet_cls");
+    await flushPromises();
+
+    // Auto-wired edge from person_det -> helmet_cls using compatible ports
+    expect(vm.tplForm.nodes).toHaveLength(2);
+    expect(vm.tplForm.edges).toHaveLength(1);
+    expect(vm.tplForm.edges[0]).toMatchObject({
+      from_port: "detections",
+      to_port: "persons"
+    });
+
+    await vm.saveTemplate();
+    await flushPromises();
+    expect(apiMocks.createBehaviorTemplate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        template_key: "helmet_check",
+        name: "安全帽合规检查",
+        dag_blueprint: expect.objectContaining({
+          nodes: expect.arrayContaining([
+            expect.objectContaining({ operator_key: "person_det", emit_output: false }),
+            expect.objectContaining({ operator_key: "helmet_cls", emit_output: true })
+          ]),
+          edges: [
+            expect.objectContaining({
+              from_port: "detections",
+              to_port: "persons"
+            })
+          ]
+        })
+      })
+    );
+  });
+});

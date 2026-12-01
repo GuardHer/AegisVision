@@ -642,7 +642,22 @@ aegis:
     defaultRuleMode: 默认规则模式
     addTemplate: 新增行为模板
     editTemplate: 编辑行为模板
-    dagTemplateJson: 编排模板结构
+    dagTemplateJson: 编排算子流程
+    dagNodesTitle: 1. 参与算子节点
+    dagEdgesTitle: 2. 算子间数据连线
+    addDagNode: 添加算子节点
+    addDagEdge: 添加连线
+    nodeAlias: 节点别名
+    selectOperator: 选择算子
+    emitOutputLabel: 报警输出
+    fromNode: 上游节点
+    fromPort: 输出端口
+    toNode: 下游节点
+    toPort: 输入端口
+    singleNodeNoEdgeHint: 单算子模板直接处理视频画面，无需配置节点间连线
+    atLeastOneNodeRequired: 请至少添加一个算子节点
+    flowPreview: 流程预览
+    videoFrameSource: 视频流画面
   pipeline:
     standardMode: 简单模式（按行为勾选）
     advancedMode: 高级模式（DAG 编排画布）

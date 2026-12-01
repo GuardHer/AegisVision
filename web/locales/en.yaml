@@ -642,7 +642,22 @@ aegis:
     defaultRuleMode: Default Rule Mode
     addTemplate: New Behavior Template
     editTemplate: Edit Behavior Template
-    dagTemplateJson: DAG Template Spec
+    dagTemplateJson: Operator Pipeline Flow
+    dagNodesTitle: 1. Operator Nodes
+    dagEdgesTitle: 2. Data Connections
+    addDagNode: Add Operator Node
+    addDagEdge: Add Connection
+    nodeAlias: Node Alias
+    selectOperator: Select Operator
+    emitOutputLabel: Alert Output
+    fromNode: Source Node
+    fromPort: Output Port
+    toNode: Target Node
+    toPort: Input Port
+    singleNodeNoEdgeHint: Single-operator templates read video frames directly with no inter-node edges needed
+    atLeastOneNodeRequired: Please add at least one operator node
+    flowPreview: Pipeline Preview
+    videoFrameSource: Video Frame
   pipeline:
     standardMode: Simple Mode (By Behavior)
     advancedMode: Advanced Mode (DAG Canvas)

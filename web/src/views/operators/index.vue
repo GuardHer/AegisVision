@@ -24,6 +24,7 @@ import {
 import {
   formatAccelerator,
   formatBehaviorLabel,
+  formatBehaviorLabelWithCode,
   formatOperatorRole,
   formatRuleMode,
   formatVersionStatus
@@ -192,7 +193,20 @@ async function submitDeploy() {
   }
 }
 
-// --- Behavior Template Create / Edit Dialog ---
+// --- Behavior Template Create / Edit Dialog (Visual Zero-JSON Flow Builder) ---
+interface DraftBlueprintNode {
+  alias: string;
+  operator_key: string;
+  emit_output: boolean;
+}
+
+interface DraftBlueprintEdge {
+  from: string;
+  from_port: string;
+  to: string;
+  to_port: string;
+}
+
 const tplDialogVisible = ref(false);
 const editingTplId = ref<string | null>(null);
 const tplForm = reactive({
@@ -201,10 +215,173 @@ const tplForm = reactive({
   description: "",
   icon: "shield",
   default_rule_mode: "anomaly_detect" as BehaviorTemplateItem["default_rule_mode"],
-  output_labels_csv: "",
-  dag_blueprint_text: JSON.stringify({ target_fps: 5, nodes: [], edges: [] }, null, 2),
+  output_labels: [] as string[],
+  nodes: [] as DraftBlueprintNode[],
+  edges: [] as DraftBlueprintEdge[],
   enabled: true
 });
+
+const operatorByKey = computed(() => {
+  const m = new Map<string, OperatorItem>();
+  for (const op of operators.value) m.set(op.operator_key, op);
+  return m;
+});
+
+const groupedOperators = computed(() => {
+  const roles: OperatorRole[] = ["base_ai", "task_ai", "logic"];
+  return roles
+    .map(r => ({
+      role: r,
+      label: formatOperatorRole(r, t),
+      items: operators.value.filter(o => o.role === r)
+    }))
+    .filter(g => g.items.length > 0);
+});
+
+const availableTemplateLabels = computed<string[]>(() => {
+  const set = new Set<string>();
+  const emittingNodes = tplForm.nodes.filter(n => n.emit_output);
+  const targetNodes = emittingNodes.length > 0 ? emittingNodes : tplForm.nodes;
+  for (const n of targetNodes) {
+    const op = operatorByKey.value.get(n.operator_key);
+    for (const lbl of op?.supported_labels ?? []) {
+      if (lbl.trim()) set.add(lbl.trim());
+    }
+  }
+  for (const lbl of tplForm.output_labels) {
+    if (lbl.trim()) set.add(lbl.trim());
+  }
+  return Array.from(set);
+});
+
+function operatorDisplayName(operatorKey: string): string {
+  const op = operatorByKey.value.get(operatorKey);
+  return op ? `${op.name} (${op.operator_key})` : operatorKey;
+}
+
+function nodeOutputPorts(alias: string): string[] {
+  const node = tplForm.nodes.find(n => n.alias === alias);
+  const op = node ? operatorByKey.value.get(node.operator_key) : undefined;
+  const ports = (op?.io_spec?.outputs ?? []).map(p => p.name);
+  return ports.length > 0 ? ports : ["detections"];
+}
+
+function nodeInputPorts(alias: string): string[] {
+  const node = tplForm.nodes.find(n => n.alias === alias);
+  const op = node ? operatorByKey.value.get(node.operator_key) : undefined;
+  const ports = (op?.io_spec?.inputs ?? []).filter(p => p.type !== "image").map(p => p.name);
+  return ports.length > 0 ? ports : ["detections"];
+}
+
+function findAutoWirePorts(
+  srcKey: string,
+  dstKey: string
+): { from_port: string; to_port: string } | null {
+  const srcOp = operatorByKey.value.get(srcKey);
+  const dstOp = operatorByKey.value.get(dstKey);
+  const srcOuts = srcOp?.io_spec?.outputs ?? [];
+  const dstIns = (dstOp?.io_spec?.inputs ?? []).filter(p => p.type !== "image");
+  for (const outP of srcOuts) {
+    for (const inP of dstIns) {
+      if (outP.type === inP.type) {
+        return { from_port: outP.name, to_port: inP.name };
+      }
+    }
+  }
+  if (dstIns.length > 0 && srcOuts.length > 0) {
+    return { from_port: srcOuts[0].name, to_port: dstIns[0].name };
+  }
+  return null;
+}
+
+function addTemplateNode(defaultOpKey?: string) {
+  const opKey = defaultOpKey ?? operators.value[0]?.operator_key ?? "";
+  const op = operatorByKey.value.get(opKey);
+  const baseAlias = (opKey || "step").replace(/_(det|cls|dist)$/i, "") || "step";
+  let alias = baseAlias;
+  let seq = 2;
+  while (tplForm.nodes.some(n => n.alias === alias)) {
+    alias = `${baseAlias}_${seq++}`;
+  }
+
+  const prevNode = tplForm.nodes[tplForm.nodes.length - 1];
+  const isBase = op?.role === "base_ai";
+  const newNode: DraftBlueprintNode = {
+    alias,
+    operator_key: opKey,
+    emit_output: tplForm.nodes.length === 0 ? true : !isBase
+  };
+
+  // If adding a downstream task_ai/logic after a single base_ai, turn off base_ai emit_output by default
+  if (prevNode && !isBase && operatorByKey.value.get(prevNode.operator_key)?.role === "base_ai") {
+    prevNode.emit_output = false;
+  }
+
+  tplForm.nodes.push(newNode);
+
+  // Auto-wire compatible ports from upstream nodes
+  if (prevNode && opKey) {
+    const matched = findAutoWirePorts(prevNode.operator_key, opKey);
+    if (matched) {
+      tplForm.edges.push({
+        from: prevNode.alias,
+        from_port: matched.from_port,
+        to: newNode.alias,
+        to_port: matched.to_port
+      });
+    }
+  }
+
+  // Suggest default output_labels if currently empty
+  if (tplForm.output_labels.length === 0 && newNode.emit_output && op?.supported_labels?.length) {
+    tplForm.output_labels = [...op.supported_labels];
+  }
+}
+
+function onTemplateNodeOpChange(idx: number) {
+  const node = tplForm.nodes[idx];
+  if (!node) return;
+  const op = operatorByKey.value.get(node.operator_key);
+  if (idx > 0 && op && op.role !== "base_ai") {
+    const prev = tplForm.nodes[idx - 1];
+    const hasEdge = tplForm.edges.some(e => e.to === node.alias);
+    if (prev && !hasEdge) {
+      const matched = findAutoWirePorts(prev.operator_key, node.operator_key);
+      if (matched) {
+        tplForm.edges.push({
+          from: prev.alias,
+          from_port: matched.from_port,
+          to: node.alias,
+          to_port: matched.to_port
+        });
+      }
+    }
+  }
+}
+
+function removeTemplateNode(idx: number) {
+  const removed = tplForm.nodes[idx];
+  if (!removed) return;
+  tplForm.nodes.splice(idx, 1);
+  tplForm.edges = tplForm.edges.filter(e => e.from !== removed.alias && e.to !== removed.alias);
+}
+
+function addTemplateEdge() {
+  if (tplForm.nodes.length < 2) return;
+  const src = tplForm.nodes[0];
+  const dst = tplForm.nodes[tplForm.nodes.length - 1];
+  const matched = findAutoWirePorts(src.operator_key, dst.operator_key);
+  tplForm.edges.push({
+    from: src.alias,
+    from_port: matched?.from_port ?? nodeOutputPorts(src.alias)[0] ?? "detections",
+    to: dst.alias,
+    to_port: matched?.to_port ?? nodeInputPorts(dst.alias)[0] ?? "detections"
+  });
+}
+
+function removeTemplateEdge(idx: number) {
+  tplForm.edges.splice(idx, 1);
+}
 
 function openCreateTemplate() {
   editingTplId.value = null;
@@ -214,8 +391,9 @@ function openCreateTemplate() {
     description: "",
     icon: "shield",
     default_rule_mode: "anomaly_detect",
-    output_labels_csv: "",
-    dag_blueprint_text: JSON.stringify({ target_fps: 5, nodes: [], edges: [] }, null, 2),
+    output_labels: [],
+    nodes: [],
+    edges: [],
     enabled: true
   });
   tplDialogVisible.value = true;
@@ -229,8 +407,18 @@ function openEditTemplate(row: BehaviorTemplateItem) {
     description: row.description,
     icon: row.icon,
     default_rule_mode: row.default_rule_mode,
-    output_labels_csv: (row.output_labels ?? []).join(","),
-    dag_blueprint_text: JSON.stringify(row.dag_blueprint ?? { nodes: [], edges: [] }, null, 2),
+    output_labels: [...(row.output_labels ?? [])],
+    nodes: (row.dag_blueprint?.nodes ?? []).map(n => ({
+      alias: n.alias,
+      operator_key: n.operator_key,
+      emit_output: Boolean(n.emit_output)
+    })),
+    edges: (row.dag_blueprint?.edges ?? []).map(e => ({
+      from: e.from,
+      from_port: e.from_port,
+      to: e.to,
+      to_port: e.to_port
+    })),
     enabled: row.enabled
   });
   tplDialogVisible.value = true;
@@ -241,24 +429,41 @@ async function saveTemplate() {
     ElMessage.warning(t("aegis.common.validationRequired"));
     return;
   }
-  let dagObj: any = { nodes: [], edges: [] };
-  try {
-    dagObj = JSON.parse(tplForm.dag_blueprint_text || "{}");
-  } catch {
-    ElMessage.error("Invalid JSON in DAG blueprint");
+  const cleanNodes = tplForm.nodes
+    .filter(n => n.alias.trim() && n.operator_key.trim())
+    .map(n => ({
+      alias: n.alias.trim(),
+      operator_key: n.operator_key.trim(),
+      emit_output: Boolean(n.emit_output)
+    }));
+  if (cleanNodes.length === 0) {
+    ElMessage.warning(t("aegis.operators.atLeastOneNodeRequired"));
     return;
   }
+  if (!cleanNodes.some(n => n.emit_output)) {
+    cleanNodes[cleanNodes.length - 1].emit_output = true;
+  }
+  const aliasSet = new Set(cleanNodes.map(n => n.alias));
+  const cleanEdges = tplForm.edges
+    .filter(e => aliasSet.has(e.from) && aliasSet.has(e.to) && e.from !== e.to)
+    .map(e => ({
+      from: e.from,
+      from_port: e.from_port.trim() || "detections",
+      to: e.to,
+      to_port: e.to_port.trim() || "detections"
+    }));
+
   const payload = {
     template_key: tplForm.template_key.trim(),
     name: tplForm.name.trim(),
     description: tplForm.description.trim(),
     icon: tplForm.icon.trim(),
     default_rule_mode: tplForm.default_rule_mode,
-    output_labels: tplForm.output_labels_csv
-      .split(",")
-      .map(s => s.trim())
-      .filter(Boolean),
-    dag_blueprint: dagObj,
+    output_labels: Array.from(new Set(tplForm.output_labels.map(s => s.trim()).filter(Boolean))),
+    dag_blueprint: {
+      nodes: cleanNodes,
+      edges: cleanEdges
+    },
     exposed_params: [],
     enabled: tplForm.enabled
   };
@@ -623,35 +828,170 @@ onMounted(fetchOperators);
       </template>
     </el-drawer>
 
-    <!-- Behavior Template Dialog -->
+    <!-- Behavior Template Dialog (Visual Zero-JSON Flow Builder) -->
     <el-dialog
       v-model="tplDialogVisible"
       :title="editingTplId ? t('aegis.operators.editTemplate') : t('aegis.operators.addTemplate')"
-      width="600px"
+      width="740px"
     >
-      <el-form label-width="130px" size="small">
-        <el-form-item :label="t('aegis.operators.templateKey')" required>
-          <el-input v-model="tplForm.template_key" :disabled="Boolean(editingTplId)" />
+      <el-form label-width="125px" size="small">
+        <div class="grid grid-cols-2 gap-x-4">
+          <el-form-item :label="t('aegis.operators.templateKey')" required>
+            <el-input v-model="tplForm.template_key" :disabled="Boolean(editingTplId)" placeholder="e.g. no_helmet" />
+          </el-form-item>
+          <el-form-item :label="t('aegis.operators.templateName')" required>
+            <el-input v-model="tplForm.name" placeholder="e.g. 未佩戴安全帽检测" />
+          </el-form-item>
+        </div>
+
+        <div class="grid grid-cols-2 gap-x-4">
+          <el-form-item :label="t('aegis.operators.defaultRuleMode')">
+            <el-select v-model="tplForm.default_rule_mode" class="w-full">
+              <el-option value="anomaly_detect" :label="formatRuleMode('anomaly_detect', t)" />
+              <el-option value="count_threshold" :label="formatRuleMode('count_threshold', t)" />
+              <el-option value="absence_detect" :label="formatRuleMode('absence_detect', t)" />
+              <el-option value="sop_sequence" :label="formatRuleMode('sop_sequence', t)" />
+            </el-select>
+          </el-form-item>
+          <el-form-item :label="t('aegis.common.description')">
+            <el-input v-model="tplForm.description" />
+          </el-form-item>
+        </div>
+
+        <!-- Visual Operator Pipeline Builder -->
+        <el-form-item :label="t('aegis.operators.dagTemplateJson')" required>
+          <div
+            data-testid="tpl-visual-builder"
+            class="w-full p-3 border rounded bg-gray-50/70 dark:bg-neutral-900 space-y-3"
+          >
+            <!-- Flow Preview Strip -->
+            <div v-if="tplForm.nodes.length > 0" class="flex flex-wrap items-center gap-1.5 text-xs pb-2 border-b">
+              <span class="text-gray-500">{{ t("aegis.operators.flowPreview") }}:</span>
+              <el-tag size="small" type="info" effect="plain">{{ t("aegis.operators.videoFrameSource") }}</el-tag>
+              <template v-for="n in tplForm.nodes" :key="n.alias">
+                <span class="text-gray-400">→</span>
+                <el-tag size="small" :type="n.emit_output ? 'danger' : 'primary'">
+                  {{ operatorDisplayName(n.operator_key) }}
+                  <span v-if="n.emit_output"> ★</span>
+                </el-tag>
+              </template>
+            </div>
+
+            <!-- 1. Operator Nodes -->
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-xs font-semibold text-gray-600 dark:text-gray-300">
+                  {{ t("aegis.operators.dagNodesTitle") }}
+                </span>
+                <el-button size="small" type="primary" plain @click="addTemplateNode()">
+                  + {{ t("aegis.operators.addDagNode") }}
+                </el-button>
+              </div>
+              <div class="space-y-1.5">
+                <div
+                  v-for="(node, idx) in tplForm.nodes"
+                  :key="idx"
+                  class="flex flex-wrap items-center gap-2 p-2 bg-white dark:bg-neutral-800 border rounded"
+                >
+                  <el-input
+                    v-model="node.alias"
+                    :placeholder="t('aegis.operators.nodeAlias')"
+                    style="width: 110px"
+                  />
+                  <el-select
+                    v-model="node.operator_key"
+                    filterable
+                    allow-create
+                    default-first-option
+                    class="flex-1"
+                    style="min-width: 210px"
+                    :placeholder="t('aegis.operators.selectOperator')"
+                    @change="onTemplateNodeOpChange(idx)"
+                  >
+                    <el-option-group
+                      v-for="grp in groupedOperators"
+                      :key="grp.role"
+                      :label="grp.label"
+                    >
+                      <el-option
+                        v-for="op in grp.items"
+                        :key="op.operator_key"
+                        :label="`${op.name} (${op.operator_key})`"
+                        :value="op.operator_key"
+                      />
+                    </el-option-group>
+                  </el-select>
+                  <el-switch
+                    v-model="node.emit_output"
+                    :active-text="t('aegis.operators.emitOutputLabel')"
+                  />
+                  <el-button type="danger" link size="small" @click="removeTemplateNode(idx)">
+                    {{ t("aegis.common.delete") }}
+                  </el-button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 2. Data Connections -->
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-xs font-semibold text-gray-600 dark:text-gray-300">
+                  {{ t("aegis.operators.dagEdgesTitle") }}
+                </span>
+                <el-button
+                  v-if="tplForm.nodes.length >= 2"
+                  size="small"
+                  plain
+                  @click="addTemplateEdge"
+                >
+                  + {{ t("aegis.operators.addDagEdge") }}
+                </el-button>
+              </div>
+              <div v-if="tplForm.nodes.length < 2" class="text-xs text-gray-400">
+                {{ t("aegis.operators.singleNodeNoEdgeHint") }}
+              </div>
+              <div v-else class="space-y-1.5">
+                <div
+                  v-for="(edge, idx) in tplForm.edges"
+                  :key="idx"
+                  class="flex flex-wrap items-center gap-1.5 p-2 bg-white dark:bg-neutral-800 border rounded"
+                >
+                  <el-select v-model="edge.from" :placeholder="t('aegis.operators.fromNode')" style="width: 110px">
+                    <el-option v-for="n in tplForm.nodes" :key="n.alias" :label="n.alias" :value="n.alias" />
+                  </el-select>
+                  <el-select v-model="edge.from_port" filterable allow-create default-first-option style="width: 115px">
+                    <el-option v-for="p in nodeOutputPorts(edge.from)" :key="p" :label="p" :value="p" />
+                  </el-select>
+                  <span class="text-gray-400 px-1">→</span>
+                  <el-select v-model="edge.to" :placeholder="t('aegis.operators.toNode')" style="width: 110px">
+                    <el-option v-for="n in tplForm.nodes" :key="n.alias" :label="n.alias" :value="n.alias" />
+                  </el-select>
+                  <el-select v-model="edge.to_port" filterable allow-create default-first-option style="width: 115px">
+                    <el-option v-for="p in nodeInputPorts(edge.to)" :key="p" :label="p" :value="p" />
+                  </el-select>
+                  <el-button type="danger" link size="small" @click="removeTemplateEdge(idx)">×</el-button>
+                </div>
+              </div>
+            </div>
+          </div>
         </el-form-item>
-        <el-form-item :label="t('aegis.operators.templateName')" required>
-          <el-input v-model="tplForm.name" />
-        </el-form-item>
-        <el-form-item :label="t('aegis.operators.defaultRuleMode')">
-          <el-select v-model="tplForm.default_rule_mode" class="w-full">
-            <el-option value="anomaly_detect" :label="formatRuleMode('anomaly_detect', t)" />
-            <el-option value="count_threshold" :label="formatRuleMode('count_threshold', t)" />
-            <el-option value="absence_detect" :label="formatRuleMode('absence_detect', t)" />
-            <el-option value="sop_sequence" :label="formatRuleMode('sop_sequence', t)" />
-          </el-select>
-        </el-form-item>
+
         <el-form-item :label="t('aegis.operators.alertLabels')">
-          <el-input v-model="tplForm.output_labels_csv" placeholder="no_helmet,smoking" />
-        </el-form-item>
-        <el-form-item :label="t('aegis.common.description')">
-          <el-input v-model="tplForm.description" />
-        </el-form-item>
-        <el-form-item :label="t('aegis.operators.dagTemplateJson')">
-          <el-input v-model="tplForm.dag_blueprint_text" type="textarea" :rows="6" />
+          <el-select
+            v-model="tplForm.output_labels"
+            multiple
+            filterable
+            allow-create
+            default-first-option
+            class="w-full"
+          >
+            <el-option
+              v-for="lbl in availableTemplateLabels"
+              :key="lbl"
+              :label="formatBehaviorLabelWithCode(lbl, t)"
+              :value="lbl"
+            />
+          </el-select>
         </el-form-item>
       </el-form>
       <template #footer>
