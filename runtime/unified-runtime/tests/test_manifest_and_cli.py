@@ -224,3 +224,14 @@ def test_zip_archive_pack_validate_and_security(tmp_path: Path) -> None:
         zf.writestr(zi, "/etc/passwd")
     with pytest.raises(ValueError, match="symlink"):
         validate_archive(sym_zip)
+
+
+def test_cli_init_validate_and_run_all_roles(tmp_path: Path) -> None:
+    for role, key in [("base_ai", "demo_base"), ("task_ai", "demo_task"), ("logic", "demo_logic")]:
+        assert cli_main(["init", key, "--role", role, "--out", str(tmp_path)]) == 0
+        op_dir = tmp_path / key
+        assert (op_dir / "operator.yaml").is_file()
+        assert (op_dir / "op.py").is_file()
+        assert (op_dir / "tests" / "test_op.py").is_file()
+        assert cli_main(["validate", str(op_dir)]) == 0
+        assert cli_main(["run", str(op_dir), "--mock"]) == 0
