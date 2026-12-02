@@ -1,6 +1,6 @@
 # AGENTS.md — AegisVision 工程协作与 AI 代理规范
 
-本文件为所有参与 **AegisVision**（`github.com/GuardHer/AegisVision`）开发的工程师与 AI 编码代理提供硬性约束与工作指南。在编写或修改任何代码前，请务必阅读本文件及对应的专题设计文档。
+本文件为所有参与 **AegisVision** 开发的工程师与 AI 编码代理提供硬性约束与工作指南。在编写或修改任何代码前，请务必阅读本文件及对应的专题设计文档。
 
 ---
 
@@ -49,7 +49,7 @@
 
 ### 3.3 `runtime/`（Unified Operator Runtime & Operators Submodule）
 - 严格遵守 `backend/api/proto/runtime/v1/runtime.proto` 与标准算子包规范（`.zip` / `.aegisop.tar.gz` + `operator.yaml` + `params_schema`）；单机唯一常驻 Unified Operator Runtime 统一管理算子池（`aegis_op_<version_id>` 隔离命名空间 + 显存记账 + 引用计数安全卸载）、单路摄像头共享解码 `StreamPool` 与零中断热更新 `PipelineManager`；内置租约看门狗（超过 `lease_ttl_seconds` 未收到 `RenewLease` 自动停止拉流与推理释放显存）及无目标空帧心跳（默认每 1s）。
-- 预置与业务算法算子独立维护在 [`GuardHer/aegis-operators`](https://github.com/GuardHer/aegis-operators)，作为 Git Submodule 挂载在 `runtime/operators/`；首次克隆或切换分支后请执行 `git submodule update --init --recursive`。
+- 预置与业务算法算子独立维护在独立仓库 `aegis-operators`，作为 Git Submodule（相对路径 `../aegis-operators.git`）挂载在 `runtime/operators/`；首次克隆或切换分支后请执行 `git submodule update --init --recursive`。
 
 ---
 
