@@ -2,10 +2,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import {
+  BaseEdge,
+  EdgeLabelRenderer,
   Handle,
   MarkerType,
   Position,
   VueFlow,
+  getBezierPath,
   useVueFlow,
   type Connection,
   type Edge,
@@ -61,13 +64,16 @@ const { fitView } = useVueFlow(flowId);
 
 const selectedAlias = ref<string | null>(null);
 const selectedEdgeIdx = ref<number | null>(null);
+const hoveredAlias = ref<string | null>(null);
+const hoveredEdgeIdx = ref<number | null>(null);
 const validationError = ref("");
 
-// n8n-style right slide-over panel: either Operator Picker, Node Inspector, or Edge Inspector
+// n8n-style right slide-over panel: Operator Picker / Node Inspector / Edge Inspector
 const pickerOpen = ref(false);
 const pickerSearch = ref("");
 const pickerRole = ref<"" | OperatorRole>("");
 const pickerSourceAlias = ref<string | null>(null);
+const pickerInsertEdgeIdx = ref<number | null>(null);
 const pickerInputRef = ref<any>(null);
 
 const undoStack = ref<Snapshot[]>([]);
@@ -131,6 +137,12 @@ const roleColors: Record<string, string> = {
   base_ai: "#2563eb",
   task_ai: "#16a34a",
   logic: "#d97706"
+};
+
+const roleShortLabels: Record<string, string> = {
+  base_ai: "BASE",
+  task_ai: "TASK",
+  logic: "LOGIC"
 };
 
 function defaultOutputPort(opKey: string): string {
@@ -209,13 +221,15 @@ function hasCycle(nodes: TemplateBlueprintNode[], edges: TemplateBlueprintEdge[]
   return nodes.some(n => (color.get(n.alias) ?? 0) === 0 && dfs(n.alias));
 }
 
+const outgoingAliasSet = computed(() => new Set(props.edges.map(e => e.from)));
+
 const flowNodes = computed<Node[]>(() =>
   props.nodes.map((n, idx) => {
     const op = operatorMap.value.get(n.operator_key);
     const role = op?.role ?? "task_ai";
     const borderColor = roleColors[role] || "#475569";
-    const posX = typeof n.position_x === "number" ? n.position_x : 60 + (idx % 3) * 340;
-    const posY = typeof n.position_y === "number" ? n.position_y : 90 + Math.floor(idx / 3) * 150;
+    const posX = typeof n.position_x === "number" ? n.position_x : 80 + (idx % 3) * 280;
+    const posY = typeof n.position_y === "number" ? n.position_y : 100 + Math.floor(idx / 3) * 180;
     const ver = n.operator_version || activeVersionLabel(n.operator_key);
     return {
       id: n.alias,
@@ -229,10 +243,12 @@ const flowNodes = computed<Node[]>(() =>
         name: op?.name || n.operator_key || n.alias,
         role,
         roleTitle: formatOperatorRole(role, t),
+        roleShort: roleShortLabels[role] || "OP",
         borderColor,
         version: ver,
         emit_output: n.emit_output,
         hasInputs: role !== "base_ai",
+        hasOutgoing: outgoingAliasSet.value.has(n.alias),
         selected: selectedAlias.value === n.alias
       }
     };
@@ -241,23 +257,26 @@ const flowNodes = computed<Node[]>(() =>
 
 const flowEdges = computed<Edge[]>(() =>
   props.edges.map((e, idx) => {
-    const isSelected = selectedEdgeIdx.value === idx;
+    const isActive = selectedEdgeIdx.value === idx || hoveredEdgeIdx.value === idx;
     const filterSuffix =
       e.filter_labels && e.filter_labels.length > 0 ? ` [${e.filter_labels.join(",")}]` : "";
     const portLabel = e.from_port && e.to_port ? `${e.from_port} → ${e.to_port}` : "";
     return {
       id: `te_${idx}_${e.from}_${e.to}`,
+      type: "opEdge",
       source: e.from,
       target: e.to,
-      label: `${portLabel}${filterSuffix}`.trim(),
       animated: true,
-      selected: isSelected,
+      selected: selectedEdgeIdx.value === idx,
       markerEnd: MarkerType.ArrowClosed,
       style: {
-        stroke: isSelected ? "#0ea5e9" : "#64748b",
-        strokeWidth: isSelected ? 2.5 : 1.6
+        stroke: isActive ? "#409eff" : "#94a3b8",
+        strokeWidth: isActive ? 2.4 : 1.6
       },
-      data: { idx }
+      data: {
+        idx,
+        label: `${portLabel}${filterSuffix}`.trim()
+      }
     };
   })
 );
@@ -289,8 +308,9 @@ function makeUniqueAlias(baseKey: string): string {
   return alias;
 }
 
-function openNodePicker(sourceAlias?: string | null) {
+function openNodePicker(sourceAlias?: string | null, insertEdgeIdx?: number | null) {
   pickerSourceAlias.value = sourceAlias ?? null;
+  pickerInsertEdgeIdx.value = typeof insertEdgeIdx === "number" ? insertEdgeIdx : null;
   pickerSearch.value = "";
   pickerRole.value = "";
   pickerOpen.value = true;
@@ -303,6 +323,8 @@ function openNodePicker(sourceAlias?: string | null) {
 
 function closeRightPanel() {
   pickerOpen.value = false;
+  pickerSourceAlias.value = null;
+  pickerInsertEdgeIdx.value = null;
   selectedAlias.value = null;
   selectedEdgeIdx.value = null;
 }
@@ -311,6 +333,48 @@ function addOperatorNode(op: OperatorItem) {
   validationError.value = "";
   pushUndo();
   const alias = makeUniqueAlias(op.operator_key);
+
+  // Case A: Inserting mid-edge (split A -> B into A -> New -> B)
+  if (pickerInsertEdgeIdx.value !== null && props.edges[pickerInsertEdgeIdx.value]) {
+    const targetEdge = props.edges[pickerInsertEdgeIdx.value];
+    const srcNode = props.nodes.find(n => n.alias === targetEdge.from);
+    const dstNode = props.nodes.find(n => n.alias === targetEdge.to);
+    const midX = Math.round(((srcNode?.position_x ?? 80) + (dstNode?.position_x ?? 360)) / 2);
+    const midY = Math.round(((srcNode?.position_y ?? 100) + (dstNode?.position_y ?? 100)) / 2);
+
+    const newNode: TemplateBlueprintNode = {
+      alias,
+      operator_key: op.operator_key,
+      emit_output: op.role !== "base_ai",
+      position_x: midX,
+      position_y: midY
+    };
+    emit("update:nodes", [...props.nodes, newNode]);
+
+    const nextEdges = props.edges.filter((_, i) => i !== pickerInsertEdgeIdx.value);
+    nextEdges.push(
+      {
+        from: targetEdge.from,
+        from_port: targetEdge.from_port || defaultOutputPort(srcNode?.operator_key || ""),
+        to: alias,
+        to_port: defaultInputPort(op.operator_key),
+        filter_labels: targetEdge.filter_labels
+      },
+      {
+        from: alias,
+        from_port: defaultOutputPort(op.operator_key),
+        to: targetEdge.to,
+        to_port: targetEdge.to_port || defaultInputPort(dstNode?.operator_key || "")
+      }
+    );
+    emit("update:edges", nextEdges);
+    pickerOpen.value = false;
+    pickerInsertEdgeIdx.value = null;
+    selectedAlias.value = alias;
+    return;
+  }
+
+  // Case B: Appending from source node or adding standalone
   const sourceNode = pickerSourceAlias.value
     ? props.nodes.find(n => n.alias === pickerSourceAlias.value) ?? null
     : null;
@@ -319,15 +383,15 @@ function addOperatorNode(op: OperatorItem) {
   let posY: number;
   if (sourceNode) {
     const siblingCount = props.edges.filter(e => e.from === sourceNode.alias).length;
-    posX = (sourceNode.position_x ?? 60) + 380;
-    posY = (sourceNode.position_y ?? 80) + siblingCount * 165;
+    posX = (sourceNode.position_x ?? 80) + 280;
+    posY = (sourceNode.position_y ?? 100) + siblingCount * 170;
   } else {
     const col = op.role === "base_ai" ? 0 : op.role === "task_ai" ? 1 : 2;
     const sameColCount = props.nodes.filter(
       n => (operatorMap.value.get(n.operator_key)?.role ?? "task_ai") === op.role
     ).length;
-    posX = 60 + col * 380;
-    posY = 80 + sameColCount * 165;
+    posX = 80 + col * 280;
+    posY = 100 + sameColCount * 170;
   }
 
   const newNode: TemplateBlueprintNode = {
@@ -339,7 +403,6 @@ function addOperatorNode(op: OperatorItem) {
   };
   emit("update:nodes", [...props.nodes, newNode]);
 
-  // Connect from explicit source node (clicked "+" on node), or smart-match depends_on
   const addedEdges: TemplateBlueprintEdge[] = [];
   if (sourceNode) {
     const dep = (op.depends_on ?? []).find(d => d.operator_key === sourceNode.operator_key);
@@ -438,6 +501,16 @@ function onEdgeClick(ev: { edge: Edge }) {
   }
 }
 
+function onEdgeMouseEnter(ev: { edge: Edge }) {
+  const idx = typeof ev.edge.data?.idx === "number" ? ev.edge.data.idx : -1;
+  if (idx >= 0) hoveredEdgeIdx.value = idx;
+}
+
+function onEdgeMouseLeave(ev: { edge: Edge }) {
+  const idx = typeof ev.edge.data?.idx === "number" ? ev.edge.data.idx : -1;
+  if (hoveredEdgeIdx.value === idx) hoveredEdgeIdx.value = null;
+}
+
 function updateSelectedNode(patch: Partial<TemplateBlueprintNode>) {
   if (!selectedAlias.value) return;
   pushUndo();
@@ -465,6 +538,7 @@ function removeNodeByAlias(target: string) {
   emit("update:nodes", props.nodes.filter(n => n.alias !== target));
   emit("update:edges", props.edges.filter(e => e.from !== target && e.to !== target));
   if (selectedAlias.value === target) selectedAlias.value = null;
+  if (hoveredAlias.value === target) hoveredAlias.value = null;
   selectedEdgeIdx.value = null;
 }
 
@@ -489,7 +563,7 @@ function duplicateNodeByAlias(target: string) {
       ...src,
       alias: newAlias,
       position_x: (src.position_x ?? 80) + 40,
-      position_y: (src.position_y ?? 80) + 120
+      position_y: (src.position_y ?? 100) + 150
     }
   ]);
   pickerOpen.value = false;
@@ -506,6 +580,7 @@ function removeEdge(idx: number) {
   pushUndo();
   emit("update:edges", props.edges.filter((_, i) => i !== idx));
   selectedEdgeIdx.value = null;
+  hoveredEdgeIdx.value = null;
 }
 
 function deleteSelected() {
@@ -554,7 +629,7 @@ function autoLayout() {
   const posMap = new Map<string, { x: number; y: number }>();
   for (const [lv, items] of buckets.entries()) {
     items.forEach((item, idx) => {
-      posMap.set(item.alias, { x: 60 + lv * 380, y: 80 + idx * 165 });
+      posMap.set(item.alias, { x: 80 + lv * 280, y: 100 + idx * 175 });
     });
   }
   emit(
@@ -569,7 +644,7 @@ function autoLayout() {
 
 function handleFitView() {
   try {
-    fitView({ padding: 0.25, duration: 220 });
+    fitView({ padding: 0.28, duration: 220 });
   } catch {
     // ignore in jsdom
   }
@@ -628,6 +703,17 @@ function onKeyDown(ev: KeyboardEvent) {
   }
 }
 
+function computeBezier(edgeProps: any) {
+  return getBezierPath({
+    sourceX: edgeProps.sourceX,
+    sourceY: edgeProps.sourceY,
+    sourcePosition: edgeProps.sourcePosition,
+    targetX: edgeProps.targetX,
+    targetY: edgeProps.targetY,
+    targetPosition: edgeProps.targetPosition
+  });
+}
+
 onMounted(() => window.addEventListener("keydown", onKeyDown));
 onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
 </script>
@@ -652,80 +738,181 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
       @connect="onConnect"
       @node-click="onNodeClick"
       @edge-click="onEdgeClick"
+      @edge-mouse-enter="onEdgeMouseEnter"
+      @edge-mouse-leave="onEdgeMouseLeave"
       @pane-click="closeRightPanel"
       @node-drag-stop="onNodeDragStop"
     >
+      <!-- n8n-exact Square Node (96x84) + Flush Hover Toolbar + External Title Below + Leaf "+" Stub -->
       <template #node-opNode="{ data }">
-        <div class="group relative">
-          <!-- n8n-style Hover Action Bar above Node (Element Plus native buttons, zero layout shift) -->
+        <div
+          class="relative"
+          style="width: 96px; height: 84px"
+          @mouseenter="hoveredAlias = data.alias"
+          @mouseleave="hoveredAlias = hoveredAlias === data.alias ? null : hoveredAlias"
+        >
+          <!-- Flush 0px-gap Hover Action Bar with 10px Invisible Hit Bridge (zero transform, zero jitter) -->
           <div
-            class="absolute -top-7 left-1/2 -translate-x-1/2 pb-1 whitespace-nowrap"
-            :class="data.selected ? 'visible' : 'invisible group-hover:visible'"
+            v-show="hoveredAlias === data.alias || data.selected"
+            style="position: absolute; bottom: 100%; left: -24px; right: -24px; padding-bottom: 10px; display: flex; justify-content: center; z-index: 20"
           >
-            <div class="inline-flex items-center px-1 rounded border bg-white dark:bg-neutral-900 shadow-xs">
-              <el-button
-                size="small"
-                link
+            <div class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border bg-white dark:bg-neutral-900 shadow-xs">
+              <button
+                type="button"
+                class="w-5 h-5 flex items-center justify-center rounded text-gray-600 dark:text-gray-300 hover:text-blue-600 bg-transparent border-0 cursor-pointer text-xs"
                 :title="t('aegis.operators.addDagNode')"
                 @click.stop="openNodePicker(data.alias)"
               >
                 +
-              </el-button>
-              <el-button
-                size="small"
-                link
-                :type="data.emit_output ? 'warning' : 'default'"
+              </button>
+              <button
+                type="button"
+                class="w-5 h-5 flex items-center justify-center rounded bg-transparent border-0 cursor-pointer text-xs"
+                :class="data.emit_output ? 'text-amber-500' : 'text-gray-500 hover:text-amber-500'"
                 :title="t('aegis.operators.emitOutputLabel')"
                 @click.stop="toggleEmitOutputByAlias(data.alias)"
               >
                 ★
-              </el-button>
-              <el-button
-                size="small"
-                link
+              </button>
+              <button
+                type="button"
+                class="w-5 h-5 flex items-center justify-center rounded text-gray-600 dark:text-gray-300 hover:text-blue-600 bg-transparent border-0 cursor-pointer text-xs"
                 :title="t('aegis.pipeline.duplicateNode')"
                 @click.stop="duplicateNodeByAlias(data.alias)"
               >
                 ⧉
-              </el-button>
-              <el-button
-                size="small"
-                link
-                type="danger"
+              </button>
+              <button
+                type="button"
+                class="w-5 h-5 flex items-center justify-center rounded text-gray-600 dark:text-gray-300 hover:text-red-500 bg-transparent border-0 cursor-pointer text-xs"
                 :title="t('aegis.common.delete')"
                 @click.stop="removeNodeByAlias(data.alias)"
               >
                 ×
-              </el-button>
+              </button>
             </div>
           </div>
 
-          <!-- Compact White Card with Role Border -->
+          <!-- 96 x 84 Compact Square-ish Node Body -->
           <div
-            class="rounded-md bg-white dark:bg-neutral-900 px-2.5 py-1.5 w-[192px]"
-            :style="{ border: `1.5px solid ${data.selected ? '#409eff' : data.borderColor}` }"
+            class="w-full h-full rounded-xl bg-white dark:bg-neutral-900 flex flex-col items-center justify-center gap-1 relative select-none"
+            :style="{
+              border: `2px solid ${data.selected ? '#409eff' : data.borderColor}`,
+              boxShadow: data.selected ? '0 0 0 3px rgba(64, 158, 255, 0.18)' : '0 1px 2px rgba(0, 0, 0, 0.05)'
+            }"
           >
             <Handle v-if="data.hasInputs" type="target" :position="Position.Left" />
 
-            <div class="flex items-center justify-between gap-1.5">
-              <span class="text-xs font-medium text-gray-800 dark:text-gray-100 truncate">
-                {{ data.name }}
-              </span>
-              <span v-if="data.emit_output" class="text-[11px] text-amber-500 shrink-0" :title="t('aegis.operators.emitOutputLabel')">
-                ★
-              </span>
-            </div>
+            <!-- Top-Right Alarm Output Star -->
+            <span
+              v-if="data.emit_output"
+              class="absolute top-1 right-1.5 text-[11px] text-amber-500 leading-none"
+              :title="t('aegis.operators.emitOutputLabel')"
+            >
+              ★
+            </span>
 
-            <div class="mt-0.5 flex items-center justify-between gap-1.5 text-[10px] text-gray-400">
-              <span class="truncate">{{ data.roleTitle }}</span>
-              <span class="font-mono truncate">
-                {{ data.alias }}<template v-if="data.version"> · {{ data.version }}</template>
-              </span>
-            </div>
+            <!-- Centered Role Badge -->
+            <span
+              class="px-2 py-0.5 rounded text-[11px] font-semibold tracking-wide"
+              :style="{ color: data.borderColor, backgroundColor: `${data.borderColor}18` }"
+            >
+              {{ data.roleShort }}
+            </span>
+
+            <!-- Version -->
+            <span v-if="data.version" class="text-[10px] font-mono text-gray-400 leading-none">
+              {{ data.version }}
+            </span>
 
             <Handle type="source" :position="Position.Right" />
           </div>
+
+          <!-- External Title & Subtitle Below Card (n8n 2x-wide centered block, no transform) -->
+          <div
+            style="position: absolute; top: 100%; left: -40px; width: 176px; padding-top: 6px; text-align: center; pointer-events: none"
+          >
+            <div class="text-xs font-medium text-gray-800 dark:text-gray-100 leading-snug truncate">
+              {{ data.name }}
+            </div>
+            <div class="text-[10px] text-gray-400 font-mono leading-tight truncate mt-0.5">
+              {{ data.alias }} · {{ data.roleTitle }}
+            </div>
+          </div>
+
+          <!-- Dangling Output "+" Stub on Leaf Nodes (n8n style) -->
+          <div
+            v-if="!data.hasOutgoing"
+            style="position: absolute; left: 100%; top: 50%; margin-top: -11px; display: flex; align-items: center"
+          >
+            <div class="w-5 border-t-2 border-gray-300 dark:border-neutral-600" />
+            <button
+              type="button"
+              class="w-[22px] h-[22px] rounded border border-gray-300 dark:border-neutral-600 bg-white dark:bg-neutral-900 text-gray-500 hover:border-blue-500 hover:text-blue-600 flex items-center justify-center text-xs cursor-pointer"
+              :title="t('aegis.operators.addDagNode')"
+              @click.stop="openNodePicker(data.alias)"
+            >
+              +
+            </button>
+          </div>
         </div>
+      </template>
+
+      <!-- n8n-style Edge with 32px Hit Path & Midpoint Hover Insert("+") / Delete("×") -->
+      <template #edge-opEdge="edgeProps">
+        <BaseEdge
+          :id="edgeProps.id"
+          :path="computeBezier(edgeProps)[0]"
+          :marker-end="edgeProps.markerEnd"
+          :style="edgeProps.style"
+          :interaction-width="32"
+        />
+        <EdgeLabelRenderer>
+          <div
+            :style="{
+              position: 'absolute',
+              transform: `translate(-50%, -50%) translate(${computeBezier(edgeProps)[1]}px, ${computeBezier(edgeProps)[2]}px)`,
+              pointerEvents: 'all',
+              zIndex: hoveredEdgeIdx === edgeProps.data?.idx ? 25 : 10
+            }"
+            class="nodrag nopan"
+            @mouseenter="hoveredEdgeIdx = edgeProps.data?.idx ?? null"
+            @mouseleave="hoveredEdgeIdx = hoveredEdgeIdx === edgeProps.data?.idx ? null : hoveredEdgeIdx"
+          >
+            <div
+              v-if="hoveredEdgeIdx === edgeProps.data?.idx || selectedEdgeIdx === edgeProps.data?.idx"
+              class="inline-flex items-center gap-1 px-1 py-0.5 rounded border bg-white dark:bg-neutral-900 shadow-xs"
+            >
+              <button
+                type="button"
+                class="w-5 h-5 flex items-center justify-center rounded text-gray-600 hover:text-blue-600 bg-transparent border-0 cursor-pointer text-xs"
+                :title="t('aegis.operators.addDagNode')"
+                @click.stop="openNodePicker(null, edgeProps.data?.idx)"
+              >
+                +
+              </button>
+              <button
+                type="button"
+                class="w-5 h-5 flex items-center justify-center rounded text-gray-600 hover:text-red-500 bg-transparent border-0 cursor-pointer text-xs"
+                :title="t('aegis.pipeline.deleteEdge')"
+                @click.stop="removeEdge(edgeProps.data?.idx)"
+              >
+                ×
+              </button>
+            </div>
+            <div
+              v-else-if="edgeProps.data?.label"
+              class="px-1.5 py-0.5 rounded bg-white/90 dark:bg-neutral-900/90 text-[10px] font-mono text-gray-500 cursor-pointer"
+              @click.stop="
+                pickerOpen = false;
+                selectedAlias = null;
+                selectedEdgeIdx = edgeProps.data?.idx ?? null;
+              "
+            >
+              {{ edgeProps.data.label }}
+            </div>
+          </div>
+        </EdgeLabelRenderer>
       </template>
 
       <Background />
@@ -739,7 +926,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
     >
       <button
         type="button"
-        class="pointer-events-auto flex flex-col items-center justify-center gap-2 px-10 py-8 rounded-xl border-2 border-dashed border-gray-300 dark:border-neutral-700 bg-white/90 dark:bg-neutral-900/90 hover:border-blue-500 hover:text-blue-600 transition shadow-sm"
+        class="pointer-events-auto flex flex-col items-center justify-center gap-2 px-10 py-8 rounded-xl border-2 border-dashed border-gray-300 dark:border-neutral-700 bg-white/90 dark:bg-neutral-900/90 hover:border-blue-500 hover:text-blue-600 cursor-pointer"
         @click="openNodePicker(null)"
       >
         <span class="text-2xl leading-none">+</span>
@@ -748,9 +935,9 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
       </button>
     </div>
 
-    <!-- n8n-style Floating Bottom Action Bar -->
+    <!-- Bottom Action Bar -->
     <div
-      class="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 px-3 py-1.5 rounded-full border shadow bg-white/95 dark:bg-neutral-900/95"
+      class="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 px-3 py-1.5 rounded-full border shadow-xs bg-white/95 dark:bg-neutral-900/95"
     >
       <el-button size="small" type="primary" round @click="openNodePicker(selectedAlias)">
         + {{ t("aegis.operators.addDagNode") }} (Tab)
@@ -798,10 +985,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
       </el-popover>
     </div>
 
-    <!-- n8n-style Right Slide-Over Panel (Picker / Node Inspector / Edge Inspector) -->
+    <!-- Right Slide-Over Panel (Picker / Node Inspector / Edge Inspector) -->
     <div
       v-if="rightPanelOpen"
-      class="absolute top-3 right-3 bottom-16 z-30 w-[310px] flex flex-col rounded-lg border shadow-lg bg-white dark:bg-neutral-900 p-3.5 overflow-hidden"
+      class="absolute top-3 right-3 bottom-16 z-30 w-[310px] flex flex-col rounded-lg border shadow-md bg-white dark:bg-neutral-900 p-3.5 overflow-hidden"
     >
       <!-- Mode 1: Operator Picker -->
       <template v-if="pickerOpen">
@@ -849,7 +1036,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
                 v-for="op in grp.items"
                 :key="op.operator_key"
                 type="button"
-                class="w-full text-left px-2.5 py-2 rounded-md border text-xs hover:border-blue-400 flex items-center justify-between gap-2"
+                class="w-full text-left px-2.5 py-2 rounded-md border text-xs bg-white dark:bg-neutral-900 hover:border-blue-400 flex items-center justify-between gap-2 cursor-pointer"
                 @click="addOperatorNode(op)"
               >
                 <div class="min-w-0">
