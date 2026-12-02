@@ -1012,23 +1012,37 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
       </el-popover>
     </div>
 
-    <!-- Native Element Plus Drawers (Pure Admin style, zero custom panel CSS) -->
-    <!-- 1. Operator Library Picker Drawer (scales cleanly to 50+ operators) -->
-    <el-drawer
-      v-model="pickerOpen"
-      :title="
-        pickerSourceAlias
-          ? `${pickerSourceAlias} → ${t('aegis.operators.addDagNode')}`
-          : t('aegis.pipeline.operatorPalette')
-      "
-      size="400px"
-      append-to-body
-      destroy-on-close
+    <!-- In-Canvas Right Panel (Element Plus native el-card, strictly bounded inside the DAG canvas) -->
+    <el-card
+      v-if="rightPanelOpen"
+      shadow="always"
+      class="absolute top-3 right-3 bottom-16 z-30 flex flex-col overflow-hidden"
+      :style="{ width: pickerOpen ? '380px' : '340px' }"
+      :body-style="{ padding: '12px', flex: '1', minHeight: '0', overflowY: 'auto' }"
     >
-      <el-space direction="vertical" fill :size="12" class="w-full">
+      <template #header>
+        <div class="flex items-center justify-between gap-2">
+          <el-text truncated tag="b">
+            {{
+              pickerOpen
+                ? pickerSourceAlias
+                  ? `${pickerSourceAlias} → ${t("aegis.operators.addDagNode")}`
+                  : t("aegis.pipeline.operatorPalette")
+                : selectedNode
+                  ? t("aegis.pipeline.nodeInspector")
+                  : t("aegis.pipeline.edgeInspector")
+            }}
+          </el-text>
+          <el-button size="small" link @click="closeRightPanel">×</el-button>
+        </div>
+      </template>
+
+      <!-- Mode 1: Operator Library Picker (scales cleanly to 50+ operators) -->
+      <el-space v-if="pickerOpen" direction="vertical" fill :size="10" class="w-full">
         <el-input
           ref="pickerInputRef"
           v-model="pickerSearch"
+          size="small"
           clearable
           :placeholder="t('aegis.pipeline.searchOperatorPlaceholder')"
           @keydown.enter.prevent="filteredPickerOperators[0] && addOperatorNode(filteredPickerOperators[0])"
@@ -1043,7 +1057,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
 
         <el-empty
           v-if="groupedPicker.length === 0"
-          :image-size="64"
+          :image-size="60"
           :description="t('aegis.pipeline.noMatchingOperators')"
         />
 
@@ -1059,11 +1073,11 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
                 v-for="op in grp.items"
                 :key="op.operator_key"
                 shadow="hover"
-                :body-style="{ padding: '10px 12px', cursor: 'pointer' }"
+                :body-style="{ padding: '8px 10px', cursor: 'pointer' }"
                 @click="addOperatorNode(op)"
               >
                 <div class="flex items-center justify-between gap-2">
-                  <el-text truncated tag="b">{{ op.name }}</el-text>
+                  <el-text size="small" truncated tag="b">{{ op.name }}</el-text>
                   <el-tag v-if="activeVersionLabel(op.operator_key)" size="small" effect="plain">
                     {{ activeVersionLabel(op.operator_key) }}
                   </el-tag>
@@ -1082,160 +1096,148 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
           </el-collapse-item>
         </el-collapse>
       </el-space>
-    </el-drawer>
 
-    <!-- 2. Node / Edge Inspector Drawer (non-modal so canvas remains clickable) -->
-    <el-drawer
-      :model-value="Boolean(selectedNode || selectedEdge)"
-      :title="selectedNode ? t('aegis.pipeline.nodeInspector') : t('aegis.pipeline.edgeInspector')"
-      size="360px"
-      :modal="false"
-      append-to-body
-      @close="closeRightPanel"
-    >
-      <!-- Node Inspector -->
-      <template v-if="selectedNode">
-        <el-form label-position="top" size="small">
-          <el-form-item :label="t('aegis.operators.selectOperator')">
-            <el-select
-              :model-value="selectedNode.operator_key"
-              filterable
-              allow-create
-              class="w-full"
-              @change="(v: string) => updateSelectedNode({ operator_key: v, operator_version: '' })"
-            >
-              <el-option
-                v-for="op in operators"
-                :key="op.operator_key"
-                :label="`${op.name} (${op.operator_key})`"
-                :value="op.operator_key"
-              />
-            </el-select>
-          </el-form-item>
-
-          <el-form-item :label="t('aegis.pipeline.operatorVersion')">
-            <el-select
-              :model-value="selectedNode.operator_version || '__active__'"
-              class="w-full"
-              @change="(v: string) => updateSelectedNode({ operator_version: v === '__active__' ? undefined : v })"
-            >
-              <el-option
-                value="__active__"
-                :label="
-                  activeVersionLabel(selectedNode.operator_key)
-                    ? `${t('aegis.pipeline.followActiveVersion')} (${activeVersionLabel(selectedNode.operator_key)})`
-                    : t('aegis.pipeline.followActiveVersion')
-                "
-              />
-              <el-option
-                v-for="ver in versionsFor(selectedNode.operator_key)"
-                :key="ver.id"
-                :value="ver.version"
-                :label="`${ver.version}${ver.status === 'active' ? ' ★' : ''} (${ver.arch}/${ver.accelerator})`"
-              />
-            </el-select>
-          </el-form-item>
-
-          <el-form-item :label="t('aegis.operators.nodeAlias')">
-            <el-input
-              :model-value="selectedNode.alias"
-              @change="(v: string) => updateSelectedNode({ alias: v })"
-            />
-          </el-form-item>
-
-          <el-form-item :label="t('aegis.operators.emitOutputLabel')">
-            <el-switch
-              :model-value="selectedNode.emit_output"
-              @change="(v: any) => updateSelectedNode({ emit_output: Boolean(v) })"
-            />
-          </el-form-item>
-
-          <el-descriptions
-            v-if="selectedOperator?.io_spec"
-            :title="t('aegis.pipeline.ioPortsPreview')"
-            :column="1"
-            size="small"
-            border
+      <!-- Mode 2: Node Inspector -->
+      <el-form v-else-if="selectedNode" label-position="top" size="small">
+        <el-form-item :label="t('aegis.operators.selectOperator')">
+          <el-select
+            :model-value="selectedNode.operator_key"
+            filterable
+            allow-create
+            class="w-full"
+            @change="(v: string) => updateSelectedNode({ operator_key: v, operator_version: '' })"
           >
-            <el-descriptions-item label="IN">
-              {{ (selectedOperator.io_spec.inputs ?? []).map(p => `${p.name}:${p.type}`).join(", ") || "—" }}
-            </el-descriptions-item>
-            <el-descriptions-item label="OUT">
-              {{ (selectedOperator.io_spec.outputs ?? []).map(p => `${p.name}:${p.type}`).join(", ") || "—" }}
-            </el-descriptions-item>
-          </el-descriptions>
-        </el-form>
+            <el-option
+              v-for="op in operators"
+              :key="op.operator_key"
+              :label="`${op.name} (${op.operator_key})`"
+              :value="op.operator_key"
+            />
+          </el-select>
+        </el-form-item>
+
+        <el-form-item :label="t('aegis.pipeline.operatorVersion')">
+          <el-select
+            :model-value="selectedNode.operator_version || '__active__'"
+            class="w-full"
+            @change="(v: string) => updateSelectedNode({ operator_version: v === '__active__' ? undefined : v })"
+          >
+            <el-option
+              value="__active__"
+              :label="
+                activeVersionLabel(selectedNode.operator_key)
+                  ? `${t('aegis.pipeline.followActiveVersion')} (${activeVersionLabel(selectedNode.operator_key)})`
+                  : t('aegis.pipeline.followActiveVersion')
+              "
+            />
+            <el-option
+              v-for="ver in versionsFor(selectedNode.operator_key)"
+              :key="ver.id"
+              :value="ver.version"
+              :label="`${ver.version}${ver.status === 'active' ? ' ★' : ''} (${ver.arch}/${ver.accelerator})`"
+            />
+          </el-select>
+        </el-form-item>
+
+        <el-form-item :label="t('aegis.operators.nodeAlias')">
+          <el-input
+            :model-value="selectedNode.alias"
+            @change="(v: string) => updateSelectedNode({ alias: v })"
+          />
+        </el-form-item>
+
+        <el-form-item :label="t('aegis.operators.emitOutputLabel')">
+          <el-switch
+            :model-value="selectedNode.emit_output"
+            @change="(v: any) => updateSelectedNode({ emit_output: Boolean(v) })"
+          />
+        </el-form-item>
+
+        <el-descriptions
+          v-if="selectedOperator?.io_spec"
+          :title="t('aegis.pipeline.ioPortsPreview')"
+          :column="1"
+          size="small"
+          border
+        >
+          <el-descriptions-item label="IN">
+            {{ (selectedOperator.io_spec.inputs ?? []).map(p => `${p.name}:${p.type}`).join(", ") || "—" }}
+          </el-descriptions-item>
+          <el-descriptions-item label="OUT">
+            {{ (selectedOperator.io_spec.outputs ?? []).map(p => `${p.name}:${p.type}`).join(", ") || "—" }}
+          </el-descriptions-item>
+        </el-descriptions>
+      </el-form>
+
+      <!-- Mode 3: Edge Inspector -->
+      <el-form v-else-if="selectedEdge" label-position="top" size="small">
+        <el-descriptions :column="1" size="small" border class="mb-3">
+          <el-descriptions-item :label="t('aegis.operators.fromNode')">{{ selectedEdge.edge.from }}</el-descriptions-item>
+          <el-descriptions-item :label="t('aegis.operators.toNode')">{{ selectedEdge.edge.to }}</el-descriptions-item>
+        </el-descriptions>
+
+        <el-form-item :label="t('aegis.operators.fromPort')">
+          <el-select
+            :model-value="selectedEdge.edge.from_port"
+            filterable
+            allow-create
+            class="w-full"
+            @change="(v: string) => updateEdge(selectedEdge!.idx, { from_port: v })"
+          >
+            <el-option v-for="p in outputPortsFor(selectedEdge.edge.from)" :key="p" :label="p" :value="p" />
+          </el-select>
+        </el-form-item>
+
+        <el-form-item :label="t('aegis.operators.toPort')">
+          <el-select
+            :model-value="selectedEdge.edge.to_port"
+            filterable
+            allow-create
+            class="w-full"
+            @change="(v: string) => updateEdge(selectedEdge!.idx, { to_port: v })"
+          >
+            <el-option v-for="p in inputPortsFor(selectedEdge.edge.to)" :key="p" :label="p" :value="p" />
+          </el-select>
+        </el-form-item>
+
+        <el-form-item :label="t('aegis.pipeline.filterLabels')">
+          <el-select
+            :model-value="selectedEdge.edge.filter_labels ?? []"
+            multiple
+            filterable
+            allow-create
+            default-first-option
+            class="w-full"
+            :placeholder="t('aegis.pipeline.filterLabelsPlaceholder')"
+            @change="(v: string[]) => updateEdge(selectedEdge!.idx, { filter_labels: v.length ? v : undefined })"
+          >
+            <el-option
+              v-for="lbl in labelsForAlias(selectedEdge.edge.from)"
+              :key="lbl"
+              :label="formatBehaviorLabelWithCode(lbl, t)"
+              :value="lbl"
+            />
+          </el-select>
+        </el-form-item>
+      </el-form>
+
+      <template v-if="!pickerOpen && (selectedNode || selectedEdge)" #footer>
+        <div class="flex justify-end gap-2">
+          <template v-if="selectedNode">
+            <el-button size="small" @click="duplicateNodeByAlias(selectedNode.alias)">
+              {{ t("aegis.pipeline.duplicateNode") }}
+            </el-button>
+            <el-button size="small" type="danger" plain @click="removeNodeByAlias(selectedNode.alias)">
+              {{ t("aegis.common.delete") }}
+            </el-button>
+          </template>
+          <template v-else-if="selectedEdge">
+            <el-button size="small" type="danger" plain @click="removeEdge(selectedEdge.idx)">
+              {{ t("aegis.pipeline.deleteEdge") }}
+            </el-button>
+          </template>
+        </div>
       </template>
-
-      <!-- Edge Inspector -->
-      <template v-else-if="selectedEdge">
-        <el-form label-position="top" size="small">
-          <el-descriptions :column="1" size="small" border class="mb-3">
-            <el-descriptions-item :label="t('aegis.operators.fromNode')">{{ selectedEdge.edge.from }}</el-descriptions-item>
-            <el-descriptions-item :label="t('aegis.operators.toNode')">{{ selectedEdge.edge.to }}</el-descriptions-item>
-          </el-descriptions>
-
-          <el-form-item :label="t('aegis.operators.fromPort')">
-            <el-select
-              :model-value="selectedEdge.edge.from_port"
-              filterable
-              allow-create
-              class="w-full"
-              @change="(v: string) => updateEdge(selectedEdge!.idx, { from_port: v })"
-            >
-              <el-option v-for="p in outputPortsFor(selectedEdge.edge.from)" :key="p" :label="p" :value="p" />
-            </el-select>
-          </el-form-item>
-
-          <el-form-item :label="t('aegis.operators.toPort')">
-            <el-select
-              :model-value="selectedEdge.edge.to_port"
-              filterable
-              allow-create
-              class="w-full"
-              @change="(v: string) => updateEdge(selectedEdge!.idx, { to_port: v })"
-            >
-              <el-option v-for="p in inputPortsFor(selectedEdge.edge.to)" :key="p" :label="p" :value="p" />
-            </el-select>
-          </el-form-item>
-
-          <el-form-item :label="t('aegis.pipeline.filterLabels')">
-            <el-select
-              :model-value="selectedEdge.edge.filter_labels ?? []"
-              multiple
-              filterable
-              allow-create
-              default-first-option
-              class="w-full"
-              :placeholder="t('aegis.pipeline.filterLabelsPlaceholder')"
-              @change="(v: string[]) => updateEdge(selectedEdge!.idx, { filter_labels: v.length ? v : undefined })"
-            >
-              <el-option
-                v-for="lbl in labelsForAlias(selectedEdge.edge.from)"
-                :key="lbl"
-                :label="formatBehaviorLabelWithCode(lbl, t)"
-                :value="lbl"
-              />
-            </el-select>
-          </el-form-item>
-        </el-form>
-      </template>
-
-      <template #footer>
-        <template v-if="selectedNode">
-          <el-button size="small" @click="duplicateNodeByAlias(selectedNode.alias)">
-            {{ t("aegis.pipeline.duplicateNode") }}
-          </el-button>
-          <el-button size="small" type="danger" plain @click="removeNodeByAlias(selectedNode.alias)">
-            {{ t("aegis.common.delete") }}
-          </el-button>
-        </template>
-        <template v-else-if="selectedEdge">
-          <el-button size="small" type="danger" plain @click="removeEdge(selectedEdge.idx)">
-            {{ t("aegis.pipeline.deleteEdge") }}
-          </el-button>
-        </template>
-      </template>
-    </el-drawer>
+    </el-card>
   </div>
 </template>
