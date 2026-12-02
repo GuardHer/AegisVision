@@ -657,73 +657,68 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
     >
       <template #node-opNode="{ data }">
         <div class="group relative">
-          <!-- n8n-style Hover Action Bar above Node -->
+          <!-- n8n-style Hover Action Bar above Node (Element Plus native buttons, zero layout shift) -->
           <div
-            class="absolute -top-9 left-1/2 -translate-x-1/2 pb-1.5 z-10 transition-opacity"
-            :class="data.selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 pointer-events-none group-hover:pointer-events-auto'"
+            class="absolute -top-7 left-1/2 -translate-x-1/2 pb-1 whitespace-nowrap"
+            :class="data.selected ? 'visible' : 'invisible group-hover:visible'"
           >
-            <div class="flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border bg-white dark:bg-neutral-900 shadow-sm text-gray-600 dark:text-gray-300">
-              <button
-                type="button"
-                class="w-6 h-6 rounded hover:bg-gray-100 dark:hover:bg-neutral-800 hover:text-blue-600 flex items-center justify-center text-sm bg-transparent border-0 cursor-pointer"
+            <div class="inline-flex items-center px-1 rounded border bg-white dark:bg-neutral-900 shadow-xs">
+              <el-button
+                size="small"
+                link
                 :title="t('aegis.operators.addDagNode')"
                 @click.stop="openNodePicker(data.alias)"
               >
                 +
-              </button>
-              <button
-                type="button"
-                class="w-6 h-6 rounded hover:bg-gray-100 dark:hover:bg-neutral-800 flex items-center justify-center text-xs bg-transparent border-0 cursor-pointer"
-                :class="data.emit_output ? 'text-amber-500' : 'hover:text-amber-500'"
+              </el-button>
+              <el-button
+                size="small"
+                link
+                :type="data.emit_output ? 'warning' : 'default'"
                 :title="t('aegis.operators.emitOutputLabel')"
                 @click.stop="toggleEmitOutputByAlias(data.alias)"
               >
                 ★
-              </button>
-              <button
-                type="button"
-                class="w-6 h-6 rounded hover:bg-gray-100 dark:hover:bg-neutral-800 hover:text-blue-600 flex items-center justify-center text-xs bg-transparent border-0 cursor-pointer"
+              </el-button>
+              <el-button
+                size="small"
+                link
                 :title="t('aegis.pipeline.duplicateNode')"
                 @click.stop="duplicateNodeByAlias(data.alias)"
               >
                 ⧉
-              </button>
-              <button
-                type="button"
-                class="w-6 h-6 rounded hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-500 flex items-center justify-center text-sm bg-transparent border-0 cursor-pointer"
+              </el-button>
+              <el-button
+                size="small"
+                link
+                type="danger"
                 :title="t('aegis.common.delete')"
                 @click.stop="removeNodeByAlias(data.alias)"
               >
                 ×
-              </button>
+              </el-button>
             </div>
           </div>
 
-          <!-- Clean White Card with Role Border -->
+          <!-- Compact White Card with Role Border -->
           <div
-            class="rounded-lg bg-white dark:bg-neutral-900 px-3 py-2.5 min-w-[185px] max-w-[230px] shadow-xs"
-            :style="{ border: `2px solid ${data.selected ? '#0ea5e9' : data.borderColor}` }"
+            class="rounded-md bg-white dark:bg-neutral-900 px-2.5 py-1.5 w-[192px]"
+            :style="{ border: `1.5px solid ${data.selected ? '#409eff' : data.borderColor}` }"
           >
             <Handle v-if="data.hasInputs" type="target" :position="Position.Left" />
 
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-[13px] font-semibold text-gray-800 dark:text-gray-100 truncate leading-tight">
+            <div class="flex items-center justify-between gap-1.5">
+              <span class="text-xs font-medium text-gray-800 dark:text-gray-100 truncate">
                 {{ data.name }}
               </span>
-              <span
-                v-if="data.emit_output"
-                class="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300 shrink-0 leading-none"
-              >
-                ★ {{ t("aegis.operators.emitOutputLabel") }}
+              <span v-if="data.emit_output" class="text-[11px] text-amber-500 shrink-0" :title="t('aegis.operators.emitOutputLabel')">
+                ★
               </span>
             </div>
 
-            <div class="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-gray-400 leading-none">
-              <span class="flex items-center gap-1 truncate">
-                <span class="inline-block w-1.5 h-1.5 rounded-full shrink-0" :style="{ backgroundColor: data.borderColor }" />
-                <span class="truncate">{{ data.roleTitle }}</span>
-              </span>
-              <span class="font-mono shrink-0">
+            <div class="mt-0.5 flex items-center justify-between gap-1.5 text-[10px] text-gray-400">
+              <span class="truncate">{{ data.roleTitle }}</span>
+              <span class="font-mono truncate">
                 {{ data.alias }}<template v-if="data.version"> · {{ data.version }}</template>
               </span>
             </div>
@@ -770,34 +765,34 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
       <el-divider direction="vertical" />
       <el-button size="small" text @click="autoLayout">{{ t("aegis.pipeline.autoLayout") }} (L)</el-button>
       <el-button size="small" text @click="handleFitView">{{ t("aegis.pipeline.fitView") }} (F)</el-button>
-      <el-popover placement="top" :width="250" trigger="click">
+      <el-popover placement="top" :width="240" trigger="click">
         <template #reference>
           <el-button size="small" text>? {{ t("aegis.pipeline.shortcuts") }}</el-button>
         </template>
         <div class="text-xs space-y-1.5">
           <div class="flex justify-between">
             <span>{{ t("aegis.operators.addDagNode") }}</span>
-            <kbd class="font-mono">Tab</kbd>
+            <span>Tab</span>
           </div>
           <div class="flex justify-between">
             <span>{{ t("aegis.pipeline.shortcutDelete") }}</span>
-            <kbd class="font-mono">Del / Backspace</kbd>
+            <span>Del / Backspace</span>
           </div>
           <div class="flex justify-between">
             <span>{{ t("aegis.pipeline.shortcutUndo") }} / {{ t("aegis.pipeline.shortcutRedo") }}</span>
-            <kbd class="font-mono">Ctrl+Z / Ctrl+Y</kbd>
+            <span>Ctrl+Z / Ctrl+Y</span>
           </div>
           <div class="flex justify-between">
             <span>{{ t("aegis.pipeline.shortcutDuplicate") }}</span>
-            <kbd class="font-mono">Ctrl+D</kbd>
+            <span>Ctrl+D</span>
           </div>
           <div class="flex justify-between">
             <span>{{ t("aegis.pipeline.shortcutLayout") }} / {{ t("aegis.pipeline.shortcutFit") }}</span>
-            <kbd class="font-mono">L / F</kbd>
+            <span>L / F</span>
           </div>
           <div class="flex justify-between">
             <span>{{ t("aegis.pipeline.shortcutEsc") }}</span>
-            <kbd class="font-mono">Esc</kbd>
+            <span>Esc</span>
           </div>
         </div>
       </el-popover>
