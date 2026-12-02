@@ -33,11 +33,14 @@ import {
   type NodeCompatibilityItem,
   type OperatorVersionItem
 } from "@/api/aegis";
+import { MarkerType, Position, VueFlow, type Edge, type Node } from "@vue-flow/core";
+import { Background } from "@vue-flow/background";
+import "@vue-flow/core/dist/style.css";
+import "@vue-flow/core/dist/theme-default.css";
 import type { NormalizedPoint } from "@/utils/videoRect";
 import WhepPlayer from "@/components/aegis/WhepPlayer.vue";
 import RoiEditor from "@/components/aegis/RoiEditor.vue";
 import OperatorParamsForm from "@/components/aegis/OperatorParamsForm.vue";
-import PipelineDagEditor from "@/components/aegis/PipelineDagEditor.vue";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import { isCancelError, showError, showSuccess } from "@/utils/error";
 import {
@@ -60,7 +63,7 @@ const { t, locale } = useI18n();
 const uiLocale = computed(() => (locale.value.startsWith("zh") ? "zh-CN" : "en"));
 const cameraId = String(route.params.id ?? "");
 
-const configMode = ref<"standard" | "advanced">("standard");
+const dagPreviewVisible = ref(false);
 const camera = ref<CameraItem | null>(null);
 const loading = ref(false);
 const loadError = ref("");
@@ -641,26 +644,104 @@ async function removeRule(id: string) {
   }
 }
 
-// --- Advanced DAG Mode handlers ---
-async function handleSaveDagPipeline(dagSpec: DAGSpec) {
-  savingPipeline.value = true;
-  try {
-    const res = await saveCameraPipeline(cameraId, {
-      mode: "advanced",
-      dag_spec: dagSpec,
-      schedule_mode: pipeline.value.schedule_mode || "auto",
-      pinned_node_id: pipeline.value.pinned_node_id || undefined,
-      enabled: true
-    });
-    if (res?.data) {
-      pipeline.value = res.data;
-    }
-    showSuccess(t("aegis.pipeline.hotSwapSuccess"));
-  } catch (err: any) {
-    showError(err);
-  } finally {
-    savingPipeline.value = false;
+// --- Read-Only Compiled Pipeline Preview & Node Compatibility ---
+const activePreviewDag = computed<DAGSpec>(() => {
+  const compiled = compilePreview.value?.dag_spec;
+  if (compiled && compiled.nodes?.length) return compiled;
+  return pipeline.value.dag_spec;
+});
+
+const previewFlowNodes = computed<Node[]>(() => {
+  const dag = activePreviewDag.value;
+  const nodes = dag.nodes ?? [];
+  const edges = dag.edges ?? [];
+  const indeg = new Map<string, number>();
+  const adj = new Map<string, string[]>();
+  for (const n of nodes) {
+    indeg.set(n.node_id, 0);
+    adj.set(n.node_id, []);
   }
+  for (const e of edges) {
+    if (adj.has(e.from_node_id) && indeg.has(e.to_node_id)) {
+      adj.get(e.from_node_id)!.push(e.to_node_id);
+      indeg.set(e.to_node_id, (indeg.get(e.to_node_id) ?? 0) + 1);
+    }
+  }
+  const layer = new Map<string, number>();
+  const queue: string[] = [];
+  for (const n of nodes) {
+    if ((indeg.get(n.node_id) ?? 0) === 0) {
+      layer.set(n.node_id, 0);
+      queue.push(n.node_id);
+    }
+  }
+  while (queue.length > 0) {
+    const u = queue.shift()!;
+    const lv = layer.get(u) ?? 0;
+    for (const v of adj.get(u) ?? []) {
+      layer.set(v, Math.max(layer.get(v) ?? 0, lv + 1));
+      indeg.set(v, (indeg.get(v) ?? 1) - 1);
+      if ((indeg.get(v) ?? 0) <= 0) queue.push(v);
+    }
+  }
+  const buckets = new Map<number, number>();
+  const roleColorMap: Record<string, string> = {
+    base_ai: "#2563eb",
+    task_ai: "#16a34a",
+    logic: "#d97706"
+  };
+  return nodes.map(n => {
+    const ver = versions.value.find(v => v.id === n.operator_version_id);
+    const lv = layer.get(n.node_id) ?? 0;
+    const row = buckets.get(lv) ?? 0;
+    buckets.set(lv, row + 1);
+    const borderColor = roleColorMap[ver?.role ?? "task_ai"] || "#475569";
+    const title = ver?.operator_name || ver?.operator_key || n.node_id;
+    const verText = ver?.version ? ` (${ver.version})` : "";
+    return {
+      id: n.node_id,
+      type: "default",
+      sourcePosition: Position.Right,
+      targetPosition: Position.Left,
+      position: { x: 40 + lv * 260, y: 40 + row * 120 },
+      data: {
+        label: `${title}${n.emit_output ? " ★" : ""}\n${n.node_id}${verText}`
+      },
+      style: {
+        border: `1.5px solid ${borderColor}`,
+        borderRadius: "8px",
+        padding: "8px 10px",
+        background: "#ffffff",
+        fontSize: "12px",
+        whiteSpace: "pre-line",
+        minWidth: "160px"
+      }
+    };
+  });
+});
+
+const previewFlowEdges = computed<Edge[]>(() => {
+  const edges = activePreviewDag.value.edges ?? [];
+  return edges.map((e, idx) => ({
+    id: `pv_${idx}_${e.from_node_id}_${e.to_node_id}`,
+    source: e.from_node_id,
+    target: e.to_node_id,
+    label: e.from_port && e.to_port ? `${e.from_port} → ${e.to_port}` : "",
+    animated: true,
+    markerEnd: MarkerType.ArrowClosed
+  }));
+});
+
+function openDagPreview() {
+  dagPreviewVisible.value = true;
+}
+
+function handleCheckCompiledNodes() {
+  const ids =
+    compilePreview.value?.required_operator_version_ids?.length
+      ? compilePreview.value.required_operator_version_ids
+      : pipeline.value.required_operator_version_ids ?? [];
+  void handleCheckNodes(ids);
 }
 
 const compatDrawerVisible = ref(false);
@@ -765,13 +846,15 @@ onBeforeUnmount(() => {
           </el-tag>
         </div>
         <div class="flex items-center gap-2">
-          <el-radio-group v-model="configMode" size="small" data-testid="mode-switcher">
-            <el-radio-button value="standard">{{ t("aegis.pipeline.standardMode") }}</el-radio-button>
-            <el-radio-button value="advanced">{{ t("aegis.pipeline.advancedMode") }}</el-radio-button>
-          </el-radio-group>
+          <el-button size="small" plain data-testid="view-compiled-dag-btn" @click="openDagPreview">
+            {{ t("aegis.pipeline.viewCompiledDag") }}
+          </el-button>
+          <el-button size="small" plain @click="handleCheckCompiledNodes">
+            {{ t("aegis.pipeline.checkNodes") }}
+          </el-button>
         </div>
       </div>
-      <p class="text-xs text-gray-500 mt-1.5 mb-0">{{ t("aegis.pipeline.modeSwitchHint") }}</p>
+      <p class="text-xs text-gray-500 mt-1.5 mb-0">{{ t("aegis.pipeline.compiledDagHint") }}</p>
     </section>
 
     <!-- Shared Base Operator Deduplication Banner -->
@@ -802,20 +885,8 @@ onBeforeUnmount(() => {
       </template>
     </el-alert>
 
-    <!-- ADVANCED MODE: @vue-flow/core DAG Canvas -->
-    <section v-if="configMode === 'advanced'" class="aegis-panel">
-      <PipelineDagEditor
-        v-model="pipeline.dag_spec"
-        :operator-versions="versions"
-        :saving="savingPipeline"
-        @save="handleSaveDagPipeline"
-        @check-nodes="handleCheckNodes"
-      />
-    </section>
-
-    <!-- STANDARD MODE: ROI Workspace + Behavior Rules -->
-    <template v-else>
-      <section v-loading="loading" class="aegis-panel">
+    <!-- ROI Workspace + Behavior Rules -->
+    <section v-loading="loading" class="aegis-panel">
         <header class="aegis-page-header">
           <div class="aegis-page-title-group">
             <h2 class="aegis-page-title">{{ t("aegis.cameras.roiSection") }}</h2>
@@ -1001,7 +1072,6 @@ onBeforeUnmount(() => {
           />
         </div>
       </section>
-    </template>
 
     <!-- Create / Edit Rule Dialog -->
     <el-dialog
@@ -1285,6 +1355,55 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </el-drawer>
+
+    <!-- Read-Only Compiled Pipeline Topology Preview Modal -->
+    <el-dialog
+      v-model="dagPreviewVisible"
+      :title="t('aegis.pipeline.compiledDagTitle')"
+      width="860px"
+      destroy-on-close
+    >
+      <div class="space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
+          <span>{{ t("aegis.pipeline.compiledDagHint") }}</span>
+          <div class="flex items-center gap-2">
+            <el-tag size="small" effect="plain">
+              {{ t("aegis.pipeline.targetFps") }}: {{ activePreviewDag.target_fps || 5 }}
+            </el-tag>
+            <el-tag size="small" effect="plain">
+              {{ previewFlowNodes.length }} Nodes · {{ previewFlowEdges.length }} Edges
+            </el-tag>
+          </div>
+        </div>
+
+        <div class="w-full border rounded-lg bg-slate-50 dark:bg-neutral-950 overflow-hidden" style="height: 400px">
+          <VueFlow
+            v-if="previewFlowNodes.length > 0"
+            :nodes="previewFlowNodes"
+            :edges="previewFlowEdges"
+            :nodes-draggable="false"
+            :nodes-connectable="false"
+            :elements-selectable="false"
+            fit-view-on-init
+            class="w-full h-full"
+          >
+            <Background />
+          </VueFlow>
+          <div v-else class="w-full h-full flex items-center justify-center">
+            <el-empty :image-size="64" :description="t('aegis.pipeline.compiledDagEmpty')" />
+          </div>
+        </div>
+      </div>
+
+      <template #footer>
+        <el-button size="small" plain @click="handleCheckCompiledNodes">
+          {{ t("aegis.pipeline.checkNodes") }}
+        </el-button>
+        <el-button size="small" type="primary" @click="dagPreviewVisible = false">
+          {{ t("aegis.common.close") }}
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 

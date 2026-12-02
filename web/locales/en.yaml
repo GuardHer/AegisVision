@@ -708,6 +708,10 @@ aegis:
     missingOperators: Missing Operators
     oneClickDeployMissing: Deploy Missing Operators
     emptyPipelineHint: Drag a base or task operator from the left palette to begin
+    viewCompiledDag: View Compiled DAG
+    compiledDagTitle: Compiled Camera Pipeline Topology (Read-Only)
+    compiledDagHint: Automatically compiled from enabled behavior templates on this camera. Edit DAG wiring in "Operators & Templates".
+    compiledDagEmpty: No enabled behavior rules yet; pipeline topology is empty
     operatorPalette: Operator Palette
     emptyCanvasHint: Drag or click an operator card on the left to add to canvas
     nodeInspector: Node Inspector

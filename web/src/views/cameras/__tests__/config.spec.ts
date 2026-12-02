@@ -119,7 +119,9 @@ describe("CameraConfig Dual-Mode & Operator Rules", () => {
         stubs: {
           WhepPlayer: true,
           RoiEditor: true,
-          PipelineDagEditor: true,
+          VueFlow: true,
+          Background: true,
+          "el-empty": true,
           OperatorParamsForm: { template: "<div data-test='op-params-form' />" },
           "el-alert": { props: ["title"], template: "<div v-bind='$attrs'>{{ title }}<slot /></div>" },
           "el-button": { template: "<button v-bind='$attrs'><slot /></button>" },
@@ -154,8 +156,10 @@ describe("CameraConfig Dual-Mode & Operator Rules", () => {
     });
 
     await flushPromises();
-    // Shared base operator deduplication banner appears when preview reports shared base ops
+    // Shared base operator deduplication banner & read-only compiled DAG button appear; editable mode switcher is removed
     expect(wrapper.find("[data-testid='shared-base-banner']").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='view-compiled-dag-btn']").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='mode-switcher']").exists()).toBe(false);
     expect(wrapper.text()).toContain("person_det");
 
     const vm = wrapper.vm as any;

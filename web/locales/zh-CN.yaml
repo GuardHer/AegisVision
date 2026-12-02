@@ -708,6 +708,10 @@ aegis:
     missingOperators: 缺少算子
     oneClickDeployMissing: 一键部署缺失算子
     emptyPipelineHint: 从左侧拖入基础算法或专项算子开始编排
+    viewCompiledDag: 查看合成管道拓扑
+    compiledDagTitle: 当前摄像头合成管道拓扑（只读）
+    compiledDagHint: 由当前摄像头启用的行为模板自动合并编译生成；如需调整算子连线逻辑，请前往「算子与行为模板」修改对应模板。
+    compiledDagEmpty: 当前尚未启用任何行为规则，暂未生成运行管道
     operatorPalette: 算子组件库
     emptyCanvasHint: 从左侧拖拽或点击算子卡片添加到画布
     nodeInspector: 节点属性
