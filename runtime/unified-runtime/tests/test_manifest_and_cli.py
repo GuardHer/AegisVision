@@ -235,3 +235,74 @@ def test_cli_init_validate_and_run_all_roles(tmp_path: Path) -> None:
         assert (op_dir / "tests" / "test_op.py").is_file()
         assert cli_main(["validate", str(op_dir)]) == 0
         assert cli_main(["run", str(op_dir), "--mock"]) == 0
+
+
+def test_code_first_operator_spec_gen_manifest_bind_params_and_geometry(tmp_path: Path) -> None:
+    op_dir = tmp_path / "seg_demo"
+    op_dir.mkdir(parents=True)
+    (op_dir / "op.py").write_text(
+        '''\
+from __future__ import annotations
+from dataclasses import dataclass
+from typing import Any
+from aegis_runtime.contract import (
+    BaseAIOperator,
+    Detection,
+    DetectionsPort,
+    FrameContext,
+    GeometryPoint,
+    ImagePort,
+    NodeConfig,
+    OperatorLoadContext,
+    operator_spec,
+    param,
+)
+
+
+@dataclass
+class SegParams:
+    conf_threshold: float = param(0.5, label="置信度阈值", min=0.1, max=0.95, step=0.05)
+    enable_mask: bool = param(True, label="输出多边形轮廓")
+
+
+@operator_spec(
+    operator_key="seg_demo",
+    version="v1.0.0",
+    role="base_ai",
+    name="示例分割算子",
+    inputs=[ImagePort("frame")],
+    outputs=[DetectionsPort("detections", labels=["person"])],
+    params_model=SegParams,
+)
+class SegDemoOperator(BaseAIOperator):
+    def load(self, load_ctx: OperatorLoadContext) -> None:
+        pass
+
+    def infer(self, ctx: FrameContext, inputs: dict[str, Any], node_cfg: NodeConfig) -> dict[str, Any]:
+        p: SegParams = node_cfg.bind_params(SegParams)
+        pts = [GeometryPoint(0.2, 0.2), GeometryPoint(0.4, 0.2), GeometryPoint(0.4, 0.8), GeometryPoint(0.2, 0.8)] if p.enable_mask else []
+        return {
+            "detections": [
+                Detection(
+                    bbox=(0.2, 0.2, 0.4, 0.8),
+                    label="person",
+                    confidence=max(p.conf_threshold, 0.9),
+                    geometry_type="polygon",
+                    points=pts,
+                )
+            ]
+        }
+''',
+        encoding="utf-8",
+    )
+
+    # No operator.yaml yet -> gen-manifest generates it cleanly from @operator_spec
+    assert not (op_dir / "operator.yaml").exists()
+    assert cli_main(["gen-manifest", str(op_dir)]) == 0
+    assert (op_dir / "operator.yaml").is_file()
+    assert cli_main(["validate", str(op_dir)]) == 0
+    assert cli_main(["run", str(op_dir), "--mock"]) == 0
+
+    out_zip = tmp_path / "seg_demo.zip"
+    assert cli_main(["pack", str(op_dir), "-o", str(out_zip), "--gen-manifest"]) == 0
+    assert validate_archive(out_zip).operator_key == "seg_demo"

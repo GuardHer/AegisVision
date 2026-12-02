@@ -36,6 +36,7 @@ import {
 } from "@/utils/aegisLabels";
 import { extractErrorMessage } from "@/utils/error";
 import OperatorParamsForm from "@/components/aegis/OperatorParamsForm.vue";
+import TemplateDagEditor from "@/components/aegis/TemplateDagEditor.vue";
 
 defineOptions({ name: "AegisOperators" });
 
@@ -958,11 +959,11 @@ onMounted(fetchOperators);
       </template>
     </el-drawer>
 
-    <!-- Behavior Template Dialog (Visual Zero-JSON Flow Builder) -->
+    <!-- Behavior Template Dialog (Vue Flow Visual DAG Builder) -->
     <el-dialog
       v-model="tplDialogVisible"
       :title="editingTplId ? t('aegis.operators.editTemplate') : t('aegis.operators.addTemplate')"
-      width="740px"
+      width="1040px"
     >
       <el-form label-width="125px" size="small">
         <div class="grid grid-cols-2 gap-x-4">
@@ -988,122 +989,13 @@ onMounted(fetchOperators);
           </el-form-item>
         </div>
 
-        <!-- Visual Operator Pipeline Builder -->
+        <!-- Visual Vue Flow DAG Pipeline Builder -->
         <el-form-item :label="t('aegis.operators.dagTemplateJson')" required>
-          <div
-            data-testid="tpl-visual-builder"
-            class="w-full p-3 border rounded bg-gray-50/70 dark:bg-neutral-900 space-y-3"
-          >
-            <!-- Flow Preview Strip -->
-            <div v-if="tplForm.nodes.length > 0" class="flex flex-wrap items-center gap-1.5 text-xs pb-2 border-b">
-              <span class="text-gray-500">{{ t("aegis.operators.flowPreview") }}:</span>
-              <el-tag size="small" type="info" effect="plain">{{ t("aegis.operators.videoFrameSource") }}</el-tag>
-              <template v-for="n in tplForm.nodes" :key="n.alias">
-                <span class="text-gray-400">→</span>
-                <el-tag size="small" :type="n.emit_output ? 'danger' : 'primary'">
-                  {{ operatorDisplayName(n.operator_key) }}
-                  <span v-if="n.emit_output"> ★</span>
-                </el-tag>
-              </template>
-            </div>
-
-            <!-- 1. Operator Nodes -->
-            <div>
-              <div class="flex items-center justify-between mb-1.5">
-                <span class="text-xs font-semibold text-gray-600 dark:text-gray-300">
-                  {{ t("aegis.operators.dagNodesTitle") }}
-                </span>
-                <el-button size="small" type="primary" plain @click="addTemplateNode()">
-                  + {{ t("aegis.operators.addDagNode") }}
-                </el-button>
-              </div>
-              <div class="space-y-1.5">
-                <div
-                  v-for="(node, idx) in tplForm.nodes"
-                  :key="idx"
-                  class="flex flex-wrap items-center gap-2 p-2 bg-white dark:bg-neutral-800 border rounded"
-                >
-                  <el-input
-                    v-model="node.alias"
-                    :placeholder="t('aegis.operators.nodeAlias')"
-                    style="width: 110px"
-                  />
-                  <el-select
-                    v-model="node.operator_key"
-                    filterable
-                    allow-create
-                    default-first-option
-                    class="flex-1"
-                    style="min-width: 210px"
-                    :placeholder="t('aegis.operators.selectOperator')"
-                    @change="onTemplateNodeOpChange(idx)"
-                  >
-                    <el-option-group
-                      v-for="grp in groupedOperators"
-                      :key="grp.role"
-                      :label="grp.label"
-                    >
-                      <el-option
-                        v-for="op in grp.items"
-                        :key="op.operator_key"
-                        :label="`${op.name} (${op.operator_key})`"
-                        :value="op.operator_key"
-                      />
-                    </el-option-group>
-                  </el-select>
-                  <el-switch
-                    v-model="node.emit_output"
-                    :active-text="t('aegis.operators.emitOutputLabel')"
-                  />
-                  <el-button type="danger" link size="small" @click="removeTemplateNode(idx)">
-                    {{ t("aegis.common.delete") }}
-                  </el-button>
-                </div>
-              </div>
-            </div>
-
-            <!-- 2. Data Connections -->
-            <div>
-              <div class="flex items-center justify-between mb-1.5">
-                <span class="text-xs font-semibold text-gray-600 dark:text-gray-300">
-                  {{ t("aegis.operators.dagEdgesTitle") }}
-                </span>
-                <el-button
-                  v-if="tplForm.nodes.length >= 2"
-                  size="small"
-                  plain
-                  @click="addTemplateEdge"
-                >
-                  + {{ t("aegis.operators.addDagEdge") }}
-                </el-button>
-              </div>
-              <div v-if="tplForm.nodes.length < 2" class="text-xs text-gray-400">
-                {{ t("aegis.operators.singleNodeNoEdgeHint") }}
-              </div>
-              <div v-else class="space-y-1.5">
-                <div
-                  v-for="(edge, idx) in tplForm.edges"
-                  :key="idx"
-                  class="flex flex-wrap items-center gap-1.5 p-2 bg-white dark:bg-neutral-800 border rounded"
-                >
-                  <el-select v-model="edge.from" :placeholder="t('aegis.operators.fromNode')" style="width: 110px">
-                    <el-option v-for="n in tplForm.nodes" :key="n.alias" :label="n.alias" :value="n.alias" />
-                  </el-select>
-                  <el-select v-model="edge.from_port" filterable allow-create default-first-option style="width: 115px">
-                    <el-option v-for="p in nodeOutputPorts(edge.from)" :key="p" :label="p" :value="p" />
-                  </el-select>
-                  <span class="text-gray-400 px-1">→</span>
-                  <el-select v-model="edge.to" :placeholder="t('aegis.operators.toNode')" style="width: 110px">
-                    <el-option v-for="n in tplForm.nodes" :key="n.alias" :label="n.alias" :value="n.alias" />
-                  </el-select>
-                  <el-select v-model="edge.to_port" filterable allow-create default-first-option style="width: 115px">
-                    <el-option v-for="p in nodeInputPorts(edge.to)" :key="p" :label="p" :value="p" />
-                  </el-select>
-                  <el-button type="danger" link size="small" @click="removeTemplateEdge(idx)">×</el-button>
-                </div>
-              </div>
-            </div>
-          </div>
+          <TemplateDagEditor
+            v-model:nodes="tplForm.nodes"
+            v-model:edges="tplForm.edges"
+            :operators="operators"
+          />
         </el-form-item>
 
         <el-form-item :label="t('aegis.operators.alertLabels')">

@@ -470,6 +470,13 @@ export interface CameraPipelineTaskItem {
   error_message: string;
 }
 
+export interface GeometryPoint {
+  x: number;
+  y: number;
+  score?: number;
+  name?: string;
+}
+
 export interface DetectionBox {
   bbox: [number, number, number, number];
   label: string;
@@ -478,6 +485,8 @@ export interface DetectionBox {
   is_abnormal?: boolean;
   pipeline_node_id?: string;
   operator_version_id?: string;
+  geometry_type?: "bbox" | "polygon" | "obb" | "keypoints" | string;
+  points?: GeometryPoint[];
 }
 
 export interface AlarmItem {

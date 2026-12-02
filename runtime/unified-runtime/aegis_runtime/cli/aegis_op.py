@@ -27,6 +27,7 @@ from aegis_runtime.contract.models import (
     OperatorLoadContext,
 )
 from aegis_runtime.contract.operator import BaseAIOperator, BaseLogicOperator
+from aegis_runtime.contract.schema import generate_manifest_for_dir
 
 _OP_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
 
@@ -407,10 +408,12 @@ def _load_entrypoint_class(op_dir: Path, entrypoint: str) -> type[Any]:
     if spec is None or spec.loader is None:
         raise RuntimeError(f"failed to load module spec from {py_path}")
     module = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = module
     sys.path.insert(0, str(op_dir))
     try:
         spec.loader.exec_module(module)
     finally:
+        sys.modules.pop(mod_name, None)
         if sys.path and sys.path[0] == str(op_dir):
             sys.path.pop(0)
 
@@ -614,14 +617,26 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--params-json", default="", help="Override operator params as JSON object")
     p_run.add_argument("--device", default="cpu", help="Device string passed to OperatorLoadContext (default: cpu)")
 
+    p_gen = sub.add_parser("gen-manifest", help="Generate operator.yaml from @operator_spec in op.py")
+    p_gen.add_argument("src_dir", type=Path, help="Operator source directory")
+
     p_pack = sub.add_parser("pack", help="Pack an operator directory into .aegisop.tar.gz or .zip")
     p_pack.add_argument("src_dir", type=Path, help="Operator source directory")
     p_pack.add_argument("-o", "--output", type=Path, required=True, help="Output archive file path")
+    p_pack.add_argument(
+        "--gen-manifest",
+        action="store_true",
+        help="Regenerate operator.yaml from @operator_spec before packing",
+    )
 
     args = parser.parse_args(argv)
     try:
         if args.command == "init":
             return _cmd_init(args)
+        if args.command == "gen-manifest":
+            data = generate_manifest_for_dir(args.src_dir, write=True)
+            print(f"GENERATED: {args.src_dir / 'operator.yaml'} ({data['operator_key']}@{data['version']})")
+            return 0
         if args.command == "validate":
             target: Path = args.target
             manifest = (
@@ -638,6 +653,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "run":
             return _cmd_run(args)
         if args.command == "pack":
+            if args.gen_manifest or not (args.src_dir / "operator.yaml").is_file():
+                generate_manifest_for_dir(args.src_dir, write=True)
             out_path, sha = pack_operator(args.src_dir, args.output)
             print(f"PACKED: {out_path} sha256={sha}")
             return 0

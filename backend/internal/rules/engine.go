@@ -8,6 +8,14 @@ import (
 	"aegisvision/backend/internal/domain"
 )
 
+// GeometryPoint is a normalized [0.0, 1.0] vertex or keypoint on a Detection.
+type GeometryPoint struct {
+	X     float64 `json:"x"`
+	Y     float64 `json:"y"`
+	Score float64 `json:"score,omitempty"`
+	Name  string  `json:"name,omitempty"`
+}
+
 // Detection is a single model prediction in normalized [0.0, 1.0] coordinates.
 type Detection struct {
 	BBox              [4]float64        `json:"bbox"`
@@ -18,6 +26,8 @@ type Detection struct {
 	Attributes        map[string]string `json:"attributes,omitempty"`
 	PipelineNodeID    string            `json:"pipeline_node_id,omitempty"`
 	OperatorVersionID string            `json:"operator_version_id,omitempty"`
+	GeometryType      string            `json:"geometry_type,omitempty"`
+	Points            []GeometryPoint   `json:"points,omitempty"`
 }
 
 // DetectionFrame is the input frame evaluated by the in-memory rule engine.

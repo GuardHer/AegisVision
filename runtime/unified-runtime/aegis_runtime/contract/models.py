@@ -74,9 +74,25 @@ class ROI:
         return inside
 
 
+@dataclass(frozen=True)
+class GeometryPoint:
+    """通用归一化几何点（用于分割多边形、旋转框 OBB 或姿态关键点）。"""
+
+    x: float
+    y: float
+    score: float = 1.0
+    name: str = ""
+
+
 @dataclass
 class Detection:
-    """单帧图像中的单个目标检测结果（归一化坐标）。"""
+    """单帧图像中的单个目标检测结果（归一化坐标）。
+
+    - ``bbox`` 始终作为统一外接包络框保留（供 ROI 命中、二级裁剪、前端标签锚点使用）。
+    - ``geometry_type`` 指定精细几何形态：``bbox``（默认）、``polygon``（分割轮廓）、
+      ``obb``（4 点旋转框）、``keypoints``（姿态估计关键点）。
+    - ``points`` 承载对应几何类型的归一化点序列。
+    """
 
     bbox: tuple[float, float, float, float]
     label: str
@@ -86,6 +102,8 @@ class Detection:
     attributes: dict[str, str] = field(default_factory=dict)
     pipeline_node_id: str = ""
     operator_version_id: str = ""
+    geometry_type: str = "bbox"
+    points: list[GeometryPoint] = field(default_factory=list)
 
     @classmethod
     def from_xyxy_pixels(
@@ -215,6 +233,20 @@ class NodeConfig:
     def get_param(self, key: str, default: Any = None) -> Any:
         val = self.params.get(key, default)
         return default if val is None else val
+
+    def bind_params(self, params_cls: type[Any]) -> Any:
+        """将当前节点参数字典强类型绑定为 ``@dataclass`` 或 Pydantic ``BaseModel`` 实例。"""
+        import dataclasses
+
+        if dataclasses.is_dataclass(params_cls):
+            kwargs: dict[str, Any] = {}
+            for f in dataclasses.fields(params_cls):
+                if f.name in self.params and self.params[f.name] is not None:
+                    kwargs[f.name] = self.params[f.name]
+            return params_cls(**kwargs)
+        if hasattr(params_cls, "model_validate"):
+            return params_cls.model_validate(self.params)
+        return params_cls(**self.params)
 
 
 @dataclass

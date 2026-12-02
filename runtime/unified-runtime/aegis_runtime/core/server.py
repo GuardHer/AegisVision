@@ -208,6 +208,16 @@ class _RuntimeServicer(runtime_pb2_grpc.UnifiedOperatorRuntimeServicer):
                         attributes=d.attributes,
                         pipeline_node_id=d.pipeline_node_id,
                         operator_version_id=d.operator_version_id,
+                        geometry_type=d.geometry_type or "bbox",
+                        points=[
+                            runtime_pb2.GeometryPoint(
+                                x=float(pt.x),
+                                y=float(pt.y),
+                                score=float(pt.score),
+                                name=str(pt.name or ""),
+                            )
+                            for pt in (d.points or [])
+                        ],
                     )
                     for d in item.detections
                 ],

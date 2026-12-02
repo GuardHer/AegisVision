@@ -27,6 +27,13 @@ message ROI {
   repeated Point points = 4;
 }
 
+message GeometryPoint {
+  float x = 1;
+  float y = 2;
+  float score = 3;
+  string name = 4;
+}
+
 message Detection {
   repeated float bbox = 1;
   string label = 2;
@@ -36,6 +43,8 @@ message Detection {
   map<string, string> attributes = 6;
   string pipeline_node_id = 7;
   string operator_version_id = 8;
+  string geometry_type = 9;
+  repeated GeometryPoint points = 10;
 }
 
 message DetectionFrame {

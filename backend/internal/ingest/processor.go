@@ -457,6 +457,18 @@ func toRulesFrame(pb *agentv1.DetectionFrame) rules.DetectionFrame {
 		if coords := d.GetBbox(); len(coords) >= 4 {
 			bbox = [4]float64{float64(coords[0]), float64(coords[1]), float64(coords[2]), float64(coords[3])}
 		}
+		var pts []rules.GeometryPoint
+		if len(d.GetPoints()) > 0 {
+			pts = make([]rules.GeometryPoint, 0, len(d.GetPoints()))
+			for _, p := range d.GetPoints() {
+				pts = append(pts, rules.GeometryPoint{
+					X:     float64(p.GetX()),
+					Y:     float64(p.GetY()),
+					Score: float64(p.GetScore()),
+					Name:  p.GetName(),
+				})
+			}
+		}
 		dets = append(dets, rules.Detection{
 			BBox:              bbox,
 			Label:             d.GetLabel(),
@@ -466,6 +478,8 @@ func toRulesFrame(pb *agentv1.DetectionFrame) rules.DetectionFrame {
 			Attributes:        d.GetAttributes(),
 			PipelineNodeID:    d.GetPipelineNodeId(),
 			OperatorVersionID: d.GetOperatorVersionId(),
+			GeometryType:      d.GetGeometryType(),
+			Points:            pts,
 		})
 	}
 	return rules.DetectionFrame{

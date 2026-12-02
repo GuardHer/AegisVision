@@ -141,6 +141,74 @@ func (x *ROI) GetPoints() []*Point {
 	return nil
 }
 
+type GeometryPoint struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	X             float32                `protobuf:"fixed32,1,opt,name=x,proto3" json:"x,omitempty"`
+	Y             float32                `protobuf:"fixed32,2,opt,name=y,proto3" json:"y,omitempty"`
+	Score         float32                `protobuf:"fixed32,3,opt,name=score,proto3" json:"score,omitempty"`
+	Name          string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GeometryPoint) Reset() {
+	*x = GeometryPoint{}
+	mi := &file_agent_v1_agent_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GeometryPoint) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GeometryPoint) ProtoMessage() {}
+
+func (x *GeometryPoint) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GeometryPoint.ProtoReflect.Descriptor instead.
+func (*GeometryPoint) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *GeometryPoint) GetX() float32 {
+	if x != nil {
+		return x.X
+	}
+	return 0
+}
+
+func (x *GeometryPoint) GetY() float32 {
+	if x != nil {
+		return x.Y
+	}
+	return 0
+}
+
+func (x *GeometryPoint) GetScore() float32 {
+	if x != nil {
+		return x.Score
+	}
+	return 0
+}
+
+func (x *GeometryPoint) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
 type Detection struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	Bbox              []float32              `protobuf:"fixed32,1,rep,packed,name=bbox,proto3" json:"bbox,omitempty"`
@@ -151,13 +219,15 @@ type Detection struct {
 	Attributes        map[string]string      `protobuf:"bytes,6,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	PipelineNodeId    string                 `protobuf:"bytes,7,opt,name=pipeline_node_id,json=pipelineNodeId,proto3" json:"pipeline_node_id,omitempty"`
 	OperatorVersionId string                 `protobuf:"bytes,8,opt,name=operator_version_id,json=operatorVersionId,proto3" json:"operator_version_id,omitempty"`
+	GeometryType      string                 `protobuf:"bytes,9,opt,name=geometry_type,json=geometryType,proto3" json:"geometry_type,omitempty"`
+	Points            []*GeometryPoint       `protobuf:"bytes,10,rep,name=points,proto3" json:"points,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Detection) Reset() {
 	*x = Detection{}
-	mi := &file_agent_v1_agent_proto_msgTypes[2]
+	mi := &file_agent_v1_agent_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -169,7 +239,7 @@ func (x *Detection) String() string {
 func (*Detection) ProtoMessage() {}
 
 func (x *Detection) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[2]
+	mi := &file_agent_v1_agent_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -182,7 +252,7 @@ func (x *Detection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Detection.ProtoReflect.Descriptor instead.
 func (*Detection) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{2}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Detection) GetBbox() []float32 {
@@ -241,6 +311,20 @@ func (x *Detection) GetOperatorVersionId() string {
 	return ""
 }
 
+func (x *Detection) GetGeometryType() string {
+	if x != nil {
+		return x.GeometryType
+	}
+	return ""
+}
+
+func (x *Detection) GetPoints() []*GeometryPoint {
+	if x != nil {
+		return x.Points
+	}
+	return nil
+}
+
 type DetectionFrame struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TaskId        string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
@@ -258,7 +342,7 @@ type DetectionFrame struct {
 
 func (x *DetectionFrame) Reset() {
 	*x = DetectionFrame{}
-	mi := &file_agent_v1_agent_proto_msgTypes[3]
+	mi := &file_agent_v1_agent_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -270,7 +354,7 @@ func (x *DetectionFrame) String() string {
 func (*DetectionFrame) ProtoMessage() {}
 
 func (x *DetectionFrame) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[3]
+	mi := &file_agent_v1_agent_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -283,7 +367,7 @@ func (x *DetectionFrame) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DetectionFrame.ProtoReflect.Descriptor instead.
 func (*DetectionFrame) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{3}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *DetectionFrame) GetTaskId() string {
@@ -365,7 +449,7 @@ type NodeHardwareProfile struct {
 
 func (x *NodeHardwareProfile) Reset() {
 	*x = NodeHardwareProfile{}
-	mi := &file_agent_v1_agent_proto_msgTypes[4]
+	mi := &file_agent_v1_agent_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -377,7 +461,7 @@ func (x *NodeHardwareProfile) String() string {
 func (*NodeHardwareProfile) ProtoMessage() {}
 
 func (x *NodeHardwareProfile) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[4]
+	mi := &file_agent_v1_agent_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -390,7 +474,7 @@ func (x *NodeHardwareProfile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeHardwareProfile.ProtoReflect.Descriptor instead.
 func (*NodeHardwareProfile) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{4}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *NodeHardwareProfile) GetArch() string {
@@ -464,7 +548,7 @@ type LoadedOperatorStatus struct {
 
 func (x *LoadedOperatorStatus) Reset() {
 	*x = LoadedOperatorStatus{}
-	mi := &file_agent_v1_agent_proto_msgTypes[5]
+	mi := &file_agent_v1_agent_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -476,7 +560,7 @@ func (x *LoadedOperatorStatus) String() string {
 func (*LoadedOperatorStatus) ProtoMessage() {}
 
 func (x *LoadedOperatorStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[5]
+	mi := &file_agent_v1_agent_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -489,7 +573,7 @@ func (x *LoadedOperatorStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoadedOperatorStatus.ProtoReflect.Descriptor instead.
 func (*LoadedOperatorStatus) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{5}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *LoadedOperatorStatus) GetOperatorVersionId() string {
@@ -554,7 +638,7 @@ type RunningPipelineStatus struct {
 
 func (x *RunningPipelineStatus) Reset() {
 	*x = RunningPipelineStatus{}
-	mi := &file_agent_v1_agent_proto_msgTypes[6]
+	mi := &file_agent_v1_agent_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -566,7 +650,7 @@ func (x *RunningPipelineStatus) String() string {
 func (*RunningPipelineStatus) ProtoMessage() {}
 
 func (x *RunningPipelineStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[6]
+	mi := &file_agent_v1_agent_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -579,7 +663,7 @@ func (x *RunningPipelineStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunningPipelineStatus.ProtoReflect.Descriptor instead.
 func (*RunningPipelineStatus) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{6}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *RunningPipelineStatus) GetTaskId() string {
@@ -633,7 +717,7 @@ type HostMetrics struct {
 
 func (x *HostMetrics) Reset() {
 	*x = HostMetrics{}
-	mi := &file_agent_v1_agent_proto_msgTypes[7]
+	mi := &file_agent_v1_agent_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -645,7 +729,7 @@ func (x *HostMetrics) String() string {
 func (*HostMetrics) ProtoMessage() {}
 
 func (x *HostMetrics) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[7]
+	mi := &file_agent_v1_agent_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -658,7 +742,7 @@ func (x *HostMetrics) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostMetrics.ProtoReflect.Descriptor instead.
 func (*HostMetrics) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{7}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *HostMetrics) GetCpuPercent() float32 {
@@ -731,7 +815,7 @@ type AgentUpstream struct {
 
 func (x *AgentUpstream) Reset() {
 	*x = AgentUpstream{}
-	mi := &file_agent_v1_agent_proto_msgTypes[8]
+	mi := &file_agent_v1_agent_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -743,7 +827,7 @@ func (x *AgentUpstream) String() string {
 func (*AgentUpstream) ProtoMessage() {}
 
 func (x *AgentUpstream) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[8]
+	mi := &file_agent_v1_agent_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -756,7 +840,7 @@ func (x *AgentUpstream) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentUpstream.ProtoReflect.Descriptor instead.
 func (*AgentUpstream) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{8}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *AgentUpstream) GetPayload() isAgentUpstream_Payload {
@@ -830,7 +914,7 @@ type RegisterRequest struct {
 
 func (x *RegisterRequest) Reset() {
 	*x = RegisterRequest{}
-	mi := &file_agent_v1_agent_proto_msgTypes[9]
+	mi := &file_agent_v1_agent_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -842,7 +926,7 @@ func (x *RegisterRequest) String() string {
 func (*RegisterRequest) ProtoMessage() {}
 
 func (x *RegisterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[9]
+	mi := &file_agent_v1_agent_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -855,7 +939,7 @@ func (x *RegisterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterRequest.ProtoReflect.Descriptor instead.
 func (*RegisterRequest) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{9}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *RegisterRequest) GetNodeId() string {
@@ -921,7 +1005,7 @@ type Heartbeat struct {
 
 func (x *Heartbeat) Reset() {
 	*x = Heartbeat{}
-	mi := &file_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_agent_v1_agent_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -933,7 +1017,7 @@ func (x *Heartbeat) String() string {
 func (*Heartbeat) ProtoMessage() {}
 
 func (x *Heartbeat) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_agent_v1_agent_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -946,7 +1030,7 @@ func (x *Heartbeat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Heartbeat.ProtoReflect.Descriptor instead.
 func (*Heartbeat) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{10}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Heartbeat) GetNodeId() string {
@@ -1005,7 +1089,7 @@ type CommandAck struct {
 
 func (x *CommandAck) Reset() {
 	*x = CommandAck{}
-	mi := &file_agent_v1_agent_proto_msgTypes[11]
+	mi := &file_agent_v1_agent_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1017,7 +1101,7 @@ func (x *CommandAck) String() string {
 func (*CommandAck) ProtoMessage() {}
 
 func (x *CommandAck) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[11]
+	mi := &file_agent_v1_agent_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1030,7 +1114,7 @@ func (x *CommandAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandAck.ProtoReflect.Descriptor instead.
 func (*CommandAck) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{11}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *CommandAck) GetCommandId() string {
@@ -1091,7 +1175,7 @@ type PlatformDownstream struct {
 
 func (x *PlatformDownstream) Reset() {
 	*x = PlatformDownstream{}
-	mi := &file_agent_v1_agent_proto_msgTypes[12]
+	mi := &file_agent_v1_agent_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1103,7 +1187,7 @@ func (x *PlatformDownstream) String() string {
 func (*PlatformDownstream) ProtoMessage() {}
 
 func (x *PlatformDownstream) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[12]
+	mi := &file_agent_v1_agent_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1116,7 +1200,7 @@ func (x *PlatformDownstream) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlatformDownstream.ProtoReflect.Descriptor instead.
 func (*PlatformDownstream) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{12}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *PlatformDownstream) GetPayload() isPlatformDownstream_Payload {
@@ -1220,7 +1304,7 @@ type DeployOperatorCommand struct {
 
 func (x *DeployOperatorCommand) Reset() {
 	*x = DeployOperatorCommand{}
-	mi := &file_agent_v1_agent_proto_msgTypes[13]
+	mi := &file_agent_v1_agent_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1232,7 +1316,7 @@ func (x *DeployOperatorCommand) String() string {
 func (*DeployOperatorCommand) ProtoMessage() {}
 
 func (x *DeployOperatorCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[13]
+	mi := &file_agent_v1_agent_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1245,7 +1329,7 @@ func (x *DeployOperatorCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeployOperatorCommand.ProtoReflect.Descriptor instead.
 func (*DeployOperatorCommand) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{13}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *DeployOperatorCommand) GetCommandId() string {
@@ -1307,7 +1391,7 @@ type UnloadOperatorCommand struct {
 
 func (x *UnloadOperatorCommand) Reset() {
 	*x = UnloadOperatorCommand{}
-	mi := &file_agent_v1_agent_proto_msgTypes[14]
+	mi := &file_agent_v1_agent_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1319,7 +1403,7 @@ func (x *UnloadOperatorCommand) String() string {
 func (*UnloadOperatorCommand) ProtoMessage() {}
 
 func (x *UnloadOperatorCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[14]
+	mi := &file_agent_v1_agent_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1332,7 +1416,7 @@ func (x *UnloadOperatorCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnloadOperatorCommand.ProtoReflect.Descriptor instead.
 func (*UnloadOperatorCommand) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{14}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *UnloadOperatorCommand) GetCommandId() string {
@@ -1364,7 +1448,7 @@ type DAGNodeSpec struct {
 
 func (x *DAGNodeSpec) Reset() {
 	*x = DAGNodeSpec{}
-	mi := &file_agent_v1_agent_proto_msgTypes[15]
+	mi := &file_agent_v1_agent_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1376,7 +1460,7 @@ func (x *DAGNodeSpec) String() string {
 func (*DAGNodeSpec) ProtoMessage() {}
 
 func (x *DAGNodeSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[15]
+	mi := &file_agent_v1_agent_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1389,7 +1473,7 @@ func (x *DAGNodeSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DAGNodeSpec.ProtoReflect.Descriptor instead.
 func (*DAGNodeSpec) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{15}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *DAGNodeSpec) GetNodeId() string {
@@ -1454,7 +1538,7 @@ type DAGEdgeSpec struct {
 
 func (x *DAGEdgeSpec) Reset() {
 	*x = DAGEdgeSpec{}
-	mi := &file_agent_v1_agent_proto_msgTypes[16]
+	mi := &file_agent_v1_agent_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1466,7 +1550,7 @@ func (x *DAGEdgeSpec) String() string {
 func (*DAGEdgeSpec) ProtoMessage() {}
 
 func (x *DAGEdgeSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[16]
+	mi := &file_agent_v1_agent_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1479,7 +1563,7 @@ func (x *DAGEdgeSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DAGEdgeSpec.ProtoReflect.Descriptor instead.
 func (*DAGEdgeSpec) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{16}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *DAGEdgeSpec) GetFromNodeId() string {
@@ -1529,7 +1613,7 @@ type PipelineDAGSpec struct {
 
 func (x *PipelineDAGSpec) Reset() {
 	*x = PipelineDAGSpec{}
-	mi := &file_agent_v1_agent_proto_msgTypes[17]
+	mi := &file_agent_v1_agent_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1541,7 +1625,7 @@ func (x *PipelineDAGSpec) String() string {
 func (*PipelineDAGSpec) ProtoMessage() {}
 
 func (x *PipelineDAGSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[17]
+	mi := &file_agent_v1_agent_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1554,7 +1638,7 @@ func (x *PipelineDAGSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PipelineDAGSpec.ProtoReflect.Descriptor instead.
 func (*PipelineDAGSpec) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{17}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *PipelineDAGSpec) GetTargetFps() int32 {
@@ -1602,7 +1686,7 @@ type UpsertPipelineCommand struct {
 
 func (x *UpsertPipelineCommand) Reset() {
 	*x = UpsertPipelineCommand{}
-	mi := &file_agent_v1_agent_proto_msgTypes[18]
+	mi := &file_agent_v1_agent_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1614,7 +1698,7 @@ func (x *UpsertPipelineCommand) String() string {
 func (*UpsertPipelineCommand) ProtoMessage() {}
 
 func (x *UpsertPipelineCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[18]
+	mi := &file_agent_v1_agent_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1627,7 +1711,7 @@ func (x *UpsertPipelineCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpsertPipelineCommand.ProtoReflect.Descriptor instead.
 func (*UpsertPipelineCommand) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{18}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *UpsertPipelineCommand) GetCommandId() string {
@@ -1705,7 +1789,7 @@ type RemovePipelineCommand struct {
 
 func (x *RemovePipelineCommand) Reset() {
 	*x = RemovePipelineCommand{}
-	mi := &file_agent_v1_agent_proto_msgTypes[19]
+	mi := &file_agent_v1_agent_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1717,7 +1801,7 @@ func (x *RemovePipelineCommand) String() string {
 func (*RemovePipelineCommand) ProtoMessage() {}
 
 func (x *RemovePipelineCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[19]
+	mi := &file_agent_v1_agent_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1730,7 +1814,7 @@ func (x *RemovePipelineCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemovePipelineCommand.ProtoReflect.Descriptor instead.
 func (*RemovePipelineCommand) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{19}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *RemovePipelineCommand) GetCommandId() string {
@@ -1774,7 +1858,7 @@ type RenewLeaseCommand struct {
 
 func (x *RenewLeaseCommand) Reset() {
 	*x = RenewLeaseCommand{}
-	mi := &file_agent_v1_agent_proto_msgTypes[20]
+	mi := &file_agent_v1_agent_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1786,7 +1870,7 @@ func (x *RenewLeaseCommand) String() string {
 func (*RenewLeaseCommand) ProtoMessage() {}
 
 func (x *RenewLeaseCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[20]
+	mi := &file_agent_v1_agent_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1799,7 +1883,7 @@ func (x *RenewLeaseCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenewLeaseCommand.ProtoReflect.Descriptor instead.
 func (*RenewLeaseCommand) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{20}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *RenewLeaseCommand) GetTaskId() string {
@@ -1847,7 +1931,7 @@ type LiveFrameBatch struct {
 
 func (x *LiveFrameBatch) Reset() {
 	*x = LiveFrameBatch{}
-	mi := &file_agent_v1_agent_proto_msgTypes[21]
+	mi := &file_agent_v1_agent_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1859,7 +1943,7 @@ func (x *LiveFrameBatch) String() string {
 func (*LiveFrameBatch) ProtoMessage() {}
 
 func (x *LiveFrameBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[21]
+	mi := &file_agent_v1_agent_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1872,7 +1956,7 @@ func (x *LiveFrameBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LiveFrameBatch.ProtoReflect.Descriptor instead.
 func (*LiveFrameBatch) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{21}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *LiveFrameBatch) GetNodeId() string {
@@ -1898,7 +1982,7 @@ type StreamAck struct {
 
 func (x *StreamAck) Reset() {
 	*x = StreamAck{}
-	mi := &file_agent_v1_agent_proto_msgTypes[22]
+	mi := &file_agent_v1_agent_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1910,7 +1994,7 @@ func (x *StreamAck) String() string {
 func (*StreamAck) ProtoMessage() {}
 
 func (x *StreamAck) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[22]
+	mi := &file_agent_v1_agent_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1923,7 +2007,7 @@ func (x *StreamAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamAck.ProtoReflect.Descriptor instead.
 func (*StreamAck) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{22}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *StreamAck) GetReceivedFrames() int64 {
@@ -1944,7 +2028,7 @@ type BufferedEvent struct {
 
 func (x *BufferedEvent) Reset() {
 	*x = BufferedEvent{}
-	mi := &file_agent_v1_agent_proto_msgTypes[23]
+	mi := &file_agent_v1_agent_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1956,7 +2040,7 @@ func (x *BufferedEvent) String() string {
 func (*BufferedEvent) ProtoMessage() {}
 
 func (x *BufferedEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[23]
+	mi := &file_agent_v1_agent_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1969,7 +2053,7 @@ func (x *BufferedEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BufferedEvent.ProtoReflect.Descriptor instead.
 func (*BufferedEvent) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{23}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *BufferedEvent) GetEventId() string {
@@ -2004,7 +2088,7 @@ type EventAck struct {
 
 func (x *EventAck) Reset() {
 	*x = EventAck{}
-	mi := &file_agent_v1_agent_proto_msgTypes[24]
+	mi := &file_agent_v1_agent_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2016,7 +2100,7 @@ func (x *EventAck) String() string {
 func (*EventAck) ProtoMessage() {}
 
 func (x *EventAck) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[24]
+	mi := &file_agent_v1_agent_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2029,7 +2113,7 @@ func (x *EventAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventAck.ProtoReflect.Descriptor instead.
 func (*EventAck) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{24}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *EventAck) GetEventId() string {
@@ -2065,7 +2149,12 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x06roi_id\x18\x01 \x01(\tR\x05roiId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x19\n" +
 	"\broi_type\x18\x03 \x01(\tR\aroiType\x12-\n" +
-	"\x06points\x18\x04 \x03(\v2\x15.aegis.agent.v1.PointR\x06points\"\xf5\x02\n" +
+	"\x06points\x18\x04 \x03(\v2\x15.aegis.agent.v1.PointR\x06points\"U\n" +
+	"\rGeometryPoint\x12\f\n" +
+	"\x01x\x18\x01 \x01(\x02R\x01x\x12\f\n" +
+	"\x01y\x18\x02 \x01(\x02R\x01y\x12\x14\n" +
+	"\x05score\x18\x03 \x01(\x02R\x05score\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\"\xd1\x03\n" +
 	"\tDetection\x12\x12\n" +
 	"\x04bbox\x18\x01 \x03(\x02R\x04bbox\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x1e\n" +
@@ -2079,7 +2168,10 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"attributes\x18\x06 \x03(\v2).aegis.agent.v1.Detection.AttributesEntryR\n" +
 	"attributes\x12(\n" +
 	"\x10pipeline_node_id\x18\a \x01(\tR\x0epipelineNodeId\x12.\n" +
-	"\x13operator_version_id\x18\b \x01(\tR\x11operatorVersionId\x1a=\n" +
+	"\x13operator_version_id\x18\b \x01(\tR\x11operatorVersionId\x12#\n" +
+	"\rgeometry_type\x18\t \x01(\tR\fgeometryType\x125\n" +
+	"\x06points\x18\n" +
+	" \x03(\v2\x1d.aegis.agent.v1.GeometryPointR\x06points\x1a=\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd7\x02\n" +
@@ -2263,69 +2355,71 @@ func file_agent_v1_agent_proto_rawDescGZIP() []byte {
 	return file_agent_v1_agent_proto_rawDescData
 }
 
-var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
+var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_agent_v1_agent_proto_goTypes = []any{
 	(*Point)(nil),                 // 0: aegis.agent.v1.Point
 	(*ROI)(nil),                   // 1: aegis.agent.v1.ROI
-	(*Detection)(nil),             // 2: aegis.agent.v1.Detection
-	(*DetectionFrame)(nil),        // 3: aegis.agent.v1.DetectionFrame
-	(*NodeHardwareProfile)(nil),   // 4: aegis.agent.v1.NodeHardwareProfile
-	(*LoadedOperatorStatus)(nil),  // 5: aegis.agent.v1.LoadedOperatorStatus
-	(*RunningPipelineStatus)(nil), // 6: aegis.agent.v1.RunningPipelineStatus
-	(*HostMetrics)(nil),           // 7: aegis.agent.v1.HostMetrics
-	(*AgentUpstream)(nil),         // 8: aegis.agent.v1.AgentUpstream
-	(*RegisterRequest)(nil),       // 9: aegis.agent.v1.RegisterRequest
-	(*Heartbeat)(nil),             // 10: aegis.agent.v1.Heartbeat
-	(*CommandAck)(nil),            // 11: aegis.agent.v1.CommandAck
-	(*PlatformDownstream)(nil),    // 12: aegis.agent.v1.PlatformDownstream
-	(*DeployOperatorCommand)(nil), // 13: aegis.agent.v1.DeployOperatorCommand
-	(*UnloadOperatorCommand)(nil), // 14: aegis.agent.v1.UnloadOperatorCommand
-	(*DAGNodeSpec)(nil),           // 15: aegis.agent.v1.DAGNodeSpec
-	(*DAGEdgeSpec)(nil),           // 16: aegis.agent.v1.DAGEdgeSpec
-	(*PipelineDAGSpec)(nil),       // 17: aegis.agent.v1.PipelineDAGSpec
-	(*UpsertPipelineCommand)(nil), // 18: aegis.agent.v1.UpsertPipelineCommand
-	(*RemovePipelineCommand)(nil), // 19: aegis.agent.v1.RemovePipelineCommand
-	(*RenewLeaseCommand)(nil),     // 20: aegis.agent.v1.RenewLeaseCommand
-	(*LiveFrameBatch)(nil),        // 21: aegis.agent.v1.LiveFrameBatch
-	(*StreamAck)(nil),             // 22: aegis.agent.v1.StreamAck
-	(*BufferedEvent)(nil),         // 23: aegis.agent.v1.BufferedEvent
-	(*EventAck)(nil),              // 24: aegis.agent.v1.EventAck
-	nil,                           // 25: aegis.agent.v1.Detection.AttributesEntry
+	(*GeometryPoint)(nil),         // 2: aegis.agent.v1.GeometryPoint
+	(*Detection)(nil),             // 3: aegis.agent.v1.Detection
+	(*DetectionFrame)(nil),        // 4: aegis.agent.v1.DetectionFrame
+	(*NodeHardwareProfile)(nil),   // 5: aegis.agent.v1.NodeHardwareProfile
+	(*LoadedOperatorStatus)(nil),  // 6: aegis.agent.v1.LoadedOperatorStatus
+	(*RunningPipelineStatus)(nil), // 7: aegis.agent.v1.RunningPipelineStatus
+	(*HostMetrics)(nil),           // 8: aegis.agent.v1.HostMetrics
+	(*AgentUpstream)(nil),         // 9: aegis.agent.v1.AgentUpstream
+	(*RegisterRequest)(nil),       // 10: aegis.agent.v1.RegisterRequest
+	(*Heartbeat)(nil),             // 11: aegis.agent.v1.Heartbeat
+	(*CommandAck)(nil),            // 12: aegis.agent.v1.CommandAck
+	(*PlatformDownstream)(nil),    // 13: aegis.agent.v1.PlatformDownstream
+	(*DeployOperatorCommand)(nil), // 14: aegis.agent.v1.DeployOperatorCommand
+	(*UnloadOperatorCommand)(nil), // 15: aegis.agent.v1.UnloadOperatorCommand
+	(*DAGNodeSpec)(nil),           // 16: aegis.agent.v1.DAGNodeSpec
+	(*DAGEdgeSpec)(nil),           // 17: aegis.agent.v1.DAGEdgeSpec
+	(*PipelineDAGSpec)(nil),       // 18: aegis.agent.v1.PipelineDAGSpec
+	(*UpsertPipelineCommand)(nil), // 19: aegis.agent.v1.UpsertPipelineCommand
+	(*RemovePipelineCommand)(nil), // 20: aegis.agent.v1.RemovePipelineCommand
+	(*RenewLeaseCommand)(nil),     // 21: aegis.agent.v1.RenewLeaseCommand
+	(*LiveFrameBatch)(nil),        // 22: aegis.agent.v1.LiveFrameBatch
+	(*StreamAck)(nil),             // 23: aegis.agent.v1.StreamAck
+	(*BufferedEvent)(nil),         // 24: aegis.agent.v1.BufferedEvent
+	(*EventAck)(nil),              // 25: aegis.agent.v1.EventAck
+	nil,                           // 26: aegis.agent.v1.Detection.AttributesEntry
 }
 var file_agent_v1_agent_proto_depIdxs = []int32{
 	0,  // 0: aegis.agent.v1.ROI.points:type_name -> aegis.agent.v1.Point
-	25, // 1: aegis.agent.v1.Detection.attributes:type_name -> aegis.agent.v1.Detection.AttributesEntry
-	2,  // 2: aegis.agent.v1.DetectionFrame.detections:type_name -> aegis.agent.v1.Detection
-	9,  // 3: aegis.agent.v1.AgentUpstream.register:type_name -> aegis.agent.v1.RegisterRequest
-	10, // 4: aegis.agent.v1.AgentUpstream.heartbeat:type_name -> aegis.agent.v1.Heartbeat
-	11, // 5: aegis.agent.v1.AgentUpstream.command_ack:type_name -> aegis.agent.v1.CommandAck
-	4,  // 6: aegis.agent.v1.RegisterRequest.hardware:type_name -> aegis.agent.v1.NodeHardwareProfile
-	5,  // 7: aegis.agent.v1.RegisterRequest.loaded_operators:type_name -> aegis.agent.v1.LoadedOperatorStatus
-	7,  // 8: aegis.agent.v1.Heartbeat.host_metrics:type_name -> aegis.agent.v1.HostMetrics
-	5,  // 9: aegis.agent.v1.Heartbeat.loaded_operators:type_name -> aegis.agent.v1.LoadedOperatorStatus
-	6,  // 10: aegis.agent.v1.Heartbeat.running_pipelines:type_name -> aegis.agent.v1.RunningPipelineStatus
-	13, // 11: aegis.agent.v1.PlatformDownstream.deploy_operator:type_name -> aegis.agent.v1.DeployOperatorCommand
-	14, // 12: aegis.agent.v1.PlatformDownstream.unload_operator:type_name -> aegis.agent.v1.UnloadOperatorCommand
-	18, // 13: aegis.agent.v1.PlatformDownstream.upsert_pipeline:type_name -> aegis.agent.v1.UpsertPipelineCommand
-	19, // 14: aegis.agent.v1.PlatformDownstream.remove_pipeline:type_name -> aegis.agent.v1.RemovePipelineCommand
-	20, // 15: aegis.agent.v1.PlatformDownstream.renew_lease:type_name -> aegis.agent.v1.RenewLeaseCommand
-	1,  // 16: aegis.agent.v1.PipelineDAGSpec.rois:type_name -> aegis.agent.v1.ROI
-	15, // 17: aegis.agent.v1.PipelineDAGSpec.nodes:type_name -> aegis.agent.v1.DAGNodeSpec
-	16, // 18: aegis.agent.v1.PipelineDAGSpec.edges:type_name -> aegis.agent.v1.DAGEdgeSpec
-	17, // 19: aegis.agent.v1.UpsertPipelineCommand.dag:type_name -> aegis.agent.v1.PipelineDAGSpec
-	3,  // 20: aegis.agent.v1.LiveFrameBatch.frames:type_name -> aegis.agent.v1.DetectionFrame
-	3,  // 21: aegis.agent.v1.BufferedEvent.frame:type_name -> aegis.agent.v1.DetectionFrame
-	8,  // 22: aegis.agent.v1.AgentGateway.ControlStream:input_type -> aegis.agent.v1.AgentUpstream
-	21, // 23: aegis.agent.v1.AgentGateway.StreamLiveFrames:input_type -> aegis.agent.v1.LiveFrameBatch
-	23, // 24: aegis.agent.v1.AgentGateway.ReportBufferedEvents:input_type -> aegis.agent.v1.BufferedEvent
-	12, // 25: aegis.agent.v1.AgentGateway.ControlStream:output_type -> aegis.agent.v1.PlatformDownstream
-	22, // 26: aegis.agent.v1.AgentGateway.StreamLiveFrames:output_type -> aegis.agent.v1.StreamAck
-	24, // 27: aegis.agent.v1.AgentGateway.ReportBufferedEvents:output_type -> aegis.agent.v1.EventAck
-	25, // [25:28] is the sub-list for method output_type
-	22, // [22:25] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	26, // 1: aegis.agent.v1.Detection.attributes:type_name -> aegis.agent.v1.Detection.AttributesEntry
+	2,  // 2: aegis.agent.v1.Detection.points:type_name -> aegis.agent.v1.GeometryPoint
+	3,  // 3: aegis.agent.v1.DetectionFrame.detections:type_name -> aegis.agent.v1.Detection
+	10, // 4: aegis.agent.v1.AgentUpstream.register:type_name -> aegis.agent.v1.RegisterRequest
+	11, // 5: aegis.agent.v1.AgentUpstream.heartbeat:type_name -> aegis.agent.v1.Heartbeat
+	12, // 6: aegis.agent.v1.AgentUpstream.command_ack:type_name -> aegis.agent.v1.CommandAck
+	5,  // 7: aegis.agent.v1.RegisterRequest.hardware:type_name -> aegis.agent.v1.NodeHardwareProfile
+	6,  // 8: aegis.agent.v1.RegisterRequest.loaded_operators:type_name -> aegis.agent.v1.LoadedOperatorStatus
+	8,  // 9: aegis.agent.v1.Heartbeat.host_metrics:type_name -> aegis.agent.v1.HostMetrics
+	6,  // 10: aegis.agent.v1.Heartbeat.loaded_operators:type_name -> aegis.agent.v1.LoadedOperatorStatus
+	7,  // 11: aegis.agent.v1.Heartbeat.running_pipelines:type_name -> aegis.agent.v1.RunningPipelineStatus
+	14, // 12: aegis.agent.v1.PlatformDownstream.deploy_operator:type_name -> aegis.agent.v1.DeployOperatorCommand
+	15, // 13: aegis.agent.v1.PlatformDownstream.unload_operator:type_name -> aegis.agent.v1.UnloadOperatorCommand
+	19, // 14: aegis.agent.v1.PlatformDownstream.upsert_pipeline:type_name -> aegis.agent.v1.UpsertPipelineCommand
+	20, // 15: aegis.agent.v1.PlatformDownstream.remove_pipeline:type_name -> aegis.agent.v1.RemovePipelineCommand
+	21, // 16: aegis.agent.v1.PlatformDownstream.renew_lease:type_name -> aegis.agent.v1.RenewLeaseCommand
+	1,  // 17: aegis.agent.v1.PipelineDAGSpec.rois:type_name -> aegis.agent.v1.ROI
+	16, // 18: aegis.agent.v1.PipelineDAGSpec.nodes:type_name -> aegis.agent.v1.DAGNodeSpec
+	17, // 19: aegis.agent.v1.PipelineDAGSpec.edges:type_name -> aegis.agent.v1.DAGEdgeSpec
+	18, // 20: aegis.agent.v1.UpsertPipelineCommand.dag:type_name -> aegis.agent.v1.PipelineDAGSpec
+	4,  // 21: aegis.agent.v1.LiveFrameBatch.frames:type_name -> aegis.agent.v1.DetectionFrame
+	4,  // 22: aegis.agent.v1.BufferedEvent.frame:type_name -> aegis.agent.v1.DetectionFrame
+	9,  // 23: aegis.agent.v1.AgentGateway.ControlStream:input_type -> aegis.agent.v1.AgentUpstream
+	22, // 24: aegis.agent.v1.AgentGateway.StreamLiveFrames:input_type -> aegis.agent.v1.LiveFrameBatch
+	24, // 25: aegis.agent.v1.AgentGateway.ReportBufferedEvents:input_type -> aegis.agent.v1.BufferedEvent
+	13, // 26: aegis.agent.v1.AgentGateway.ControlStream:output_type -> aegis.agent.v1.PlatformDownstream
+	23, // 27: aegis.agent.v1.AgentGateway.StreamLiveFrames:output_type -> aegis.agent.v1.StreamAck
+	25, // 28: aegis.agent.v1.AgentGateway.ReportBufferedEvents:output_type -> aegis.agent.v1.EventAck
+	26, // [26:29] is the sub-list for method output_type
+	23, // [23:26] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_agent_v1_agent_proto_init() }
@@ -2333,12 +2427,12 @@ func file_agent_v1_agent_proto_init() {
 	if File_agent_v1_agent_proto != nil {
 		return
 	}
-	file_agent_v1_agent_proto_msgTypes[8].OneofWrappers = []any{
+	file_agent_v1_agent_proto_msgTypes[9].OneofWrappers = []any{
 		(*AgentUpstream_Register)(nil),
 		(*AgentUpstream_Heartbeat)(nil),
 		(*AgentUpstream_CommandAck)(nil),
 	}
-	file_agent_v1_agent_proto_msgTypes[12].OneofWrappers = []any{
+	file_agent_v1_agent_proto_msgTypes[13].OneofWrappers = []any{
 		(*PlatformDownstream_DeployOperator)(nil),
 		(*PlatformDownstream_UnloadOperator)(nil),
 		(*PlatformDownstream_UpsertPipeline)(nil),
@@ -2351,7 +2445,7 @@ func file_agent_v1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_v1_agent_proto_rawDesc), len(file_agent_v1_agent_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   26,
+			NumMessages:   27,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

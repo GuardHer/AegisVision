@@ -141,6 +141,74 @@ func (x *RuntimeROI) GetPoints() []*RuntimePoint {
 	return nil
 }
 
+type GeometryPoint struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	X             float32                `protobuf:"fixed32,1,opt,name=x,proto3" json:"x,omitempty"`
+	Y             float32                `protobuf:"fixed32,2,opt,name=y,proto3" json:"y,omitempty"`
+	Score         float32                `protobuf:"fixed32,3,opt,name=score,proto3" json:"score,omitempty"`
+	Name          string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GeometryPoint) Reset() {
+	*x = GeometryPoint{}
+	mi := &file_runtime_v1_runtime_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GeometryPoint) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GeometryPoint) ProtoMessage() {}
+
+func (x *GeometryPoint) ProtoReflect() protoreflect.Message {
+	mi := &file_runtime_v1_runtime_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GeometryPoint.ProtoReflect.Descriptor instead.
+func (*GeometryPoint) Descriptor() ([]byte, []int) {
+	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *GeometryPoint) GetX() float32 {
+	if x != nil {
+		return x.X
+	}
+	return 0
+}
+
+func (x *GeometryPoint) GetY() float32 {
+	if x != nil {
+		return x.Y
+	}
+	return 0
+}
+
+func (x *GeometryPoint) GetScore() float32 {
+	if x != nil {
+		return x.Score
+	}
+	return 0
+}
+
+func (x *GeometryPoint) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
 type RuntimeDetection struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	Bbox              []float32              `protobuf:"fixed32,1,rep,packed,name=bbox,proto3" json:"bbox,omitempty"`
@@ -151,13 +219,15 @@ type RuntimeDetection struct {
 	Attributes        map[string]string      `protobuf:"bytes,6,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	PipelineNodeId    string                 `protobuf:"bytes,7,opt,name=pipeline_node_id,json=pipelineNodeId,proto3" json:"pipeline_node_id,omitempty"`
 	OperatorVersionId string                 `protobuf:"bytes,8,opt,name=operator_version_id,json=operatorVersionId,proto3" json:"operator_version_id,omitempty"`
+	GeometryType      string                 `protobuf:"bytes,9,opt,name=geometry_type,json=geometryType,proto3" json:"geometry_type,omitempty"`
+	Points            []*GeometryPoint       `protobuf:"bytes,10,rep,name=points,proto3" json:"points,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
 
 func (x *RuntimeDetection) Reset() {
 	*x = RuntimeDetection{}
-	mi := &file_runtime_v1_runtime_proto_msgTypes[2]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -169,7 +239,7 @@ func (x *RuntimeDetection) String() string {
 func (*RuntimeDetection) ProtoMessage() {}
 
 func (x *RuntimeDetection) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_v1_runtime_proto_msgTypes[2]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -182,7 +252,7 @@ func (x *RuntimeDetection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuntimeDetection.ProtoReflect.Descriptor instead.
 func (*RuntimeDetection) Descriptor() ([]byte, []int) {
-	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{2}
+	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *RuntimeDetection) GetBbox() []float32 {
@@ -241,6 +311,20 @@ func (x *RuntimeDetection) GetOperatorVersionId() string {
 	return ""
 }
 
+func (x *RuntimeDetection) GetGeometryType() string {
+	if x != nil {
+		return x.GeometryType
+	}
+	return ""
+}
+
+func (x *RuntimeDetection) GetPoints() []*GeometryPoint {
+	if x != nil {
+		return x.Points
+	}
+	return nil
+}
+
 type RuntimeHardwareProfile struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	Arch              string                 `protobuf:"bytes,1,opt,name=arch,proto3" json:"arch,omitempty"`
@@ -257,7 +341,7 @@ type RuntimeHardwareProfile struct {
 
 func (x *RuntimeHardwareProfile) Reset() {
 	*x = RuntimeHardwareProfile{}
-	mi := &file_runtime_v1_runtime_proto_msgTypes[3]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -269,7 +353,7 @@ func (x *RuntimeHardwareProfile) String() string {
 func (*RuntimeHardwareProfile) ProtoMessage() {}
 
 func (x *RuntimeHardwareProfile) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_v1_runtime_proto_msgTypes[3]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -282,7 +366,7 @@ func (x *RuntimeHardwareProfile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuntimeHardwareProfile.ProtoReflect.Descriptor instead.
 func (*RuntimeHardwareProfile) Descriptor() ([]byte, []int) {
-	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{3}
+	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *RuntimeHardwareProfile) GetArch() string {
@@ -357,7 +441,7 @@ type RuntimeOperatorInfo struct {
 
 func (x *RuntimeOperatorInfo) Reset() {
 	*x = RuntimeOperatorInfo{}
-	mi := &file_runtime_v1_runtime_proto_msgTypes[4]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -369,7 +453,7 @@ func (x *RuntimeOperatorInfo) String() string {
 func (*RuntimeOperatorInfo) ProtoMessage() {}
 
 func (x *RuntimeOperatorInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_v1_runtime_proto_msgTypes[4]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -382,7 +466,7 @@ func (x *RuntimeOperatorInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuntimeOperatorInfo.ProtoReflect.Descriptor instead.
 func (*RuntimeOperatorInfo) Descriptor() ([]byte, []int) {
-	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{4}
+	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *RuntimeOperatorInfo) GetOperatorVersionId() string {
@@ -456,7 +540,7 @@ type RuntimeDAGNode struct {
 
 func (x *RuntimeDAGNode) Reset() {
 	*x = RuntimeDAGNode{}
-	mi := &file_runtime_v1_runtime_proto_msgTypes[5]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -468,7 +552,7 @@ func (x *RuntimeDAGNode) String() string {
 func (*RuntimeDAGNode) ProtoMessage() {}
 
 func (x *RuntimeDAGNode) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_v1_runtime_proto_msgTypes[5]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -481,7 +565,7 @@ func (x *RuntimeDAGNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuntimeDAGNode.ProtoReflect.Descriptor instead.
 func (*RuntimeDAGNode) Descriptor() ([]byte, []int) {
-	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{5}
+	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *RuntimeDAGNode) GetNodeId() string {
@@ -546,7 +630,7 @@ type RuntimeDAGEdge struct {
 
 func (x *RuntimeDAGEdge) Reset() {
 	*x = RuntimeDAGEdge{}
-	mi := &file_runtime_v1_runtime_proto_msgTypes[6]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -558,7 +642,7 @@ func (x *RuntimeDAGEdge) String() string {
 func (*RuntimeDAGEdge) ProtoMessage() {}
 
 func (x *RuntimeDAGEdge) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_v1_runtime_proto_msgTypes[6]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -571,7 +655,7 @@ func (x *RuntimeDAGEdge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuntimeDAGEdge.ProtoReflect.Descriptor instead.
 func (*RuntimeDAGEdge) Descriptor() ([]byte, []int) {
-	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{6}
+	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *RuntimeDAGEdge) GetFromNodeId() string {
@@ -621,7 +705,7 @@ type RuntimePipelineDAG struct {
 
 func (x *RuntimePipelineDAG) Reset() {
 	*x = RuntimePipelineDAG{}
-	mi := &file_runtime_v1_runtime_proto_msgTypes[7]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -633,7 +717,7 @@ func (x *RuntimePipelineDAG) String() string {
 func (*RuntimePipelineDAG) ProtoMessage() {}
 
 func (x *RuntimePipelineDAG) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_v1_runtime_proto_msgTypes[7]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -646,7 +730,7 @@ func (x *RuntimePipelineDAG) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuntimePipelineDAG.ProtoReflect.Descriptor instead.
 func (*RuntimePipelineDAG) Descriptor() ([]byte, []int) {
-	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{7}
+	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *RuntimePipelineDAG) GetTargetFps() int32 {
@@ -685,7 +769,7 @@ type HealthRequest struct {
 
 func (x *HealthRequest) Reset() {
 	*x = HealthRequest{}
-	mi := &file_runtime_v1_runtime_proto_msgTypes[8]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -697,7 +781,7 @@ func (x *HealthRequest) String() string {
 func (*HealthRequest) ProtoMessage() {}
 
 func (x *HealthRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_v1_runtime_proto_msgTypes[8]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -710,7 +794,7 @@ func (x *HealthRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthRequest.ProtoReflect.Descriptor instead.
 func (*HealthRequest) Descriptor() ([]byte, []int) {
-	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{8}
+	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{9}
 }
 
 type HealthResponse struct {
@@ -726,7 +810,7 @@ type HealthResponse struct {
 
 func (x *HealthResponse) Reset() {
 	*x = HealthResponse{}
-	mi := &file_runtime_v1_runtime_proto_msgTypes[9]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -738,7 +822,7 @@ func (x *HealthResponse) String() string {
 func (*HealthResponse) ProtoMessage() {}
 
 func (x *HealthResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_v1_runtime_proto_msgTypes[9]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -751,7 +835,7 @@ func (x *HealthResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthResponse.ProtoReflect.Descriptor instead.
 func (*HealthResponse) Descriptor() ([]byte, []int) {
-	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{9}
+	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *HealthResponse) GetReady() bool {
@@ -799,7 +883,7 @@ type LoadOperatorRequest struct {
 
 func (x *LoadOperatorRequest) Reset() {
 	*x = LoadOperatorRequest{}
-	mi := &file_runtime_v1_runtime_proto_msgTypes[10]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -811,7 +895,7 @@ func (x *LoadOperatorRequest) String() string {
 func (*LoadOperatorRequest) ProtoMessage() {}
 
 func (x *LoadOperatorRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_v1_runtime_proto_msgTypes[10]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -824,7 +908,7 @@ func (x *LoadOperatorRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoadOperatorRequest.ProtoReflect.Descriptor instead.
 func (*LoadOperatorRequest) Descriptor() ([]byte, []int) {
-	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{10}
+	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *LoadOperatorRequest) GetOperatorVersionId() string {
@@ -852,7 +936,7 @@ type LoadOperatorResponse struct {
 
 func (x *LoadOperatorResponse) Reset() {
 	*x = LoadOperatorResponse{}
-	mi := &file_runtime_v1_runtime_proto_msgTypes[11]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -864,7 +948,7 @@ func (x *LoadOperatorResponse) String() string {
 func (*LoadOperatorResponse) ProtoMessage() {}
 
 func (x *LoadOperatorResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_v1_runtime_proto_msgTypes[11]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -877,7 +961,7 @@ func (x *LoadOperatorResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoadOperatorResponse.ProtoReflect.Descriptor instead.
 func (*LoadOperatorResponse) Descriptor() ([]byte, []int) {
-	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{11}
+	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *LoadOperatorResponse) GetAccepted() bool {
@@ -910,7 +994,7 @@ type UnloadOperatorRequest struct {
 
 func (x *UnloadOperatorRequest) Reset() {
 	*x = UnloadOperatorRequest{}
-	mi := &file_runtime_v1_runtime_proto_msgTypes[12]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -922,7 +1006,7 @@ func (x *UnloadOperatorRequest) String() string {
 func (*UnloadOperatorRequest) ProtoMessage() {}
 
 func (x *UnloadOperatorRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_v1_runtime_proto_msgTypes[12]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -935,7 +1019,7 @@ func (x *UnloadOperatorRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnloadOperatorRequest.ProtoReflect.Descriptor instead.
 func (*UnloadOperatorRequest) Descriptor() ([]byte, []int) {
-	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{12}
+	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *UnloadOperatorRequest) GetOperatorVersionId() string {
@@ -955,7 +1039,7 @@ type UnloadOperatorResponse struct {
 
 func (x *UnloadOperatorResponse) Reset() {
 	*x = UnloadOperatorResponse{}
-	mi := &file_runtime_v1_runtime_proto_msgTypes[13]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -967,7 +1051,7 @@ func (x *UnloadOperatorResponse) String() string {
 func (*UnloadOperatorResponse) ProtoMessage() {}
 
 func (x *UnloadOperatorResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_v1_runtime_proto_msgTypes[13]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -980,7 +1064,7 @@ func (x *UnloadOperatorResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnloadOperatorResponse.ProtoReflect.Descriptor instead.
 func (*UnloadOperatorResponse) Descriptor() ([]byte, []int) {
-	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{13}
+	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *UnloadOperatorResponse) GetAccepted() bool {
@@ -1005,7 +1089,7 @@ type ListOperatorsRequest struct {
 
 func (x *ListOperatorsRequest) Reset() {
 	*x = ListOperatorsRequest{}
-	mi := &file_runtime_v1_runtime_proto_msgTypes[14]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1017,7 +1101,7 @@ func (x *ListOperatorsRequest) String() string {
 func (*ListOperatorsRequest) ProtoMessage() {}
 
 func (x *ListOperatorsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_v1_runtime_proto_msgTypes[14]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1030,7 +1114,7 @@ func (x *ListOperatorsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOperatorsRequest.ProtoReflect.Descriptor instead.
 func (*ListOperatorsRequest) Descriptor() ([]byte, []int) {
-	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{14}
+	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{15}
 }
 
 type ListOperatorsResponse struct {
@@ -1042,7 +1126,7 @@ type ListOperatorsResponse struct {
 
 func (x *ListOperatorsResponse) Reset() {
 	*x = ListOperatorsResponse{}
-	mi := &file_runtime_v1_runtime_proto_msgTypes[15]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1054,7 +1138,7 @@ func (x *ListOperatorsResponse) String() string {
 func (*ListOperatorsResponse) ProtoMessage() {}
 
 func (x *ListOperatorsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_v1_runtime_proto_msgTypes[15]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1067,7 +1151,7 @@ func (x *ListOperatorsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOperatorsResponse.ProtoReflect.Descriptor instead.
 func (*ListOperatorsResponse) Descriptor() ([]byte, []int) {
-	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{15}
+	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ListOperatorsResponse) GetOperators() []*RuntimeOperatorInfo {
@@ -1093,7 +1177,7 @@ type UpsertPipelineRequest struct {
 
 func (x *UpsertPipelineRequest) Reset() {
 	*x = UpsertPipelineRequest{}
-	mi := &file_runtime_v1_runtime_proto_msgTypes[16]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1105,7 +1189,7 @@ func (x *UpsertPipelineRequest) String() string {
 func (*UpsertPipelineRequest) ProtoMessage() {}
 
 func (x *UpsertPipelineRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_v1_runtime_proto_msgTypes[16]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1118,7 +1202,7 @@ func (x *UpsertPipelineRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpsertPipelineRequest.ProtoReflect.Descriptor instead.
 func (*UpsertPipelineRequest) Descriptor() ([]byte, []int) {
-	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{16}
+	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *UpsertPipelineRequest) GetTaskId() string {
@@ -1187,7 +1271,7 @@ type UpsertPipelineResponse struct {
 
 func (x *UpsertPipelineResponse) Reset() {
 	*x = UpsertPipelineResponse{}
-	mi := &file_runtime_v1_runtime_proto_msgTypes[17]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1199,7 +1283,7 @@ func (x *UpsertPipelineResponse) String() string {
 func (*UpsertPipelineResponse) ProtoMessage() {}
 
 func (x *UpsertPipelineResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_v1_runtime_proto_msgTypes[17]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1212,7 +1296,7 @@ func (x *UpsertPipelineResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpsertPipelineResponse.ProtoReflect.Descriptor instead.
 func (*UpsertPipelineResponse) Descriptor() ([]byte, []int) {
-	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{17}
+	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *UpsertPipelineResponse) GetAccepted() bool {
@@ -1240,7 +1324,7 @@ type RemovePipelineRequest struct {
 
 func (x *RemovePipelineRequest) Reset() {
 	*x = RemovePipelineRequest{}
-	mi := &file_runtime_v1_runtime_proto_msgTypes[18]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1252,7 +1336,7 @@ func (x *RemovePipelineRequest) String() string {
 func (*RemovePipelineRequest) ProtoMessage() {}
 
 func (x *RemovePipelineRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_v1_runtime_proto_msgTypes[18]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1265,7 +1349,7 @@ func (x *RemovePipelineRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemovePipelineRequest.ProtoReflect.Descriptor instead.
 func (*RemovePipelineRequest) Descriptor() ([]byte, []int) {
-	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{18}
+	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RemovePipelineRequest) GetTaskId() string {
@@ -1299,7 +1383,7 @@ type RemovePipelineResponse struct {
 
 func (x *RemovePipelineResponse) Reset() {
 	*x = RemovePipelineResponse{}
-	mi := &file_runtime_v1_runtime_proto_msgTypes[19]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1311,7 +1395,7 @@ func (x *RemovePipelineResponse) String() string {
 func (*RemovePipelineResponse) ProtoMessage() {}
 
 func (x *RemovePipelineResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_v1_runtime_proto_msgTypes[19]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1324,7 +1408,7 @@ func (x *RemovePipelineResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemovePipelineResponse.ProtoReflect.Descriptor instead.
 func (*RemovePipelineResponse) Descriptor() ([]byte, []int) {
-	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{19}
+	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *RemovePipelineResponse) GetAccepted() bool {
@@ -1354,7 +1438,7 @@ type RenewLeaseRequest struct {
 
 func (x *RenewLeaseRequest) Reset() {
 	*x = RenewLeaseRequest{}
-	mi := &file_runtime_v1_runtime_proto_msgTypes[20]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1366,7 +1450,7 @@ func (x *RenewLeaseRequest) String() string {
 func (*RenewLeaseRequest) ProtoMessage() {}
 
 func (x *RenewLeaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_v1_runtime_proto_msgTypes[20]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1379,7 +1463,7 @@ func (x *RenewLeaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenewLeaseRequest.ProtoReflect.Descriptor instead.
 func (*RenewLeaseRequest) Descriptor() ([]byte, []int) {
-	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{20}
+	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *RenewLeaseRequest) GetTaskId() string {
@@ -1427,7 +1511,7 @@ type RenewLeaseResponse struct {
 
 func (x *RenewLeaseResponse) Reset() {
 	*x = RenewLeaseResponse{}
-	mi := &file_runtime_v1_runtime_proto_msgTypes[21]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1439,7 +1523,7 @@ func (x *RenewLeaseResponse) String() string {
 func (*RenewLeaseResponse) ProtoMessage() {}
 
 func (x *RenewLeaseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_v1_runtime_proto_msgTypes[21]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1452,7 +1536,7 @@ func (x *RenewLeaseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenewLeaseResponse.ProtoReflect.Descriptor instead.
 func (*RenewLeaseResponse) Descriptor() ([]byte, []int) {
-	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{21}
+	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *RenewLeaseResponse) GetAccepted() bool {
@@ -1477,7 +1561,7 @@ type StreamResultsRequest struct {
 
 func (x *StreamResultsRequest) Reset() {
 	*x = StreamResultsRequest{}
-	mi := &file_runtime_v1_runtime_proto_msgTypes[22]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1489,7 +1573,7 @@ func (x *StreamResultsRequest) String() string {
 func (*StreamResultsRequest) ProtoMessage() {}
 
 func (x *StreamResultsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_v1_runtime_proto_msgTypes[22]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1502,7 +1586,7 @@ func (x *StreamResultsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamResultsRequest.ProtoReflect.Descriptor instead.
 func (*StreamResultsRequest) Descriptor() ([]byte, []int) {
-	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{22}
+	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{23}
 }
 
 type PipelineFrameResult struct {
@@ -1522,7 +1606,7 @@ type PipelineFrameResult struct {
 
 func (x *PipelineFrameResult) Reset() {
 	*x = PipelineFrameResult{}
-	mi := &file_runtime_v1_runtime_proto_msgTypes[23]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1534,7 +1618,7 @@ func (x *PipelineFrameResult) String() string {
 func (*PipelineFrameResult) ProtoMessage() {}
 
 func (x *PipelineFrameResult) ProtoReflect() protoreflect.Message {
-	mi := &file_runtime_v1_runtime_proto_msgTypes[23]
+	mi := &file_runtime_v1_runtime_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1547,7 +1631,7 @@ func (x *PipelineFrameResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PipelineFrameResult.ProtoReflect.Descriptor instead.
 func (*PipelineFrameResult) Descriptor() ([]byte, []int) {
-	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{23}
+	return file_runtime_v1_runtime_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *PipelineFrameResult) GetTaskId() string {
@@ -1626,7 +1710,12 @@ const file_runtime_v1_runtime_proto_rawDesc = "" +
 	"\x06roi_id\x18\x01 \x01(\tR\x05roiId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x19\n" +
 	"\broi_type\x18\x03 \x01(\tR\aroiType\x126\n" +
-	"\x06points\x18\x04 \x03(\v2\x1e.aegis.runtime.v1.RuntimePointR\x06points\"\x85\x03\n" +
+	"\x06points\x18\x04 \x03(\v2\x1e.aegis.runtime.v1.RuntimePointR\x06points\"U\n" +
+	"\rGeometryPoint\x12\f\n" +
+	"\x01x\x18\x01 \x01(\x02R\x01x\x12\f\n" +
+	"\x01y\x18\x02 \x01(\x02R\x01y\x12\x14\n" +
+	"\x05score\x18\x03 \x01(\x02R\x05score\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\"\xe3\x03\n" +
 	"\x10RuntimeDetection\x12\x12\n" +
 	"\x04bbox\x18\x01 \x03(\x02R\x04bbox\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x1e\n" +
@@ -1640,7 +1729,10 @@ const file_runtime_v1_runtime_proto_rawDesc = "" +
 	"attributes\x18\x06 \x03(\v22.aegis.runtime.v1.RuntimeDetection.AttributesEntryR\n" +
 	"attributes\x12(\n" +
 	"\x10pipeline_node_id\x18\a \x01(\tR\x0epipelineNodeId\x12.\n" +
-	"\x13operator_version_id\x18\b \x01(\tR\x11operatorVersionId\x1a=\n" +
+	"\x13operator_version_id\x18\b \x01(\tR\x11operatorVersionId\x12#\n" +
+	"\rgeometry_type\x18\t \x01(\tR\fgeometryType\x127\n" +
+	"\x06points\x18\n" +
+	" \x03(\v2\x1f.aegis.runtime.v1.GeometryPointR\x06points\x1a=\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb0\x02\n" +
@@ -1776,65 +1868,67 @@ func file_runtime_v1_runtime_proto_rawDescGZIP() []byte {
 	return file_runtime_v1_runtime_proto_rawDescData
 }
 
-var file_runtime_v1_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_runtime_v1_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_runtime_v1_runtime_proto_goTypes = []any{
 	(*RuntimePoint)(nil),           // 0: aegis.runtime.v1.RuntimePoint
 	(*RuntimeROI)(nil),             // 1: aegis.runtime.v1.RuntimeROI
-	(*RuntimeDetection)(nil),       // 2: aegis.runtime.v1.RuntimeDetection
-	(*RuntimeHardwareProfile)(nil), // 3: aegis.runtime.v1.RuntimeHardwareProfile
-	(*RuntimeOperatorInfo)(nil),    // 4: aegis.runtime.v1.RuntimeOperatorInfo
-	(*RuntimeDAGNode)(nil),         // 5: aegis.runtime.v1.RuntimeDAGNode
-	(*RuntimeDAGEdge)(nil),         // 6: aegis.runtime.v1.RuntimeDAGEdge
-	(*RuntimePipelineDAG)(nil),     // 7: aegis.runtime.v1.RuntimePipelineDAG
-	(*HealthRequest)(nil),          // 8: aegis.runtime.v1.HealthRequest
-	(*HealthResponse)(nil),         // 9: aegis.runtime.v1.HealthResponse
-	(*LoadOperatorRequest)(nil),    // 10: aegis.runtime.v1.LoadOperatorRequest
-	(*LoadOperatorResponse)(nil),   // 11: aegis.runtime.v1.LoadOperatorResponse
-	(*UnloadOperatorRequest)(nil),  // 12: aegis.runtime.v1.UnloadOperatorRequest
-	(*UnloadOperatorResponse)(nil), // 13: aegis.runtime.v1.UnloadOperatorResponse
-	(*ListOperatorsRequest)(nil),   // 14: aegis.runtime.v1.ListOperatorsRequest
-	(*ListOperatorsResponse)(nil),  // 15: aegis.runtime.v1.ListOperatorsResponse
-	(*UpsertPipelineRequest)(nil),  // 16: aegis.runtime.v1.UpsertPipelineRequest
-	(*UpsertPipelineResponse)(nil), // 17: aegis.runtime.v1.UpsertPipelineResponse
-	(*RemovePipelineRequest)(nil),  // 18: aegis.runtime.v1.RemovePipelineRequest
-	(*RemovePipelineResponse)(nil), // 19: aegis.runtime.v1.RemovePipelineResponse
-	(*RenewLeaseRequest)(nil),      // 20: aegis.runtime.v1.RenewLeaseRequest
-	(*RenewLeaseResponse)(nil),     // 21: aegis.runtime.v1.RenewLeaseResponse
-	(*StreamResultsRequest)(nil),   // 22: aegis.runtime.v1.StreamResultsRequest
-	(*PipelineFrameResult)(nil),    // 23: aegis.runtime.v1.PipelineFrameResult
-	nil,                            // 24: aegis.runtime.v1.RuntimeDetection.AttributesEntry
+	(*GeometryPoint)(nil),          // 2: aegis.runtime.v1.GeometryPoint
+	(*RuntimeDetection)(nil),       // 3: aegis.runtime.v1.RuntimeDetection
+	(*RuntimeHardwareProfile)(nil), // 4: aegis.runtime.v1.RuntimeHardwareProfile
+	(*RuntimeOperatorInfo)(nil),    // 5: aegis.runtime.v1.RuntimeOperatorInfo
+	(*RuntimeDAGNode)(nil),         // 6: aegis.runtime.v1.RuntimeDAGNode
+	(*RuntimeDAGEdge)(nil),         // 7: aegis.runtime.v1.RuntimeDAGEdge
+	(*RuntimePipelineDAG)(nil),     // 8: aegis.runtime.v1.RuntimePipelineDAG
+	(*HealthRequest)(nil),          // 9: aegis.runtime.v1.HealthRequest
+	(*HealthResponse)(nil),         // 10: aegis.runtime.v1.HealthResponse
+	(*LoadOperatorRequest)(nil),    // 11: aegis.runtime.v1.LoadOperatorRequest
+	(*LoadOperatorResponse)(nil),   // 12: aegis.runtime.v1.LoadOperatorResponse
+	(*UnloadOperatorRequest)(nil),  // 13: aegis.runtime.v1.UnloadOperatorRequest
+	(*UnloadOperatorResponse)(nil), // 14: aegis.runtime.v1.UnloadOperatorResponse
+	(*ListOperatorsRequest)(nil),   // 15: aegis.runtime.v1.ListOperatorsRequest
+	(*ListOperatorsResponse)(nil),  // 16: aegis.runtime.v1.ListOperatorsResponse
+	(*UpsertPipelineRequest)(nil),  // 17: aegis.runtime.v1.UpsertPipelineRequest
+	(*UpsertPipelineResponse)(nil), // 18: aegis.runtime.v1.UpsertPipelineResponse
+	(*RemovePipelineRequest)(nil),  // 19: aegis.runtime.v1.RemovePipelineRequest
+	(*RemovePipelineResponse)(nil), // 20: aegis.runtime.v1.RemovePipelineResponse
+	(*RenewLeaseRequest)(nil),      // 21: aegis.runtime.v1.RenewLeaseRequest
+	(*RenewLeaseResponse)(nil),     // 22: aegis.runtime.v1.RenewLeaseResponse
+	(*StreamResultsRequest)(nil),   // 23: aegis.runtime.v1.StreamResultsRequest
+	(*PipelineFrameResult)(nil),    // 24: aegis.runtime.v1.PipelineFrameResult
+	nil,                            // 25: aegis.runtime.v1.RuntimeDetection.AttributesEntry
 }
 var file_runtime_v1_runtime_proto_depIdxs = []int32{
 	0,  // 0: aegis.runtime.v1.RuntimeROI.points:type_name -> aegis.runtime.v1.RuntimePoint
-	24, // 1: aegis.runtime.v1.RuntimeDetection.attributes:type_name -> aegis.runtime.v1.RuntimeDetection.AttributesEntry
-	1,  // 2: aegis.runtime.v1.RuntimePipelineDAG.rois:type_name -> aegis.runtime.v1.RuntimeROI
-	5,  // 3: aegis.runtime.v1.RuntimePipelineDAG.nodes:type_name -> aegis.runtime.v1.RuntimeDAGNode
-	6,  // 4: aegis.runtime.v1.RuntimePipelineDAG.edges:type_name -> aegis.runtime.v1.RuntimeDAGEdge
-	3,  // 5: aegis.runtime.v1.HealthResponse.hardware:type_name -> aegis.runtime.v1.RuntimeHardwareProfile
-	4,  // 6: aegis.runtime.v1.ListOperatorsResponse.operators:type_name -> aegis.runtime.v1.RuntimeOperatorInfo
-	7,  // 7: aegis.runtime.v1.UpsertPipelineRequest.dag:type_name -> aegis.runtime.v1.RuntimePipelineDAG
-	2,  // 8: aegis.runtime.v1.PipelineFrameResult.detections:type_name -> aegis.runtime.v1.RuntimeDetection
-	8,  // 9: aegis.runtime.v1.UnifiedOperatorRuntime.Health:input_type -> aegis.runtime.v1.HealthRequest
-	10, // 10: aegis.runtime.v1.UnifiedOperatorRuntime.LoadOperator:input_type -> aegis.runtime.v1.LoadOperatorRequest
-	12, // 11: aegis.runtime.v1.UnifiedOperatorRuntime.UnloadOperator:input_type -> aegis.runtime.v1.UnloadOperatorRequest
-	14, // 12: aegis.runtime.v1.UnifiedOperatorRuntime.ListOperators:input_type -> aegis.runtime.v1.ListOperatorsRequest
-	16, // 13: aegis.runtime.v1.UnifiedOperatorRuntime.UpsertPipeline:input_type -> aegis.runtime.v1.UpsertPipelineRequest
-	18, // 14: aegis.runtime.v1.UnifiedOperatorRuntime.RemovePipeline:input_type -> aegis.runtime.v1.RemovePipelineRequest
-	20, // 15: aegis.runtime.v1.UnifiedOperatorRuntime.RenewLease:input_type -> aegis.runtime.v1.RenewLeaseRequest
-	22, // 16: aegis.runtime.v1.UnifiedOperatorRuntime.StreamResults:input_type -> aegis.runtime.v1.StreamResultsRequest
-	9,  // 17: aegis.runtime.v1.UnifiedOperatorRuntime.Health:output_type -> aegis.runtime.v1.HealthResponse
-	11, // 18: aegis.runtime.v1.UnifiedOperatorRuntime.LoadOperator:output_type -> aegis.runtime.v1.LoadOperatorResponse
-	13, // 19: aegis.runtime.v1.UnifiedOperatorRuntime.UnloadOperator:output_type -> aegis.runtime.v1.UnloadOperatorResponse
-	15, // 20: aegis.runtime.v1.UnifiedOperatorRuntime.ListOperators:output_type -> aegis.runtime.v1.ListOperatorsResponse
-	17, // 21: aegis.runtime.v1.UnifiedOperatorRuntime.UpsertPipeline:output_type -> aegis.runtime.v1.UpsertPipelineResponse
-	19, // 22: aegis.runtime.v1.UnifiedOperatorRuntime.RemovePipeline:output_type -> aegis.runtime.v1.RemovePipelineResponse
-	21, // 23: aegis.runtime.v1.UnifiedOperatorRuntime.RenewLease:output_type -> aegis.runtime.v1.RenewLeaseResponse
-	23, // 24: aegis.runtime.v1.UnifiedOperatorRuntime.StreamResults:output_type -> aegis.runtime.v1.PipelineFrameResult
-	17, // [17:25] is the sub-list for method output_type
-	9,  // [9:17] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	25, // 1: aegis.runtime.v1.RuntimeDetection.attributes:type_name -> aegis.runtime.v1.RuntimeDetection.AttributesEntry
+	2,  // 2: aegis.runtime.v1.RuntimeDetection.points:type_name -> aegis.runtime.v1.GeometryPoint
+	1,  // 3: aegis.runtime.v1.RuntimePipelineDAG.rois:type_name -> aegis.runtime.v1.RuntimeROI
+	6,  // 4: aegis.runtime.v1.RuntimePipelineDAG.nodes:type_name -> aegis.runtime.v1.RuntimeDAGNode
+	7,  // 5: aegis.runtime.v1.RuntimePipelineDAG.edges:type_name -> aegis.runtime.v1.RuntimeDAGEdge
+	4,  // 6: aegis.runtime.v1.HealthResponse.hardware:type_name -> aegis.runtime.v1.RuntimeHardwareProfile
+	5,  // 7: aegis.runtime.v1.ListOperatorsResponse.operators:type_name -> aegis.runtime.v1.RuntimeOperatorInfo
+	8,  // 8: aegis.runtime.v1.UpsertPipelineRequest.dag:type_name -> aegis.runtime.v1.RuntimePipelineDAG
+	3,  // 9: aegis.runtime.v1.PipelineFrameResult.detections:type_name -> aegis.runtime.v1.RuntimeDetection
+	9,  // 10: aegis.runtime.v1.UnifiedOperatorRuntime.Health:input_type -> aegis.runtime.v1.HealthRequest
+	11, // 11: aegis.runtime.v1.UnifiedOperatorRuntime.LoadOperator:input_type -> aegis.runtime.v1.LoadOperatorRequest
+	13, // 12: aegis.runtime.v1.UnifiedOperatorRuntime.UnloadOperator:input_type -> aegis.runtime.v1.UnloadOperatorRequest
+	15, // 13: aegis.runtime.v1.UnifiedOperatorRuntime.ListOperators:input_type -> aegis.runtime.v1.ListOperatorsRequest
+	17, // 14: aegis.runtime.v1.UnifiedOperatorRuntime.UpsertPipeline:input_type -> aegis.runtime.v1.UpsertPipelineRequest
+	19, // 15: aegis.runtime.v1.UnifiedOperatorRuntime.RemovePipeline:input_type -> aegis.runtime.v1.RemovePipelineRequest
+	21, // 16: aegis.runtime.v1.UnifiedOperatorRuntime.RenewLease:input_type -> aegis.runtime.v1.RenewLeaseRequest
+	23, // 17: aegis.runtime.v1.UnifiedOperatorRuntime.StreamResults:input_type -> aegis.runtime.v1.StreamResultsRequest
+	10, // 18: aegis.runtime.v1.UnifiedOperatorRuntime.Health:output_type -> aegis.runtime.v1.HealthResponse
+	12, // 19: aegis.runtime.v1.UnifiedOperatorRuntime.LoadOperator:output_type -> aegis.runtime.v1.LoadOperatorResponse
+	14, // 20: aegis.runtime.v1.UnifiedOperatorRuntime.UnloadOperator:output_type -> aegis.runtime.v1.UnloadOperatorResponse
+	16, // 21: aegis.runtime.v1.UnifiedOperatorRuntime.ListOperators:output_type -> aegis.runtime.v1.ListOperatorsResponse
+	18, // 22: aegis.runtime.v1.UnifiedOperatorRuntime.UpsertPipeline:output_type -> aegis.runtime.v1.UpsertPipelineResponse
+	20, // 23: aegis.runtime.v1.UnifiedOperatorRuntime.RemovePipeline:output_type -> aegis.runtime.v1.RemovePipelineResponse
+	22, // 24: aegis.runtime.v1.UnifiedOperatorRuntime.RenewLease:output_type -> aegis.runtime.v1.RenewLeaseResponse
+	24, // 25: aegis.runtime.v1.UnifiedOperatorRuntime.StreamResults:output_type -> aegis.runtime.v1.PipelineFrameResult
+	18, // [18:26] is the sub-list for method output_type
+	10, // [10:18] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_runtime_v1_runtime_proto_init() }
@@ -1848,7 +1942,7 @@ func file_runtime_v1_runtime_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_runtime_v1_runtime_proto_rawDesc), len(file_runtime_v1_runtime_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   25,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

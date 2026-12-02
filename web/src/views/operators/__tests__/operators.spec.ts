@@ -2,6 +2,17 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 import ElementPlus from "element-plus";
 
+if (typeof globalThis.ResizeObserver === "undefined") {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as any;
+}
+if (typeof SVGElement !== "undefined" && !(SVGElement.prototype as any).getBBox) {
+  (SVGElement.prototype as any).getBBox = () => ({ x: 0, y: 0, width: 100, height: 40 });
+}
+
 const zhDict: Record<string, string> = {
   "aegis.enums.operatorRole.base_ai": "基础算法",
   "aegis.enums.operatorRole.task_ai": "专项识别",

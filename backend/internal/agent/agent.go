@@ -528,6 +528,18 @@ func runtimeResultToAgentFrame(res *runtimev1.PipelineFrameResult) *agentv1.Dete
 		for k, v := range d.GetAttributes() {
 			attrs[k] = v
 		}
+		var pts []*agentv1.GeometryPoint
+		if len(d.GetPoints()) > 0 {
+			pts = make([]*agentv1.GeometryPoint, 0, len(d.GetPoints()))
+			for _, p := range d.GetPoints() {
+				pts = append(pts, &agentv1.GeometryPoint{
+					X:     p.GetX(),
+					Y:     p.GetY(),
+					Score: p.GetScore(),
+					Name:  p.GetName(),
+				})
+			}
+		}
 		dets = append(dets, &agentv1.Detection{
 			Bbox:              append([]float32(nil), d.GetBbox()...),
 			Label:             d.GetLabel(),
@@ -537,6 +549,8 @@ func runtimeResultToAgentFrame(res *runtimev1.PipelineFrameResult) *agentv1.Dete
 			Attributes:        attrs,
 			PipelineNodeId:    d.GetPipelineNodeId(),
 			OperatorVersionId: d.GetOperatorVersionId(),
+			GeometryType:      d.GetGeometryType(),
+			Points:            pts,
 		})
 	}
 	return &agentv1.DetectionFrame{
