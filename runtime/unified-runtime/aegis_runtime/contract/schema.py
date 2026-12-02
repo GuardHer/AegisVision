@@ -35,12 +35,13 @@ class PortDef:
     labels: tuple[str, ...] = ()
     required: bool = True
 
-    def to_manifest_dict(self) -> dict[str, Any]:
+    def to_manifest_dict(self, *, is_output: bool = False) -> dict[str, Any]:
         out: dict[str, Any] = {
             "name": self.name,
             "type": self.port_type,
-            "required": self.required,
         }
+        if not is_output and not self.required:
+            out["required"] = False
         if self.labels:
             out["labels"] = list(self.labels)
         return out
@@ -93,9 +94,11 @@ def param(
     """为 ``@dataclass`` 参数字段附加前端表单元数据。"""
     meta: dict[str, Any] = {
         "label": label,
-        "merge_strategy": merge_strategy,
-        "group": group,
     }
+    if merge_strategy and merge_strategy != "override":
+        meta["merge_strategy"] = merge_strategy
+    if group and group != "basic":
+        meta["group"] = group
     if label_en:
         meta["label_en"] = label_en
     if description:
@@ -136,13 +139,13 @@ class OperatorSpecMeta:
 def operator_spec(
     *,
     operator_key: str,
-    version: str = "v1.0.0",
+    version: str = "1.0.0",
     role: str = "base_ai",
     name: str,
     description: str = "",
     category: str = "",
-    arch: str = "amd64",
-    accelerator: str = "cpu",
+    arch: str = "any",
+    accelerator: str = "any",
     runtime_api_version: str = "1.0",
     base_vram_mb: int = 0,
     per_stream_vram_mb: int = 0,
@@ -210,8 +213,9 @@ def _extract_params_schema(params_model: type[Any] | None) -> list[dict[str, Any
                 "label": meta.get("label") or f.name,
                 "type": ptype,
                 "default": default_val,
-                "merge_strategy": meta.get("merge_strategy", "override"),
             }
+            if meta.get("merge_strategy") and meta["merge_strategy"] != "override":
+                item["merge_strategy"] = meta["merge_strategy"]
             for opt_key in ("label_en", "description", "min", "max", "step", "unit", "options", "group"):
                 if opt_key in meta:
                     item[opt_key] = meta[opt_key]
@@ -230,8 +234,9 @@ def _extract_params_schema(params_model: type[Any] | None) -> list[dict[str, Any
                 "label": getattr(field_info, "title", None) or extra.get("label") or fname,
                 "type": ptype,
                 "default": default_val,
-                "merge_strategy": extra.get("merge_strategy", "override"),
             }
+            if extra.get("merge_strategy") and extra["merge_strategy"] != "override":
+                item["merge_strategy"] = extra["merge_strategy"]
             if getattr(field_info, "description", None):
                 item["description"] = field_info.description
             for meta_obj in getattr(field_info, "metadata", ()):
@@ -254,32 +259,42 @@ def extract_manifest_dict(op_cls: type[Any], entrypoint: str) -> dict[str, Any]:
     if meta is None:
         raise ValueError(f"{op_cls.__name__} is not decorated with @operator_spec")
 
+    resources: dict[str, int] = {}
+    if meta.base_vram_mb:
+        resources["base_vram_mb"] = meta.base_vram_mb
+    if meta.per_stream_vram_mb:
+        resources["per_stream_vram_mb"] = meta.per_stream_vram_mb
+    if meta.base_ram_mb:
+        resources["base_ram_mb"] = meta.base_ram_mb
+
     data: dict[str, Any] = {
-        "schema_version": "1.0",
         "operator_key": meta.operator_key,
-        "version": meta.version,
+        "version": meta.version.lstrip("vV") if meta.version else "1.0.0",
         "role": meta.role,
         "name": meta.name,
-        "description": meta.description,
-        "arch": meta.arch,
-        "accelerator": meta.accelerator,
-        "runtime_api_version": meta.runtime_api_version,
-        "entrypoint": entrypoint,
-        "resources": {
-            "base_vram_mb": meta.base_vram_mb,
-            "per_stream_vram_mb": meta.per_stream_vram_mb,
-            "base_ram_mb": meta.base_ram_mb,
-        },
-        "io_spec": {
-            "inputs": [p.to_manifest_dict() for p in meta.inputs],
-            "outputs": [p.to_manifest_dict() for p in meta.outputs],
-        },
-        "params_schema": _extract_params_schema(meta.params_model),
     }
+    if meta.description:
+        data["description"] = meta.description
     if meta.category:
         data["category"] = meta.category
+    if meta.arch and meta.arch != "any":
+        data["arch"] = meta.arch
+    if meta.accelerator and meta.accelerator != "any":
+        data["accelerator"] = meta.accelerator
+    if meta.runtime_api_version and meta.runtime_api_version != "1.0":
+        data["runtime_api_version"] = meta.runtime_api_version
+    data["entrypoint"] = entrypoint
     if meta.depends_on:
         data["depends_on"] = list(meta.depends_on)
+    if resources:
+        data["resources"] = resources
+    data["io_spec"] = {
+        "inputs": [p.to_manifest_dict(is_output=False) for p in meta.inputs],
+        "outputs": [p.to_manifest_dict(is_output=True) for p in meta.outputs],
+    }
+    params = _extract_params_schema(meta.params_model)
+    if params:
+        data["params_schema"] = params
 
     # Validate against canonical manifest parser before returning
     parse_manifest_dict(data)
