@@ -23,19 +23,31 @@ EXPECTED_OPERATORS = [
 ]
 
 
+def _op_dir(op_key: str) -> Path:
+    for sub in ("base", "task", "logic", ""):
+        cand = BUILTIN_ROOT / sub / op_key if sub else BUILTIN_ROOT / op_key
+        if (cand / "operator.yaml").is_file():
+            return cand
+    raise FileNotFoundError(f"operator not found under {BUILTIN_ROOT}: {op_key}")
+
+
 def _load_entrypoint_cls(op_dir: Path, entrypoint: str):
+    import sys
+
     mod_rel, cls_name = entrypoint.split(":", 1)
     py_path = op_dir / (mod_rel.replace(".", "/") + ".py")
-    spec = importlib.util.spec_from_file_location(f"test_builtin_{op_dir.name}", py_path)
+    mod_name = f"test_builtin_{op_dir.name}"
+    spec = importlib.util.spec_from_file_location(mod_name, py_path)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = mod
     spec.loader.exec_module(mod)
     return getattr(mod, cls_name)
 
 
 def test_all_builtin_operators_pass_manifest_validation_and_pack(tmp_path: Path) -> None:
     for op_key, expected_role in EXPECTED_OPERATORS:
-        op_dir = BUILTIN_ROOT / op_key
+        op_dir = _op_dir(op_key)
         manifest = validate_operator_dir(op_dir)
         assert manifest.operator_key == op_key
         assert manifest.role == expected_role
@@ -53,7 +65,7 @@ def test_person_det_feeds_helmet_smoking_and_vehicle_distance(tmp_path: Path) ->
     frame = Frame(image=None, width=1280, height=720, timestamp_ms=1700000000000, frame_index=1)
     ctx = FrameContext(camera_id="cam-1", task_id="task-1", frame=frame)
 
-    person_dir = BUILTIN_ROOT / "person_det"
+    person_dir = _op_dir("person_det")
     person_manifest = validate_operator_dir(person_dir)
     person_op = _load_entrypoint_cls(person_dir, person_manifest.entrypoint)()
     person_op.load(
@@ -69,7 +81,7 @@ def test_person_det_feeds_helmet_smoking_and_vehicle_distance(tmp_path: Path) ->
     assert persons[0].label == "person"
     assert persons[0].track_id != ""
 
-    helmet_dir = BUILTIN_ROOT / "helmet_cls"
+    helmet_dir = _op_dir("helmet_cls")
     helmet_manifest = validate_operator_dir(helmet_dir)
     helmet_op = _load_entrypoint_cls(helmet_dir, helmet_manifest.entrypoint)()
     helmet_op.load(
@@ -84,7 +96,7 @@ def test_person_det_feeds_helmet_smoking_and_vehicle_distance(tmp_path: Path) ->
     assert helmet_out["detections"][0].label in {"helmet", "no_helmet"}
     assert helmet_out["detections"][0].track_id == persons[0].track_id
 
-    smoking_dir = BUILTIN_ROOT / "smoking_cls"
+    smoking_dir = _op_dir("smoking_cls")
     smoking_manifest = validate_operator_dir(smoking_dir)
     smoking_op = _load_entrypoint_cls(smoking_dir, smoking_manifest.entrypoint)()
     smoking_op.load(
@@ -99,7 +111,7 @@ def test_person_det_feeds_helmet_smoking_and_vehicle_distance(tmp_path: Path) ->
     assert smoking_out["detections"][0].label == "smoking"
     assert smoking_out["detections"][0].is_abnormal is True
 
-    vehicle_dir = BUILTIN_ROOT / "vehicle_det"
+    vehicle_dir = _op_dir("vehicle_det")
     vehicle_manifest = validate_operator_dir(vehicle_dir)
     vehicle_op = _load_entrypoint_cls(vehicle_dir, vehicle_manifest.entrypoint)()
     vehicle_op.load(
@@ -113,7 +125,7 @@ def test_person_det_feeds_helmet_smoking_and_vehicle_distance(tmp_path: Path) ->
     assert len(vehicles) >= 1
     assert vehicles[0].label == "forklift"
 
-    dist_dir = BUILTIN_ROOT / "person_vehicle_dist"
+    dist_dir = _op_dir("person_vehicle_dist")
     dist_manifest = validate_operator_dir(dist_dir)
     dist_op = _load_entrypoint_cls(dist_dir, dist_manifest.entrypoint)()
     dist_op.init("cam-1", NodeConfig("cam-1", "n_dist", params={"min_distance_norm": 0.5}))

@@ -21,6 +21,14 @@ from aegis_runtime.pb import runtime_pb2, runtime_pb2_grpc
 BUILTIN_ROOT = Path(__file__).resolve().parents[2] / "operators" / "operators"
 
 
+def _op_dir(op_key: str) -> Path:
+    for sub in ("base", "task", "logic", ""):
+        cand = BUILTIN_ROOT / sub / op_key if sub else BUILTIN_ROOT / op_key
+        if (cand / "operator.yaml").is_file():
+            return cand
+    raise FileNotFoundError(f"operator not found under {BUILTIN_ROOT}: {op_key}")
+
+
 class CountingFrameSource(FrameSource):
     def __init__(self, width: int = 1280, height: int = 720) -> None:
         self._width = width
@@ -107,8 +115,8 @@ def test_shared_base_operator_runs_once_per_frame_with_branch_filter_and_throttl
     person_pkg = _make_counting_person_op(tmp_path / "person_det")
     pool = OperatorPool(work_root=tmp_path / "work", device="cpu")
     person_entry = pool.load_operator("ver-person", person_pkg)
-    pool.load_operator("ver-helmet", BUILTIN_ROOT / "helmet_cls")
-    pool.load_operator("ver-smoking", BUILTIN_ROOT / "smoking_cls")
+    pool.load_operator("ver-helmet", _op_dir("helmet_cls"))
+    pool.load_operator("ver-smoking", _op_dir("smoking_cls"))
 
     bus = ResultBus(max_queue_size=64, heartbeat_interval_s=0.5)
     streams = StreamPool(source_factory=lambda u, p: CountingFrameSource(), poll_interval_s=0.005)
@@ -196,8 +204,8 @@ def test_two_cameras_share_one_ai_operator_with_different_params_and_zero_downti
     person_pkg = _make_counting_person_op(tmp_path / "person_det")
     pool = OperatorPool(work_root=tmp_path / "work", device="cpu")
     pool.load_operator("ver-person", person_pkg)
-    pool.load_operator("ver-helmet", BUILTIN_ROOT / "helmet_cls")
-    pool.load_operator("ver-smoking", BUILTIN_ROOT / "smoking_cls")
+    pool.load_operator("ver-helmet", _op_dir("helmet_cls"))
+    pool.load_operator("ver-smoking", _op_dir("smoking_cls"))
 
     sources: dict[str, CountingFrameSource] = {}
 
@@ -293,7 +301,7 @@ def test_two_cameras_share_one_ai_operator_with_different_params_and_zero_downti
 
 def test_lease_watchdog_revokes_expired_pipeline_and_releases_refs(tmp_path: Path) -> None:
     pool = OperatorPool(work_root=tmp_path / "work", device="cpu")
-    pool.load_operator("ver-person", BUILTIN_ROOT / "person_det")
+    pool.load_operator("ver-person", _op_dir("person_det"))
     bus = ResultBus(max_queue_size=32, heartbeat_interval_s=0.5)
     streams = StreamPool(source_factory=lambda u, p: CountingFrameSource(), poll_interval_s=0.01)
     mgr = CameraPipelineManager(
@@ -353,7 +361,7 @@ def test_grpc_server_load_upsert_stream_unload_roundtrip(tmp_path: Path) -> None
             r1 = stub.LoadOperator(
                 runtime_pb2.LoadOperatorRequest(
                     operator_version_id="ver-person",
-                    package_dir=str(BUILTIN_ROOT / "person_det"),
+                    package_dir=str(_op_dir("person_det")),
                 )
             )
             assert r1.accepted is True
@@ -361,7 +369,7 @@ def test_grpc_server_load_upsert_stream_unload_roundtrip(tmp_path: Path) -> None
             r2 = stub.LoadOperator(
                 runtime_pb2.LoadOperatorRequest(
                     operator_version_id="ver-helmet",
-                    package_dir=str(BUILTIN_ROOT / "helmet_cls"),
+                    package_dir=str(_op_dir("helmet_cls")),
                 )
             )
             assert r2.accepted is True
