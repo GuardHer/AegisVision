@@ -2,7 +2,6 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import {
-  Handle,
   MarkerType,
   Position,
   VueFlow,
@@ -213,29 +212,31 @@ const flowNodes = computed<Node[]>(() =>
   props.nodes.map((n, idx) => {
     const op = operatorMap.value.get(n.operator_key);
     const role = op?.role ?? "task_ai";
-    const posX = typeof n.position_x === "number" ? n.position_x : 60 + (idx % 3) * 380;
-    const posY = typeof n.position_y === "number" ? n.position_y : 80 + Math.floor(idx / 3) * 165;
-    const inNames = (op?.io_spec?.inputs ?? [])
-      .filter(p => p.type !== "image")
-      .map(p => p.name);
-    const outNames = (op?.io_spec?.outputs ?? []).map(p => p.name);
+    const borderColor = roleColors[role] || "#475569";
+    const posX = typeof n.position_x === "number" ? n.position_x : 60 + (idx % 3) * 320;
+    const posY = typeof n.position_y === "number" ? n.position_y : 80 + Math.floor(idx / 3) * 145;
+    const star = n.emit_output ? " ★" : "";
+    const ver = n.operator_version || activeVersionLabel(n.operator_key);
+    const verText = ver ? ` (${ver})` : "";
     return {
       id: n.alias,
-      type: "opNode",
+      type: "default",
+      sourcePosition: Position.Right,
+      targetPosition: Position.Left,
       position: { x: posX, y: posY },
       selected: selectedAlias.value === n.alias,
       data: {
-        alias: n.alias,
-        operator_key: n.operator_key,
-        name: op?.name || n.operator_key || n.alias,
-        role,
-        roleColor: roleColors[role] || "#475569",
-        roleTitle: formatOperatorRole(role, t),
-        version: n.operator_version || activeVersionLabel(n.operator_key),
-        emit_output: n.emit_output,
-        hasInputs: role !== "base_ai",
-        portsSummary: `${inNames.length ? inNames.join(",") : "frame"} → ${outNames.length ? outNames.join(",") : "detections"}`,
-        selected: selectedAlias.value === n.alias
+        label: `${op?.name || n.operator_key || n.alias}${star}\n[${n.alias}]${verText}`,
+        role
+      },
+      style: {
+        border: `2px solid ${selectedAlias.value === n.alias ? "#0ea5e9" : borderColor}`,
+        borderRadius: "8px",
+        padding: "8px 10px",
+        background: "#ffffff",
+        fontSize: "12px",
+        whiteSpace: "pre-line",
+        minWidth: "160px"
       }
     };
   })
@@ -647,72 +648,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
       @pane-click="closeRightPanel"
       @node-drag-stop="onNodeDragStop"
     >
-      <template #node-opNode="{ data }">
-        <div class="group relative flex items-center">
-          <div
-            class="rounded-lg bg-white dark:bg-neutral-900 shadow-sm min-w-[205px] max-w-[240px] border-2"
-            :style="{ borderColor: data.selected ? '#0ea5e9' : data.roleColor }"
-          >
-            <Handle v-if="data.hasInputs" type="target" :position="Position.Left" />
-
-            <!-- Colored Header -->
-            <div
-              class="px-2.5 py-1.5 rounded-t-md text-xs font-medium text-white flex items-center justify-between gap-2"
-              :style="{ backgroundColor: data.roleColor }"
-            >
-              <span class="truncate">{{ data.roleTitle }}</span>
-              <div class="flex items-center gap-1 shrink-0">
-                <span v-if="data.version" class="px-1 rounded bg-black/20 text-[10px] font-mono">
-                  {{ data.version }}
-                </span>
-                <button
-                  type="button"
-                  class="opacity-0 group-hover:opacity-100 px-1 text-white bg-transparent border-0 cursor-pointer transition"
-                  :title="t('aegis.pipeline.duplicateNode')"
-                  @click.stop="duplicateNodeByAlias(data.alias)"
-                >
-                  ⧉
-                </button>
-                <button
-                  type="button"
-                  class="opacity-0 group-hover:opacity-100 px-1 text-white bg-transparent border-0 cursor-pointer transition"
-                  :title="t('aegis.common.delete')"
-                  @click.stop="removeNodeByAlias(data.alias)"
-                >
-                  ×
-                </button>
-              </div>
-            </div>
-
-            <!-- Node Content -->
-            <div class="px-3 py-2 space-y-1">
-              <div class="text-xs font-semibold text-gray-800 dark:text-gray-100 truncate">
-                {{ data.name }}
-              </div>
-              <div class="text-[11px] font-mono text-gray-400 truncate">{{ data.portsSummary }}</div>
-              <div class="flex items-center justify-between gap-1 pt-0.5">
-                <span class="text-[11px] font-mono text-gray-400 truncate">{{ data.alias }}</span>
-                <el-tag v-if="data.emit_output" size="small" type="warning" effect="light">
-                  {{ t("aegis.operators.emitOutputLabel") }}
-                </el-tag>
-              </div>
-            </div>
-
-            <Handle type="source" :position="Position.Right" />
-          </div>
-
-          <!-- n8n-style Right "+" Append Downstream Button -->
-          <button
-            type="button"
-            class="ml-2 w-6 h-6 rounded-full border border-gray-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-gray-600 dark:text-gray-200 hover:border-blue-500 hover:text-blue-500 flex items-center justify-center text-sm shadow-sm shrink-0"
-            :title="t('aegis.operators.addDagNode')"
-            @click.stop="openNodePicker(data.alias)"
-          >
-            +
-          </button>
-        </div>
-      </template>
-
       <Background />
       <Controls position="bottom-left" />
     </VueFlow>
