@@ -992,67 +992,88 @@ onMounted(fetchOperators);
       </template>
     </el-drawer>
 
-    <!-- Behavior Template Dialog (Vue Flow Visual DAG Builder) -->
+    <!-- Behavior Template Fullscreen Workflow Workbench (n8n / MaxKB style) -->
     <el-dialog
       v-model="tplDialogVisible"
-      :title="editingTplId ? t('aegis.operators.editTemplate') : t('aegis.operators.addTemplate')"
-      width="92vw"
-      top="3vh"
-      style="max-width: 1480px"
+      fullscreen
+      :show-close="false"
+      destroy-on-close
+      :body-style="{ padding: '0', height: 'calc(100vh - 56px)' }"
     >
-      <el-form label-width="115px" size="small">
-        <div class="grid grid-cols-4 gap-x-3">
-          <el-form-item :label="t('aegis.operators.templateKey')" required>
-            <el-input v-model="tplForm.template_key" :disabled="Boolean(editingTplId)" placeholder="e.g. no_helmet" />
-          </el-form-item>
-          <el-form-item :label="t('aegis.operators.templateName')" required>
-            <el-input v-model="tplForm.name" placeholder="e.g. 未佩戴安全帽检测" />
-          </el-form-item>
-          <el-form-item :label="t('aegis.operators.defaultRuleMode')">
-            <el-select v-model="tplForm.default_rule_mode" class="w-full">
-              <el-option value="anomaly_detect" :label="formatRuleMode('anomaly_detect', t)" />
-              <el-option value="count_threshold" :label="formatRuleMode('count_threshold', t)" />
-              <el-option value="absence_detect" :label="formatRuleMode('absence_detect', t)" />
-              <el-option value="sop_sequence" :label="formatRuleMode('sop_sequence', t)" />
-            </el-select>
-          </el-form-item>
-          <el-form-item :label="t('aegis.common.description')">
-            <el-input v-model="tplForm.description" />
-          </el-form-item>
-        </div>
-
-        <!-- Visual Vue Flow DAG Pipeline Builder -->
-        <el-form-item :label="t('aegis.operators.dagTemplateJson')" required>
-          <TemplateDagEditor
-            v-model:nodes="tplForm.nodes"
-            v-model:edges="tplForm.edges"
-            :operators="operators"
-            :versions-map="versionsByKey"
-          />
-        </el-form-item>
-
-        <el-form-item :label="t('aegis.operators.alertLabels')">
-          <el-select
-            v-model="tplForm.output_labels"
-            multiple
-            filterable
-            allow-create
-            default-first-option
-            class="w-full"
-          >
-            <el-option
-              v-for="lbl in availableTemplateLabels"
-              :key="lbl"
-              :label="formatBehaviorLabelWithCode(lbl, t)"
-              :value="lbl"
+      <template #header>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <el-button size="small" @click="tplDialogVisible = false">
+              ← {{ t("aegis.common.cancel") }}
+            </el-button>
+            <el-input
+              v-model="tplForm.name"
+              size="small"
+              style="width: 220px"
+              :placeholder="t('aegis.operators.templateName')"
             />
-          </el-select>
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="tplDialogVisible = false">{{ t("aegis.common.cancel") }}</el-button>
-        <el-button type="primary" @click="saveTemplate">{{ t("aegis.common.save") }}</el-button>
+            <el-input
+              v-model="tplForm.template_key"
+              size="small"
+              style="width: 170px"
+              :disabled="Boolean(editingTplId)"
+              :placeholder="t('aegis.operators.templateKey')"
+            />
+            <el-popover placement="bottom-start" :width="420" trigger="click">
+              <template #reference>
+                <el-button size="small" plain>
+                  ⚙ {{ t("aegis.operators.defaultRuleMode") }} / {{ t("aegis.operators.alertLabels") }}
+                </el-button>
+              </template>
+              <el-form label-position="top" size="small">
+                <el-form-item :label="t('aegis.operators.defaultRuleMode')">
+                  <el-select v-model="tplForm.default_rule_mode" class="w-full">
+                    <el-option value="anomaly_detect" :label="formatRuleMode('anomaly_detect', t)" />
+                    <el-option value="count_threshold" :label="formatRuleMode('count_threshold', t)" />
+                    <el-option value="absence_detect" :label="formatRuleMode('absence_detect', t)" />
+                    <el-option value="sop_sequence" :label="formatRuleMode('sop_sequence', t)" />
+                  </el-select>
+                </el-form-item>
+                <el-form-item :label="t('aegis.operators.alertLabels')">
+                  <el-select
+                    v-model="tplForm.output_labels"
+                    multiple
+                    filterable
+                    allow-create
+                    default-first-option
+                    class="w-full"
+                  >
+                    <el-option
+                      v-for="lbl in availableTemplateLabels"
+                      :key="lbl"
+                      :label="formatBehaviorLabelWithCode(lbl, t)"
+                      :value="lbl"
+                    />
+                  </el-select>
+                </el-form-item>
+                <el-form-item :label="t('aegis.common.description')">
+                  <el-input v-model="tplForm.description" type="textarea" :rows="2" />
+                </el-form-item>
+              </el-form>
+            </el-popover>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <el-button size="small" type="primary" @click="saveTemplate">
+              {{ t("aegis.common.save") }}
+            </el-button>
+          </div>
+        </div>
       </template>
+
+      <div class="w-full h-full">
+        <TemplateDagEditor
+          v-model:nodes="tplForm.nodes"
+          v-model:edges="tplForm.edges"
+          :operators="operators"
+          :versions-map="versionsByKey"
+        />
+      </div>
     </el-dialog>
 
     <!-- Rollout Preview & Canary Selection Dialog -->
