@@ -493,6 +493,29 @@ function removeTemplateEdge(idx: number) {
   tplForm.edges.splice(idx, 1);
 }
 
+const versionsByKey = computed<Record<string, OperatorVersionItem[]>>(() => {
+  const out: Record<string, OperatorVersionItem[]> = {};
+  for (const op of operators.value) {
+    out[op.operator_key] = versionsMap[op.id] ?? [];
+  }
+  return out;
+});
+
+async function ensureAllOperatorVersionsLoaded() {
+  const missing = operators.value.filter(op => !versionsMap[op.id]);
+  if (missing.length === 0) return;
+  await Promise.all(
+    missing.map(async op => {
+      try {
+        const res = await listOperatorVersions(op.id);
+        versionsMap[op.id] = res.data ?? [];
+      } catch {
+        versionsMap[op.id] = [];
+      }
+    })
+  );
+}
+
 function openCreateTemplate() {
   editingTplId.value = null;
   Object.assign(tplForm, {
@@ -507,6 +530,7 @@ function openCreateTemplate() {
     enabled: true
   });
   tplDialogVisible.value = true;
+  void ensureAllOperatorVersionsLoaded();
 }
 
 function openEditTemplate(row: BehaviorTemplateItem) {
@@ -518,20 +542,25 @@ function openEditTemplate(row: BehaviorTemplateItem) {
     icon: row.icon,
     default_rule_mode: row.default_rule_mode,
     output_labels: [...(row.output_labels ?? [])],
-    nodes: (row.dag_blueprint?.nodes ?? []).map(n => ({
+    nodes: (row.dag_blueprint?.nodes ?? []).map((n: any) => ({
       alias: n.alias,
       operator_key: n.operator_key,
-      emit_output: Boolean(n.emit_output)
+      operator_version: n.operator_version || undefined,
+      emit_output: Boolean(n.emit_output),
+      position_x: typeof n.position_x === "number" ? n.position_x : undefined,
+      position_y: typeof n.position_y === "number" ? n.position_y : undefined
     })),
-    edges: (row.dag_blueprint?.edges ?? []).map(e => ({
+    edges: (row.dag_blueprint?.edges ?? []).map((e: any) => ({
       from: e.from,
       from_port: e.from_port,
       to: e.to,
-      to_port: e.to_port
+      to_port: e.to_port,
+      filter_labels: Array.isArray(e.filter_labels) && e.filter_labels.length ? [...e.filter_labels] : undefined
     })),
     enabled: row.enabled
   });
   tplDialogVisible.value = true;
+  void ensureAllOperatorVersionsLoaded();
 }
 
 async function saveTemplate() {
@@ -541,10 +570,13 @@ async function saveTemplate() {
   }
   const cleanNodes = tplForm.nodes
     .filter(n => n.alias.trim() && n.operator_key.trim())
-    .map(n => ({
+    .map((n: any) => ({
       alias: n.alias.trim(),
       operator_key: n.operator_key.trim(),
-      emit_output: Boolean(n.emit_output)
+      ...(n.operator_version ? { operator_version: String(n.operator_version).trim() } : {}),
+      emit_output: Boolean(n.emit_output),
+      ...(typeof n.position_x === "number" ? { position_x: Math.round(n.position_x) } : {}),
+      ...(typeof n.position_y === "number" ? { position_y: Math.round(n.position_y) } : {})
     }));
   if (cleanNodes.length === 0) {
     ElMessage.warning(t("aegis.operators.atLeastOneNodeRequired"));
@@ -556,11 +588,12 @@ async function saveTemplate() {
   const aliasSet = new Set(cleanNodes.map(n => n.alias));
   const cleanEdges = tplForm.edges
     .filter(e => aliasSet.has(e.from) && aliasSet.has(e.to) && e.from !== e.to)
-    .map(e => ({
+    .map((e: any) => ({
       from: e.from,
       from_port: e.from_port.trim() || "detections",
       to: e.to,
-      to_port: e.to_port.trim() || "detections"
+      to_port: e.to_port.trim() || "detections",
+      ...(Array.isArray(e.filter_labels) && e.filter_labels.length ? { filter_labels: e.filter_labels } : {})
     }));
 
   const payload = {
@@ -963,19 +996,18 @@ onMounted(fetchOperators);
     <el-dialog
       v-model="tplDialogVisible"
       :title="editingTplId ? t('aegis.operators.editTemplate') : t('aegis.operators.addTemplate')"
-      width="1040px"
+      width="92vw"
+      top="3vh"
+      style="max-width: 1480px"
     >
-      <el-form label-width="125px" size="small">
-        <div class="grid grid-cols-2 gap-x-4">
+      <el-form label-width="115px" size="small">
+        <div class="grid grid-cols-4 gap-x-3">
           <el-form-item :label="t('aegis.operators.templateKey')" required>
             <el-input v-model="tplForm.template_key" :disabled="Boolean(editingTplId)" placeholder="e.g. no_helmet" />
           </el-form-item>
           <el-form-item :label="t('aegis.operators.templateName')" required>
             <el-input v-model="tplForm.name" placeholder="e.g. 未佩戴安全帽检测" />
           </el-form-item>
-        </div>
-
-        <div class="grid grid-cols-2 gap-x-4">
           <el-form-item :label="t('aegis.operators.defaultRuleMode')">
             <el-select v-model="tplForm.default_rule_mode" class="w-full">
               <el-option value="anomaly_detect" :label="formatRuleMode('anomaly_detect', t)" />
@@ -995,6 +1027,7 @@ onMounted(fetchOperators);
             v-model:nodes="tplForm.nodes"
             v-model:edges="tplForm.edges"
             :operators="operators"
+            :versions-map="versionsByKey"
           />
         </el-form-item>
 

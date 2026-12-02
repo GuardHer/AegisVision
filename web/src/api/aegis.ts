@@ -48,6 +48,9 @@ export interface OperatorIOSpec {
 export interface OperatorDependencySpec {
   operator_key: string;
   min_version?: string;
+  from_port?: string;
+  to_port?: string;
+  filter_labels?: string[];
 }
 
 export interface OperatorItem {

@@ -708,6 +708,36 @@ aegis:
     missingOperators: 缺少算子
     oneClickDeployMissing: 一键部署缺失算子
     emptyPipelineHint: 从左侧拖入基础算法或专项算子开始编排
+    operatorPalette: 算子组件库
+    emptyCanvasHint: 从左侧拖拽或点击算子卡片添加到画布
+    nodeInspector: 节点属性
+    edgeInspector: 连线属性
+    cycleDetected: 检测到循环依赖，DAG 不能成环
+    searchOperatorPlaceholder: 搜索算子名称或标识...
+    dragOrClickHint: 拖拽到画布或单击即可添加
+    undo: 撤销
+    redo: 重做
+    fitView: 居中适配
+    duplicateNode: 复制节点
+    clearCanvas: 清空画布
+    fullscreen: 全屏编辑
+    exitFullscreen: 退出全屏
+    shortcuts: 快捷键
+    shortcutDelete: 删除选中节点/连线
+    shortcutUndo: 撤销
+    shortcutRedo: 重做
+    shortcutDuplicate: 复制选中节点
+    shortcutLayout: 一键自动排版
+    shortcutFit: 居中适配画布
+    shortcutEsc: 取消选中 / 退出全屏
+    selectNodeOrEdgeHint: 点击画布上的节点或连线即可编辑属性
+    operatorVersion: 算子版本
+    followActiveVersion: 跟随当前生效版本
+    filterLabels: 过滤标签（可选）
+    filterLabelsPlaceholder: 留空不过滤，或选择/输入标签
+    ioPortsPreview: 输入 / 输出端口
+    deleteEdge: 删除连线
+    noMatchingOperators: 没有匹配的算子
   nodes:
     nodesTab: 算力主机 (aegis-agent)
     tasksTab: 单路摄像头管道任务

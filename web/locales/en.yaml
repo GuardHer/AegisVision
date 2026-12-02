@@ -708,6 +708,36 @@ aegis:
     missingOperators: Missing Operators
     oneClickDeployMissing: Deploy Missing Operators
     emptyPipelineHint: Drag a base or task operator from the left palette to begin
+    operatorPalette: Operator Palette
+    emptyCanvasHint: Drag or click an operator card on the left to add to canvas
+    nodeInspector: Node Inspector
+    edgeInspector: Edge Inspector
+    cycleDetected: Cycle detected; DAG cannot contain loops
+    searchOperatorPlaceholder: Search operator name or key...
+    dragOrClickHint: Drag onto canvas or click to add
+    undo: Undo
+    redo: Redo
+    fitView: Fit View
+    duplicateNode: Duplicate
+    clearCanvas: Clear
+    fullscreen: Fullscreen
+    exitFullscreen: Exit Fullscreen
+    shortcuts: Shortcuts
+    shortcutDelete: Delete selected node/edge
+    shortcutUndo: Undo
+    shortcutRedo: Redo
+    shortcutDuplicate: Duplicate selected node
+    shortcutLayout: Auto layout
+    shortcutFit: Fit view
+    shortcutEsc: Deselect / Exit fullscreen
+    selectNodeOrEdgeHint: Click a node or edge on the canvas to edit properties
+    operatorVersion: Operator Version
+    followActiveVersion: Follow active version
+    filterLabels: Filter Labels (optional)
+    filterLabelsPlaceholder: Leave empty for all, or pick/type labels
+    ioPortsPreview: Input / Output Ports
+    deleteEdge: Delete Edge
+    noMatchingOperators: No matching operators
   nodes:
     nodesTab: Compute Nodes (aegis-agent)
     tasksTab: Camera Pipeline Tasks
