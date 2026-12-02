@@ -19,6 +19,13 @@ import { Controls } from "@vue-flow/controls";
 import "@vue-flow/core/dist/style.css";
 import "@vue-flow/core/dist/theme-default.css";
 import "@vue-flow/controls/dist/style.css";
+import Plus from "~icons/ep/plus";
+import Bell from "~icons/ep/bell";
+import BellFilled from "~icons/ep/bell-filled";
+import CopyDocument from "~icons/ep/copy-document";
+import Delete from "~icons/ep/delete";
+import Close from "~icons/ep/close";
+import Search from "~icons/ep/search";
 import type { OperatorItem, OperatorRole, OperatorVersionItem } from "@/api/aegis";
 import { formatBehaviorLabelWithCode, formatOperatorRole } from "@/utils/aegisLabels";
 
@@ -778,49 +785,56 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
           @mouseenter="hoveredAlias = data.alias"
           @mouseleave="hoveredAlias = hoveredAlias === data.alias ? null : hoveredAlias"
         >
-          <!-- Flush 0px-gap Hover Action Bar with 10px Invisible Hit Bridge (zero transform, zero jitter) -->
+          <!-- Flush 0px-gap Hover Action Bar with 10px Invisible Hit Bridge (crisp EP SVG icons + tactile hover/press) -->
           <div
             v-show="hoveredAlias === data.alias || data.selected"
             style="position: absolute; bottom: 100%; left: -24px; right: -24px; padding-bottom: 10px; display: flex; justify-content: center; z-index: 20"
           >
-            <div class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border bg-white dark:bg-neutral-900 shadow-xs">
+            <div class="inline-flex items-center gap-0.5 p-1 rounded-md border bg-white dark:bg-neutral-900 shadow-sm">
               <button
                 type="button"
-                class="w-5 h-5 flex items-center justify-center rounded text-gray-600 dark:text-gray-300 hover:text-blue-600 bg-transparent border-0 cursor-pointer text-xs"
+                class="w-6 h-6 flex items-center justify-center rounded text-gray-500 dark:text-gray-300 hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/60 active:scale-90 transition-all bg-transparent border-0 cursor-pointer"
                 :title="t('aegis.operators.addDagNode')"
                 @click.stop="openNodePicker(data.alias)"
               >
-                +
+                <el-icon :size="14"><Plus /></el-icon>
               </button>
               <button
                 type="button"
-                class="w-5 h-5 flex items-center justify-center rounded bg-transparent border-0 cursor-pointer text-xs"
-                :class="data.emit_output ? 'text-amber-500' : 'text-gray-500 hover:text-amber-500'"
+                class="w-6 h-6 flex items-center justify-center rounded active:scale-90 transition-all bg-transparent border-0 cursor-pointer"
+                :class="
+                  data.emit_output
+                    ? 'text-amber-500 bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100'
+                    : 'text-gray-500 dark:text-gray-300 hover:bg-amber-50 hover:text-amber-500 dark:hover:bg-amber-950/50'
+                "
                 :title="t('aegis.operators.emitOutputLabel')"
                 @click.stop="toggleEmitOutputByAlias(data.alias)"
               >
-                ★
+                <el-icon :size="14">
+                  <BellFilled v-if="data.emit_output" />
+                  <Bell v-else />
+                </el-icon>
               </button>
               <button
                 type="button"
-                class="w-5 h-5 flex items-center justify-center rounded text-gray-600 dark:text-gray-300 hover:text-blue-600 bg-transparent border-0 cursor-pointer text-xs"
+                class="w-6 h-6 flex items-center justify-center rounded text-gray-500 dark:text-gray-300 hover:bg-gray-100 hover:text-blue-600 dark:hover:bg-neutral-800 active:scale-90 transition-all bg-transparent border-0 cursor-pointer"
                 :title="t('aegis.pipeline.duplicateNode')"
                 @click.stop="duplicateNodeByAlias(data.alias)"
               >
-                ⧉
+                <el-icon :size="13"><CopyDocument /></el-icon>
               </button>
               <button
                 type="button"
-                class="w-5 h-5 flex items-center justify-center rounded text-gray-600 dark:text-gray-300 hover:text-red-500 bg-transparent border-0 cursor-pointer text-xs"
+                class="w-6 h-6 flex items-center justify-center rounded text-gray-500 dark:text-gray-300 hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-950/60 active:scale-90 transition-all bg-transparent border-0 cursor-pointer"
                 :title="t('aegis.common.delete')"
                 @click.stop="removeNodeByAlias(data.alias)"
               >
-                ×
+                <el-icon :size="13"><Delete /></el-icon>
               </button>
             </div>
           </div>
 
-          <!-- 136 x 64 Compact Square-ish Node Body -->
+          <!-- 136 x 64 Compact Node Body -->
           <div
             class="w-full h-full rounded-xl bg-white dark:bg-neutral-900 flex flex-col items-center justify-center gap-1 relative select-none"
             :style="{
@@ -830,14 +844,15 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
           >
             <Handle v-if="data.hasInputs" type="target" :position="Position.Left" />
 
-            <!-- Top-Right Alarm Output Star -->
-            <span
+            <!-- Top-Right Alarm Output Indicator -->
+            <el-icon
               v-if="data.emit_output"
-              class="absolute top-1 right-1.5 text-[11px] text-amber-500 leading-none"
+              :size="12"
+              class="absolute top-1.5 right-1.5 text-amber-500"
               :title="t('aegis.operators.emitOutputLabel')"
             >
-              ★
-            </span>
+              <BellFilled />
+            </el-icon>
 
             <!-- Centered Role Badge -->
             <span
@@ -855,9 +870,9 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
             <Handle type="source" :position="Position.Right" />
           </div>
 
-          <!-- External Title & Subtitle Below Card (n8n 2x-wide centered block, no transform) -->
+          <!-- External Title & Subtitle Below Card (centered under 136px card, no transform) -->
           <div
-            style="position: absolute; top: 100%; left: -40px; width: 176px; padding-top: 6px; text-align: center; pointer-events: none"
+            style="position: absolute; top: 100%; left: -20px; width: 176px; padding-top: 6px; text-align: center; pointer-events: none"
           >
             <div class="text-xs font-medium text-gray-800 dark:text-gray-100 leading-snug truncate">
               {{ data.name }}
@@ -875,11 +890,11 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
             <div class="w-5 border-t-2 border-gray-300 dark:border-neutral-600" />
             <button
               type="button"
-              class="w-[22px] h-[22px] rounded border border-gray-300 dark:border-neutral-600 bg-white dark:bg-neutral-900 text-gray-500 hover:border-blue-500 hover:text-blue-600 flex items-center justify-center text-xs cursor-pointer"
+              class="w-[22px] h-[22px] rounded border border-gray-300 dark:border-neutral-600 bg-white dark:bg-neutral-900 text-gray-500 hover:border-blue-500 hover:bg-blue-50 hover:text-blue-600 active:scale-90 transition-all flex items-center justify-center cursor-pointer"
               :title="t('aegis.operators.addDagNode')"
               @click.stop="openNodePicker(data.alias)"
             >
-              +
+              <el-icon :size="12"><Plus /></el-icon>
             </button>
           </div>
         </div>
@@ -908,23 +923,23 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
           >
             <div
               v-if="hoveredEdgeIdx === edgeProps.data?.idx || selectedEdgeIdx === edgeProps.data?.idx"
-              class="inline-flex items-center gap-1 px-1 py-0.5 rounded border bg-white dark:bg-neutral-900 shadow-xs"
+              class="inline-flex items-center gap-0.5 p-0.5 rounded-md border bg-white dark:bg-neutral-900 shadow-sm"
             >
               <button
                 type="button"
-                class="w-5 h-5 flex items-center justify-center rounded text-gray-600 hover:text-blue-600 bg-transparent border-0 cursor-pointer text-xs"
+                class="w-6 h-6 flex items-center justify-center rounded text-gray-500 hover:bg-blue-50 hover:text-blue-600 active:scale-90 transition-all bg-transparent border-0 cursor-pointer"
                 :title="t('aegis.operators.addDagNode')"
                 @click.stop="openNodePicker(null, edgeProps.data?.idx)"
               >
-                +
+                <el-icon :size="13"><Plus /></el-icon>
               </button>
               <button
                 type="button"
-                class="w-5 h-5 flex items-center justify-center rounded text-gray-600 hover:text-red-500 bg-transparent border-0 cursor-pointer text-xs"
+                class="w-6 h-6 flex items-center justify-center rounded text-gray-500 hover:bg-red-50 hover:text-red-500 active:scale-90 transition-all bg-transparent border-0 cursor-pointer"
                 :title="t('aegis.pipeline.deleteEdge')"
                 @click.stop="removeEdge(edgeProps.data?.idx)"
               >
-                ×
+                <el-icon :size="13"><Delete /></el-icon>
               </button>
             </div>
             <div
@@ -1033,7 +1048,9 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
                   : t("aegis.pipeline.edgeInspector")
             }}
           </el-text>
-          <el-button size="small" link @click="closeRightPanel">×</el-button>
+          <el-button size="small" link @click="closeRightPanel">
+            <el-icon><Close /></el-icon>
+          </el-button>
         </div>
       </template>
 
@@ -1044,6 +1061,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
           v-model="pickerSearch"
           size="small"
           clearable
+          :prefix-icon="Search"
           :placeholder="t('aegis.pipeline.searchOperatorPlaceholder')"
           @keydown.enter.prevent="filteredPickerOperators[0] && addOperatorNode(filteredPickerOperators[0])"
         />
@@ -1090,76 +1108,143 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
       </el-space>
 
       <!-- Mode 2: Node Inspector -->
-      <el-form v-else-if="selectedNode" label-position="top" size="small">
-        <el-form-item :label="t('aegis.operators.selectOperator')">
-          <el-select
-            :model-value="selectedNode.operator_key"
-            filterable
-            allow-create
-            class="w-full"
-            @change="(v: string) => updateSelectedNode({ operator_key: v, operator_version: '' })"
-          >
-            <el-option
-              v-for="op in operators"
-              :key="op.operator_key"
-              :label="`${op.name} (${op.operator_key})`"
-              :value="op.operator_key"
-            />
-          </el-select>
-        </el-form-item>
-
-        <el-form-item :label="t('aegis.pipeline.operatorVersion')">
-          <el-select
-            :model-value="selectedNode.operator_version || '__active__'"
-            class="w-full"
-            @change="(v: string) => updateSelectedNode({ operator_version: v === '__active__' ? undefined : v })"
-          >
-            <el-option
-              value="__active__"
-              :label="
-                activeVersionLabel(selectedNode.operator_key)
-                  ? `${t('aegis.pipeline.followActiveVersion')} (${activeVersionLabel(selectedNode.operator_key)})`
-                  : t('aegis.pipeline.followActiveVersion')
+      <el-space v-else-if="selectedNode" direction="vertical" fill :size="12" class="w-full">
+        <!-- Selected Operator Summary -->
+        <div v-if="selectedOperator" class="space-y-1">
+          <div class="flex items-center gap-2">
+            <el-tag
+              size="small"
+              :type="
+                selectedOperator.role === 'base_ai'
+                  ? 'primary'
+                  : selectedOperator.role === 'task_ai'
+                    ? 'success'
+                    : 'warning'
               "
+            >
+              {{ formatOperatorRole(selectedOperator.role, t) }}
+            </el-tag>
+            <el-text tag="b" truncated>{{ selectedOperator.name }}</el-text>
+          </div>
+          <el-text v-if="selectedOperator.description" size="small" type="info" line-clamp="2">
+            {{ selectedOperator.description }}
+          </el-text>
+        </div>
+
+        <el-form label-position="top" size="small">
+          <el-form-item :label="t('aegis.operators.selectOperator')">
+            <el-select
+              :model-value="selectedNode.operator_key"
+              filterable
+              allow-create
+              class="w-full"
+              @change="(v: string) => updateSelectedNode({ operator_key: v, operator_version: '' })"
+            >
+              <el-option
+                v-for="op in operators"
+                :key="op.operator_key"
+                :label="op.name"
+                :value="op.operator_key"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <span>{{ op.name }}</span>
+                  <el-text size="small" type="info">{{ op.operator_key }}</el-text>
+                </div>
+              </el-option>
+            </el-select>
+          </el-form-item>
+
+          <el-form-item :label="t('aegis.pipeline.operatorVersion')">
+            <el-select
+              :model-value="selectedNode.operator_version || '__active__'"
+              class="w-full"
+              @change="(v: string) => updateSelectedNode({ operator_version: v === '__active__' ? undefined : v })"
+            >
+              <el-option
+                value="__active__"
+                :label="
+                  activeVersionLabel(selectedNode.operator_key)
+                    ? `${t('aegis.pipeline.followActiveVersion')} (${activeVersionLabel(selectedNode.operator_key)})`
+                    : t('aegis.pipeline.followActiveVersion')
+                "
+              />
+              <el-option
+                v-for="ver in versionsFor(selectedNode.operator_key)"
+                :key="ver.id"
+                :value="ver.version"
+                :label="ver.version"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <span>{{ ver.version }}</span>
+                  <el-tag v-if="ver.status === 'active'" size="small" type="success" effect="plain">active</el-tag>
+                </div>
+              </el-option>
+            </el-select>
+          </el-form-item>
+
+          <el-form-item :label="t('aegis.operators.nodeAlias')">
+            <el-input
+              :model-value="selectedNode.alias"
+              @change="(v: string) => updateSelectedNode({ alias: v })"
             />
-            <el-option
-              v-for="ver in versionsFor(selectedNode.operator_key)"
-              :key="ver.id"
-              :value="ver.version"
-              :label="`${ver.version}${ver.status === 'active' ? ' ★' : ''} (${ver.arch}/${ver.accelerator})`"
+          </el-form-item>
+
+          <div class="flex items-center justify-between py-1">
+            <el-text size="small">{{ t("aegis.operators.emitOutputLabel") }}</el-text>
+            <el-switch
+              size="small"
+              :model-value="selectedNode.emit_output"
+              @change="(v: any) => updateSelectedNode({ emit_output: Boolean(v) })"
             />
-          </el-select>
-        </el-form-item>
+          </div>
+        </el-form>
 
-        <el-form-item :label="t('aegis.operators.nodeAlias')">
-          <el-input
-            :model-value="selectedNode.alias"
-            @change="(v: string) => updateSelectedNode({ alias: v })"
-          />
-        </el-form-item>
+        <el-divider v-if="selectedOperator?.io_spec" class="my-1!" />
 
-        <el-form-item :label="t('aegis.operators.emitOutputLabel')">
-          <el-switch
-            :model-value="selectedNode.emit_output"
-            @change="(v: any) => updateSelectedNode({ emit_output: Boolean(v) })"
-          />
-        </el-form-item>
-
-        <el-descriptions
-          v-if="selectedOperator?.io_spec"
-          :title="t('aegis.pipeline.ioPortsPreview')"
-          :column="1"
-          size="small"
-          border
-        >
-          <el-descriptions-item label="IN">
-            {{ (selectedOperator.io_spec.inputs ?? []).map(p => `${p.name}:${p.type}`).join(", ") || "—" }}
-          </el-descriptions-item>
-          <el-descriptions-item label="OUT">
-            {{ (selectedOperator.io_spec.outputs ?? []).map(p => `${p.name}:${p.type}`).join(", ") || "—" }}
-          </el-descriptions-item>
-        </el-descriptions>
-      </el-form>
+        <div v-if="selectedOperator?.io_spec" class="space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <el-text size="small" type="info">IN</el-text>
+            <el-space wrap :size="4">
+              <el-tag
+                v-for="p in selectedOperator.io_spec.inputs ?? []"
+                :key="p.name"
+                size="small"
+                type="info"
+                effect="plain"
+              >
+                {{ p.name }}: {{ p.type }}
+              </el-tag>
+            </el-space>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <el-text size="small" type="info">OUT</el-text>
+            <el-space wrap :size="4">
+              <el-tag
+                v-for="p in selectedOperator.io_spec.outputs ?? []"
+                :key="p.name"
+                size="small"
+                effect="plain"
+              >
+                {{ p.name }}: {{ p.type }}
+              </el-tag>
+            </el-space>
+          </div>
+          <div v-if="selectedOperator.supported_labels?.length" class="flex items-center justify-between gap-2">
+            <el-text size="small" type="info">{{ t("aegis.operators.labels") }}</el-text>
+            <el-space wrap :size="4">
+              <el-tag
+                v-for="lbl in selectedOperator.supported_labels"
+                :key="lbl"
+                size="small"
+                type="warning"
+                effect="plain"
+              >
+                {{ formatBehaviorLabelWithCode(lbl, t) }}
+              </el-tag>
+            </el-space>
+          </div>
+        </div>
+      </el-space>
 
       <!-- Mode 3: Edge Inspector -->
       <el-form v-else-if="selectedEdge" label-position="top" size="small">
