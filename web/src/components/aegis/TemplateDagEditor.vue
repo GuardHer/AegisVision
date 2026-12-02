@@ -1068,31 +1068,23 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
             :name="grp.role"
             :title="`${grp.title} (${grp.items.length})`"
           >
-            <el-space direction="vertical" fill :size="8" class="w-full">
-              <el-card
+            <div class="divide-y dark:divide-neutral-800">
+              <div
                 v-for="op in grp.items"
                 :key="op.operator_key"
-                shadow="hover"
-                :body-style="{ padding: '8px 10px', cursor: 'pointer' }"
+                :title="op.description || op.name"
+                class="py-1.5 px-2 flex items-center justify-between gap-2 cursor-pointer hover:bg-gray-50 dark:hover:bg-neutral-800 rounded"
                 @click="addOperatorNode(op)"
               >
-                <div class="flex items-center justify-between gap-2">
-                  <el-text size="small" truncated tag="b">{{ op.name }}</el-text>
-                  <el-tag v-if="activeVersionLabel(op.operator_key)" size="small" effect="plain">
-                    {{ activeVersionLabel(op.operator_key) }}
-                  </el-tag>
-                </div>
-                <div class="mt-1 flex items-center justify-between gap-2">
+                <div class="min-w-0 flex items-baseline gap-1.5">
+                  <el-text size="small" truncated>{{ op.name }}</el-text>
                   <el-text size="small" type="info" truncated>{{ op.operator_key }}</el-text>
-                  <el-tag v-if="op.category" size="small" type="info" effect="light">
-                    {{ op.category }}
-                  </el-tag>
                 </div>
-                <el-text v-if="op.description" size="small" type="info" line-clamp="2" class="mt-1">
-                  {{ op.description }}
-                </el-text>
-              </el-card>
-            </el-space>
+                <el-tag v-if="activeVersionLabel(op.operator_key)" size="small" effect="plain" class="shrink-0">
+                  {{ activeVersionLabel(op.operator_key) }}
+                </el-tag>
+              </div>
+            </div>
           </el-collapse-item>
         </el-collapse>
       </el-space>
