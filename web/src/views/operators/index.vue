@@ -9,19 +9,22 @@ import {
   uploadOperatorPackage,
   updateOperatorVersion,
   deleteOperatorVersion,
+  getOperatorVersionRolloutPreview,
   rolloutOperatorVersion,
   deleteOperator,
   listBehaviorTemplates,
   createBehaviorTemplate,
   updateBehaviorTemplate,
   deleteBehaviorTemplate,
+  syncBehaviorTemplate,
   checkNodesCompatibility,
   deployNodeOperators,
   type OperatorItem,
   type OperatorRole,
   type OperatorVersionItem,
   type BehaviorTemplateItem,
-  type NodeCompatibilityItem
+  type NodeCompatibilityItem,
+  type RolloutPreviewResponse
 } from "@/api/aegis";
 import {
   formatAccelerator,
@@ -125,14 +128,53 @@ async function handleDeleteOperator(op: OperatorItem) {
   }
 }
 
+// --- Rollout Preview & Canary Upgrade Dialog ---
+const rolloutDialogVisible = ref(false);
+const rolloutLoading = ref(false);
+const rolloutSubmitting = ref(false);
+const rolloutTargetOpId = ref<string>("");
+const rolloutPreview = ref<RolloutPreviewResponse | null>(null);
+const rolloutSelectedCameraIds = ref<string[]>([]);
+const rolloutParamOverrides = ref<Record<string, any>>({});
+
 async function handleRolloutVersion(op: OperatorItem, ver: OperatorVersionItem) {
+  rolloutTargetOpId.value = op.id;
+  rolloutPreview.value = null;
+  rolloutSelectedCameraIds.value = [];
+  rolloutParamOverrides.value = {};
+  rolloutDialogVisible.value = true;
+  rolloutLoading.value = true;
   try {
-    await ElMessageBox.confirm(
-      `${op.name} (${ver.version}) — ${t("aegis.operators.confirmRollout")}`,
-      t("aegis.common.confirmTitle"),
-      { type: "warning" }
-    );
-    const res = await rolloutOperatorVersion(ver.id);
+    const res = await getOperatorVersionRolloutPreview(ver.id);
+    const data = res.data;
+    rolloutPreview.value = data;
+    rolloutSelectedCameraIds.value = (data?.affected_cameras ?? [])
+      .filter(c => c.compatible)
+      .map(c => c.camera_id);
+    const defaults: Record<string, any> = {};
+    for (const p of data?.added_params ?? []) {
+      defaults[p.key] = p.default;
+    }
+    rolloutParamOverrides.value = defaults;
+  } catch (e) {
+    ElMessage.error(extractErrorMessage(e, t("aegis.common.loadFailed")));
+    rolloutDialogVisible.value = false;
+  } finally {
+    rolloutLoading.value = false;
+  }
+}
+
+async function confirmRolloutVersion() {
+  if (!rolloutPreview.value || rolloutSelectedCameraIds.value.length === 0) return;
+  rolloutSubmitting.value = true;
+  try {
+    const res = await rolloutOperatorVersion(rolloutPreview.value.target_version_id, {
+      camera_ids: rolloutSelectedCameraIds.value,
+      param_overrides:
+        (rolloutPreview.value.added_params?.length ?? 0) > 0
+          ? rolloutParamOverrides.value
+          : undefined
+    });
     const cams = res.data?.updated_cameras ?? 0;
     const rules = res.data?.updated_rules ?? 0;
     if (cams === 0 && rules === 0) {
@@ -142,7 +184,32 @@ async function handleRolloutVersion(op: OperatorItem, ver: OperatorVersionItem) 
         `${t("aegis.operators.rolloutSuccess")} (${t("aegis.operators.rolloutResult", { cameras: cams, rules })})`
       );
     }
-    await refreshVersions(op.id);
+    rolloutDialogVisible.value = false;
+    if (rolloutTargetOpId.value) {
+      await refreshVersions(rolloutTargetOpId.value);
+    }
+  } catch (e) {
+    ElMessage.error(extractErrorMessage(e, t("aegis.common.loadFailed")));
+  } finally {
+    rolloutSubmitting.value = false;
+  }
+}
+
+async function handleSyncTemplate(tpl: BehaviorTemplateItem) {
+  try {
+    await ElMessageBox.confirm(
+      `${tpl.name} — ${t("aegis.operators.confirmSyncTemplate")}`,
+      t("aegis.common.confirmTitle"),
+      { type: "warning" }
+    );
+    const res = await syncBehaviorTemplate(tpl.id);
+    ElMessage.success(
+      `${t("aegis.operators.syncTemplateSuccess")} (${t("aegis.operators.syncTemplateResult", {
+        cameras: res.data?.synced_cameras ?? 0,
+        rules: res.data?.updated_rules ?? 0,
+        skipped: res.data?.skipped_advanced_cameras ?? 0
+      })})`
+    );
   } catch (e) {
     if (e !== "cancel") {
       ElMessage.error(extractErrorMessage(e, t("aegis.common.loadFailed")));
@@ -770,8 +837,11 @@ onMounted(fetchOperators);
             </template>
           </el-table-column>
           <el-table-column prop="description" :label="t('aegis.common.description')" min-width="200" show-overflow-tooltip />
-          <el-table-column :label="t('aegis.common.actions')" width="140" fixed="right">
+          <el-table-column :label="t('aegis.common.actions')" width="235" fixed="right">
             <template #default="{ row }">
+              <el-button type="success" link size="small" @click="handleSyncTemplate(row)">
+                {{ t("aegis.operators.syncTemplate") }}
+              </el-button>
               <el-button type="primary" link size="small" @click="openEditTemplate(row)">
                 {{ t("aegis.common.edit") }}
               </el-button>
@@ -1057,6 +1127,109 @@ onMounted(fetchOperators);
       <template #footer>
         <el-button @click="tplDialogVisible = false">{{ t("aegis.common.cancel") }}</el-button>
         <el-button type="primary" @click="saveTemplate">{{ t("aegis.common.save") }}</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- Rollout Preview & Canary Selection Dialog -->
+    <el-dialog
+      v-model="rolloutDialogVisible"
+      :title="t('aegis.operators.rolloutDialogTitle')"
+      width="680px"
+    >
+      <div v-loading="rolloutLoading" class="space-y-4">
+        <template v-if="rolloutPreview">
+          <div class="p-3 rounded bg-gray-50 dark:bg-neutral-900 flex items-center justify-between">
+            <div>
+              <div class="font-medium">
+                {{ rolloutPreview.operator_name }} ({{ rolloutPreview.operator_key }})
+              </div>
+              <div class="text-xs text-gray-500 mt-0.5">
+                {{ t("aegis.operators.version") }}：<span class="font-mono font-semibold">{{ rolloutPreview.target_version }}</span>
+              </div>
+            </div>
+            <el-tag :type="rolloutPreview.compatible ? 'success' : 'danger'" size="small">
+              {{ rolloutPreview.compatible ? t("aegis.operators.compatible") : t("aegis.operators.incompatible") }}
+            </el-tag>
+          </div>
+
+          <el-alert
+            v-if="rolloutPreview.affected_cameras.length === 0"
+            type="info"
+            :title="t('aegis.operators.rolloutNoChanges')"
+            show-icon
+            :closable="false"
+          />
+          <el-alert
+            v-else-if="rolloutPreview.compatible"
+            type="success"
+            :title="t('aegis.operators.rolloutCompatPass')"
+            show-icon
+            :closable="false"
+          />
+          <el-alert
+            v-else
+            type="warning"
+            :title="t('aegis.operators.rolloutCompatWarn')"
+            show-icon
+            :closable="false"
+          >
+            <ul class="list-disc pl-4 mt-1 text-xs space-y-0.5">
+              <li v-for="(reason, idx) in rolloutPreview.breaking_reasons" :key="idx">{{ reason }}</li>
+            </ul>
+          </el-alert>
+
+          <div v-if="rolloutPreview.added_params.length > 0" class="p-3 border rounded space-y-2">
+            <div class="text-xs font-medium text-gray-600 dark:text-gray-300">
+              {{ t("aegis.operators.rolloutAddedParams") }}
+            </div>
+            <OperatorParamsForm
+              v-model="rolloutParamOverrides"
+              :schema="rolloutPreview.added_params"
+              :locale="uiLocale"
+              compact
+            />
+          </div>
+
+          <div v-if="rolloutPreview.affected_cameras.length > 0" class="space-y-2">
+            <div class="text-xs font-medium text-gray-600 dark:text-gray-300">
+              {{ t("aegis.operators.rolloutSelectCameras") }}
+              ({{ rolloutSelectedCameraIds.length }} / {{ rolloutPreview.affected_cameras.length }})
+            </div>
+            <el-checkbox-group v-model="rolloutSelectedCameraIds" class="w-full space-y-1.5 max-h-60 overflow-y-auto">
+              <div
+                v-for="cam in rolloutPreview.affected_cameras"
+                :key="cam.camera_id"
+                class="p-2.5 border rounded flex items-start justify-between gap-2"
+                :class="{ 'opacity-60': !cam.compatible }"
+              >
+                <el-checkbox :value="cam.camera_id" :disabled="!cam.compatible">
+                  <span class="font-medium">{{ cam.camera_name }}</span>
+                  <span class="text-xs text-gray-400 ml-1.5 font-mono">
+                    {{ cam.current_version }} → {{ rolloutPreview.target_version }}
+                  </span>
+                </el-checkbox>
+                <div class="flex flex-col items-end gap-1">
+                  <el-tag size="small" effect="plain">{{ cam.mode }}</el-tag>
+                  <span v-if="!cam.compatible" class="text-xs text-red-500">
+                    {{ cam.issues.join("；") }}
+                  </span>
+                </div>
+              </div>
+            </el-checkbox-group>
+          </div>
+        </template>
+      </div>
+
+      <template #footer>
+        <el-button @click="rolloutDialogVisible = false">{{ t("aegis.common.cancel") }}</el-button>
+        <el-button
+          type="primary"
+          :loading="rolloutSubmitting"
+          :disabled="rolloutSelectedCameraIds.length === 0"
+          @click="confirmRolloutVersion"
+        >
+          {{ t("aegis.operators.rolloutConfirmBtn") }} ({{ rolloutSelectedCameraIds.length }})
+        </el-button>
       </template>
     </el-dialog>
   </div>

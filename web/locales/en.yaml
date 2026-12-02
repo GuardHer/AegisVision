@@ -636,10 +636,20 @@ aegis:
     uploadSuccess: Operator package uploaded and registered
     deployToNodes: Deploy to Nodes
     rolloutToCameras: Rollout to Cameras
+    rolloutDialogTitle: Operator Version Rollout Preview & Canary Selection
+    rolloutCompatPass: Compatibility check passed — I/O ports and rule labels are compatible for zero-downtime hot-swap.
+    rolloutCompatWarn: Breaking schema changes detected (ports or labels). Incompatible cameras are unchecked; update the Behavior Template and run Sync first.
+    rolloutAddedParams: New parameters in target version (optional defaults merged without overwriting existing camera overrides)
+    rolloutSelectCameras: Select cameras to upgrade (select 1–2 for canary rollout, or all for full upgrade)
+    rolloutConfirmBtn: Upgrade Selected Cameras
     confirmRollout: Hot-upgrade all camera pipelines and rules using older versions of this operator to this version?
     rolloutSuccess: Rollout completed
     rolloutResult: "Upgraded {cameras} camera(s) and {rules} rule(s)"
     rolloutNoChanges: No cameras are currently using older versions of this operator
+    syncTemplate: Sync Cameras
+    confirmSyncTemplate: Recompile all standard-mode camera pipelines bound to this template (preserving ROIs, schedules, and param overrides)?
+    syncTemplateSuccess: Behavior template synced
+    syncTemplateResult: "Synced {cameras} standard camera(s), updated {rules} rule(s) (skipped {skipped} advanced)"
     deployDrawerTitle: Deploy Operator to Compute Nodes
     deploySuccess: Operator deployment commands dispatched
     selectTargetNodes: Select at least one compatible node

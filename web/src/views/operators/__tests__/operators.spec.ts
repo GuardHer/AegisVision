@@ -24,12 +24,14 @@ const apiMocks = vi.hoisted(() => ({
   uploadOperatorPackage: vi.fn(),
   updateOperatorVersion: vi.fn(),
   deleteOperatorVersion: vi.fn(),
+  getOperatorVersionRolloutPreview: vi.fn(),
   rolloutOperatorVersion: vi.fn(),
   deleteOperator: vi.fn(),
   listBehaviorTemplates: vi.fn(),
   createBehaviorTemplate: vi.fn(),
   updateBehaviorTemplate: vi.fn(),
   deleteBehaviorTemplate: vi.fn(),
+  syncBehaviorTemplate: vi.fn(),
   checkNodesCompatibility: vi.fn(),
   deployNodeOperators: vi.fn()
 }));

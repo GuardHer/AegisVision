@@ -636,10 +636,20 @@ aegis:
     uploadSuccess: 算子包上传并注册成功
     deployToNodes: 一键部署到节点
     rolloutToCameras: 一键升级摄像头
+    rolloutDialogTitle: 算子版本升级预检与灰度切流
+    rolloutCompatPass: 兼容性预检通过：输入/输出端口与规则标签均兼容，可直接热升级
+    rolloutCompatWarn: 检测到不兼容变更（端口或标签变化），已自动取消勾选不兼容摄像头；请先更新「行为模板」再执行同步
+    rolloutAddedParams: 新版本新增参数（可统一设置默认值，不覆盖各摄像头原有参数）
+    rolloutSelectCameras: 选择要升级的摄像头（支持先勾选 1~2 路进行灰度试点）
+    rolloutConfirmBtn: 确认升级选中摄像头
     confirmRollout: 确认将所有使用该算子旧版本的摄像头管道与规则批量热升级至本版本？
     rolloutSuccess: 已完成批量热升级
     rolloutResult: "已热升级摄像头: {cameras} 路，同步规则: {rules} 条"
     rolloutNoChanges: 当前没有使用旧版本的摄像头需要升级
+    syncTemplate: 同步关联摄像头
+    confirmSyncTemplate: 确认按最新行为模板重新编译所有绑定的标准模式摄像头管道（保留各摄像头 ROI、排班与参数覆盖）？
+    syncTemplateSuccess: 行为模板同步完成
+    syncTemplateResult: "已同步标准模式摄像头: {cameras} 路，更新规则: {rules} 条（跳过专业模式: {skipped} 路）"
     deployDrawerTitle: 部署算子到算力节点
     deploySuccess: 已下发算子部署指令
     selectTargetNodes: 请至少选择一个兼容的算力节点

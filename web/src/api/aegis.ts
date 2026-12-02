@@ -657,14 +657,44 @@ export const deleteOperatorVersion = (versionId: string) =>
     "delete",
     `/api/v1/operator-versions/${versionId}`
   );
-export const rolloutOperatorVersion = (versionId: string) =>
+export interface RolloutAffectedCamera {
+  camera_id: string;
+  camera_name: string;
+  mode: string;
+  current_version: string;
+  compatible: boolean;
+  issues: string[];
+}
+
+export interface RolloutPreviewResponse {
+  target_version_id: string;
+  target_version: string;
+  operator_key: string;
+  operator_name: string;
+  compatible: boolean;
+  breaking_reasons: string[];
+  added_params: ParamSpec[];
+  removed_params: string[];
+  affected_cameras: RolloutAffectedCamera[];
+}
+
+export const getOperatorVersionRolloutPreview = (versionId: string) =>
+  http.request<ApiEnvelope<RolloutPreviewResponse>>(
+    "get",
+    `/api/v1/operator-versions/${versionId}/rollout-preview`
+  );
+export const rolloutOperatorVersion = (
+  versionId: string,
+  data?: { camera_ids?: string[]; param_overrides?: Record<string, any>; force?: boolean }
+) =>
   http.request<
     ApiEnvelope<{
       target_version_id: string;
       updated_cameras: number;
       updated_rules: number;
+      skipped_incompatible?: number;
     }>
-  >("post", `/api/v1/operator-versions/${versionId}/rollout`);
+  >("post", `/api/v1/operator-versions/${versionId}/rollout`, { data: data ?? {} });
 
 export const listBehaviorTemplates = () =>
   http.request<ApiEnvelope<BehaviorTemplateItem[]>>("get", "/api/v1/behavior-templates");
@@ -676,6 +706,15 @@ export const updateBehaviorTemplate = (id: string, data: Record<string, any>) =>
   });
 export const deleteBehaviorTemplate = (id: string) =>
   http.request<ApiEnvelope<any>>("delete", `/api/v1/behavior-templates/${id}`);
+export const syncBehaviorTemplate = (id: string) =>
+  http.request<
+    ApiEnvelope<{
+      template_id: string;
+      synced_cameras: number;
+      updated_rules: number;
+      skipped_advanced_cameras: number;
+    }>
+  >("post", `/api/v1/behavior-templates/${id}/sync`);
 
 // Dashboard, Analytics, Arming Schedules, Spatial Zones & Monitor Tour Presets
 export const getDashboardOverview = (tz = "Asia/Shanghai") =>
