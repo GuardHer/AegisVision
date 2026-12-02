@@ -992,88 +992,93 @@ onMounted(fetchOperators);
       </template>
     </el-drawer>
 
-    <!-- Behavior Template Fullscreen Workflow Workbench (n8n / MaxKB style) -->
+    <!-- Behavior Template Dialog (86vw x 82vh, n8n-style DAG Editor) -->
     <el-dialog
       v-model="tplDialogVisible"
-      fullscreen
-      :show-close="false"
+      :title="editingTplId ? t('aegis.operators.editTemplate') : t('aegis.operators.addTemplate')"
+      width="86vw"
+      top="5vh"
       destroy-on-close
-      :body-style="{ padding: '0', height: 'calc(100vh - 56px)' }"
+      :close-on-click-modal="false"
     >
-      <template #header>
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex flex-wrap items-center gap-2.5">
-            <el-button size="small" @click="tplDialogVisible = false">
-              ← {{ t("aegis.common.cancel") }}
-            </el-button>
+      <div class="flex flex-col gap-3" style="height: calc(82vh - 120px); min-height: 520px">
+        <!-- Compact Single-Row Metadata Bar -->
+        <div class="grid grid-cols-12 gap-2.5 items-center shrink-0">
+          <div class="col-span-3">
             <el-input
               v-model="tplForm.name"
               size="small"
-              style="width: 220px"
-              :placeholder="t('aegis.operators.templateName')"
+              :placeholder="`${t('aegis.operators.templateName')} *`"
             />
+          </div>
+          <div class="col-span-2">
             <el-input
               v-model="tplForm.template_key"
               size="small"
-              style="width: 170px"
               :disabled="Boolean(editingTplId)"
-              :placeholder="t('aegis.operators.templateKey')"
+              :placeholder="`${t('aegis.operators.templateKey')} *`"
             />
-            <el-popover placement="bottom-start" :width="420" trigger="click">
-              <template #reference>
-                <el-button size="small" plain>
-                  ⚙ {{ t("aegis.operators.defaultRuleMode") }} / {{ t("aegis.operators.alertLabels") }}
-                </el-button>
-              </template>
-              <el-form label-position="top" size="small">
-                <el-form-item :label="t('aegis.operators.defaultRuleMode')">
-                  <el-select v-model="tplForm.default_rule_mode" class="w-full">
-                    <el-option value="anomaly_detect" :label="formatRuleMode('anomaly_detect', t)" />
-                    <el-option value="count_threshold" :label="formatRuleMode('count_threshold', t)" />
-                    <el-option value="absence_detect" :label="formatRuleMode('absence_detect', t)" />
-                    <el-option value="sop_sequence" :label="formatRuleMode('sop_sequence', t)" />
-                  </el-select>
-                </el-form-item>
-                <el-form-item :label="t('aegis.operators.alertLabels')">
-                  <el-select
-                    v-model="tplForm.output_labels"
-                    multiple
-                    filterable
-                    allow-create
-                    default-first-option
-                    class="w-full"
-                  >
-                    <el-option
-                      v-for="lbl in availableTemplateLabels"
-                      :key="lbl"
-                      :label="formatBehaviorLabelWithCode(lbl, t)"
-                      :value="lbl"
-                    />
-                  </el-select>
-                </el-form-item>
-                <el-form-item :label="t('aegis.common.description')">
-                  <el-input v-model="tplForm.description" type="textarea" :rows="2" />
-                </el-form-item>
-              </el-form>
-            </el-popover>
           </div>
+          <div class="col-span-2">
+            <el-select v-model="tplForm.default_rule_mode" size="small" class="w-full">
+              <el-option value="anomaly_detect" :label="formatRuleMode('anomaly_detect', t)" />
+              <el-option value="count_threshold" :label="formatRuleMode('count_threshold', t)" />
+              <el-option value="absence_detect" :label="formatRuleMode('absence_detect', t)" />
+              <el-option value="sop_sequence" :label="formatRuleMode('sop_sequence', t)" />
+            </el-select>
+          </div>
+          <div class="col-span-3">
+            <el-select
+              v-model="tplForm.output_labels"
+              size="small"
+              multiple
+              filterable
+              allow-create
+              default-first-option
+              collapse-tags
+              collapse-tags-tooltip
+              class="w-full"
+              :placeholder="t('aegis.operators.alertLabels')"
+            >
+              <el-option
+                v-for="lbl in availableTemplateLabels"
+                :key="lbl"
+                :label="formatBehaviorLabelWithCode(lbl, t)"
+                :value="lbl"
+              />
+            </el-select>
+          </div>
+          <div class="col-span-2">
+            <el-input
+              v-model="tplForm.description"
+              size="small"
+              :placeholder="t('aegis.common.description')"
+            />
+          </div>
+        </div>
 
+        <!-- Full-Area n8n-Style DAG Canvas -->
+        <div class="flex-1 min-h-0">
+          <TemplateDagEditor
+            v-model:nodes="tplForm.nodes"
+            v-model:edges="tplForm.edges"
+            :operators="operators"
+            :versions-map="versionsByKey"
+          />
+        </div>
+      </div>
+
+      <template #footer>
+        <div class="flex items-center justify-between">
+          <span class="text-xs text-gray-400">
+            {{ tplForm.nodes.length }} Nodes · {{ tplForm.edges.length }} Edges
+          </span>
           <div class="flex items-center gap-2">
-            <el-button size="small" type="primary" @click="saveTemplate">
-              {{ t("aegis.common.save") }}
-            </el-button>
+            <el-button @click="tplDialogVisible = false">{{ t("aegis.common.cancel") }}</el-button>
+            <el-button type="primary" @click="saveTemplate">{{ t("aegis.common.save") }}</el-button>
           </div>
         </div>
       </template>
-
-      <div class="w-full h-full">
-        <TemplateDagEditor
-          v-model:nodes="tplForm.nodes"
-          v-model:edges="tplForm.edges"
-          :operators="operators"
-          :versions-map="versionsByKey"
-        />
-      </div>
     </el-dialog>
 
     <!-- Rollout Preview & Canary Selection Dialog -->

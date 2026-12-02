@@ -15,6 +15,7 @@ import { Background } from "@vue-flow/background";
 import { Controls } from "@vue-flow/controls";
 import "@vue-flow/core/dist/style.css";
 import "@vue-flow/core/dist/theme-default.css";
+import "@vue-flow/controls/dist/style.css";
 import type { OperatorItem, OperatorRole, OperatorVersionItem } from "@/api/aegis";
 import { formatBehaviorLabelWithCode, formatOperatorRole } from "@/utils/aegisLabels";
 
@@ -56,18 +57,17 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const flowId = `tpl-dag-${Math.random().toString(36).slice(2, 9)}`;
-const { fitView, screenToFlowCoordinate } = useVueFlow(flowId);
+const { fitView } = useVueFlow(flowId);
 
 const selectedAlias = ref<string | null>(null);
 const selectedEdgeIdx = ref<number | null>(null);
 const validationError = ref("");
 
-// Floating node picker (n8n / MaxKB style: triggered by Tab, bottom "+" button, node "+" button, or canvas double-click)
+// n8n-style right slide-over panel: either Operator Picker, Node Inspector, or Edge Inspector
 const pickerOpen = ref(false);
 const pickerSearch = ref("");
 const pickerRole = ref<"" | OperatorRole>("");
 const pickerSourceAlias = ref<string | null>(null);
-const pickerDropPos = ref<{ x: number; y: number } | null>(null);
 const pickerInputRef = ref<any>(null);
 
 const undoStack = ref<Snapshot[]>([]);
@@ -133,47 +133,37 @@ const roleColors: Record<string, string> = {
   logic: "#d97706"
 };
 
-function inputPortsMeta(opKey: string): { name: string; type: string }[] {
-  const op = operatorMap.value.get(opKey);
-  return (op?.io_spec?.inputs ?? [])
-    .filter(p => p.type !== "image" && p.name)
-    .map(p => ({ name: p.name, type: p.type }));
-}
-
-function outputPortsMeta(opKey: string): { name: string; type: string; labels?: string[] }[] {
-  const op = operatorMap.value.get(opKey);
-  const ports = (op?.io_spec?.outputs ?? [])
-    .filter(p => p.name)
-    .map(p => ({ name: p.name, type: p.type, labels: p.labels }));
-  return ports.length > 0 ? ports : [{ name: "detections", type: "detections" }];
-}
-
 function defaultOutputPort(opKey: string): string {
-  return outputPortsMeta(opKey)[0]?.name || "detections";
+  return operatorMap.value.get(opKey)?.io_spec?.outputs?.[0]?.name || "detections";
 }
 
 function defaultInputPort(opKey: string): string {
-  return inputPortsMeta(opKey)[0]?.name || "detections";
+  const nonImg = (operatorMap.value.get(opKey)?.io_spec?.inputs ?? []).find(p => p.type !== "image");
+  return nonImg?.name || "detections";
 }
 
 function outputPortsFor(alias: string): string[] {
   const n = props.nodes.find(item => item.alias === alias);
-  return n ? outputPortsMeta(n.operator_key).map(p => p.name) : ["detections"];
+  const ports = (n ? operatorMap.value.get(n.operator_key)?.io_spec?.outputs ?? [] : [])
+    .map(p => p.name)
+    .filter(Boolean);
+  return ports.length > 0 ? ports : ["detections"];
 }
 
 function inputPortsFor(alias: string): string[] {
   const n = props.nodes.find(item => item.alias === alias);
-  const ports = n ? inputPortsMeta(n.operator_key).map(p => p.name) : [];
+  const ports = (n ? operatorMap.value.get(n.operator_key)?.io_spec?.inputs ?? [] : [])
+    .filter(p => p.type !== "image")
+    .map(p => p.name)
+    .filter(Boolean);
   return ports.length > 0 ? ports : ["persons", "vehicles", "detections"];
 }
 
 function labelsForAlias(alias: string): string[] {
   const n = props.nodes.find(item => item.alias === alias);
   const out = new Set<string>();
-  if (n) {
-    for (const p of outputPortsMeta(n.operator_key)) {
-      for (const lbl of p.labels ?? []) if (lbl) out.add(lbl);
-    }
+  for (const p of n ? operatorMap.value.get(n.operator_key)?.io_spec?.outputs ?? [] : []) {
+    for (const lbl of p.labels ?? []) if (lbl) out.add(lbl);
   }
   return Array.from(out);
 }
@@ -223,8 +213,12 @@ const flowNodes = computed<Node[]>(() =>
   props.nodes.map((n, idx) => {
     const op = operatorMap.value.get(n.operator_key);
     const role = op?.role ?? "task_ai";
-    const posX = typeof n.position_x === "number" ? n.position_x : 80 + (idx % 3) * 320;
-    const posY = typeof n.position_y === "number" ? n.position_y : 80 + Math.floor(idx / 3) * 180;
+    const posX = typeof n.position_x === "number" ? n.position_x : 60 + (idx % 3) * 380;
+    const posY = typeof n.position_y === "number" ? n.position_y : 80 + Math.floor(idx / 3) * 165;
+    const inNames = (op?.io_spec?.inputs ?? [])
+      .filter(p => p.type !== "image")
+      .map(p => p.name);
+    const outNames = (op?.io_spec?.outputs ?? []).map(p => p.name);
     return {
       id: n.alias,
       type: "opNode",
@@ -239,8 +233,8 @@ const flowNodes = computed<Node[]>(() =>
         roleTitle: formatOperatorRole(role, t),
         version: n.operator_version || activeVersionLabel(n.operator_key),
         emit_output: n.emit_output,
-        inputs: inputPortsMeta(n.operator_key),
-        outputs: outputPortsMeta(n.operator_key),
+        hasInputs: role !== "base_ai",
+        portsSummary: `${inNames.length ? inNames.join(",") : "frame"} → ${outNames.length ? outNames.join(",") : "detections"}`,
         selected: selectedAlias.value === n.alias
       }
     };
@@ -252,13 +246,12 @@ const flowEdges = computed<Edge[]>(() =>
     const isSelected = selectedEdgeIdx.value === idx;
     const filterSuffix =
       e.filter_labels && e.filter_labels.length > 0 ? ` [${e.filter_labels.join(",")}]` : "";
+    const portLabel = e.from_port && e.to_port ? `${e.from_port} → ${e.to_port}` : "";
     return {
-      id: `te_${idx}_${e.from}_${e.from_port}_${e.to}_${e.to_port}`,
+      id: `te_${idx}_${e.from}_${e.to}`,
       source: e.from,
-      sourceHandle: e.from_port || "detections",
       target: e.to,
-      targetHandle: e.to_port || "detections",
-      label: filterSuffix.trim(),
+      label: `${portLabel}${filterSuffix}`.trim(),
       animated: true,
       selected: isSelected,
       markerEnd: MarkerType.ArrowClosed,
@@ -275,11 +268,17 @@ const selectedNode = computed(() =>
   props.nodes.find(n => n.alias === selectedAlias.value) ?? null
 );
 
+const selectedOperator = computed(() =>
+  selectedNode.value ? operatorMap.value.get(selectedNode.value.operator_key) ?? null : null
+);
+
 const selectedEdge = computed(() => {
   if (selectedEdgeIdx.value === null) return null;
   const edge = props.edges[selectedEdgeIdx.value];
   return edge ? { idx: selectedEdgeIdx.value, edge } : null;
 });
+
+const rightPanelOpen = computed(() => pickerOpen.value || Boolean(selectedNode.value) || Boolean(selectedEdge.value));
 
 function makeUniqueAlias(baseKey: string): string {
   const existing = new Set(props.nodes.map(n => n.alias));
@@ -292,41 +291,45 @@ function makeUniqueAlias(baseKey: string): string {
   return alias;
 }
 
-function openNodePicker(opts?: { sourceAlias?: string | null; position?: { x: number; y: number } | null }) {
-  pickerSourceAlias.value = opts?.sourceAlias ?? null;
-  pickerDropPos.value = opts?.position ?? null;
+function openNodePicker(sourceAlias?: string | null) {
+  pickerSourceAlias.value = sourceAlias ?? null;
   pickerSearch.value = "";
-  pickerRole.value = opts?.sourceAlias ? "" : "";
+  pickerRole.value = "";
   pickerOpen.value = true;
+  selectedAlias.value = null;
+  selectedEdgeIdx.value = null;
   nextTick(() => {
     pickerInputRef.value?.focus?.();
   });
+}
+
+function closeRightPanel() {
+  pickerOpen.value = false;
+  selectedAlias.value = null;
+  selectedEdgeIdx.value = null;
 }
 
 function addOperatorNode(op: OperatorItem) {
   validationError.value = "";
   pushUndo();
   const alias = makeUniqueAlias(op.operator_key);
-
-  let posX = pickerDropPos.value?.x;
-  let posY = pickerDropPos.value?.y;
   const sourceNode = pickerSourceAlias.value
     ? props.nodes.find(n => n.alias === pickerSourceAlias.value) ?? null
     : null;
 
-  if (typeof posX !== "number" || typeof posY !== "number") {
-    if (sourceNode) {
-      const siblingCount = props.edges.filter(e => e.from === sourceNode.alias).length;
-      posX = (sourceNode.position_x ?? 80) + 320;
-      posY = (sourceNode.position_y ?? 80) + siblingCount * 150;
-    } else {
-      const col = op.role === "base_ai" ? 0 : op.role === "task_ai" ? 1 : 2;
-      const sameColCount = props.nodes.filter(
-        n => (operatorMap.value.get(n.operator_key)?.role ?? "task_ai") === op.role
-      ).length;
-      posX = 80 + col * 320;
-      posY = 80 + sameColCount * 150;
-    }
+  let posX: number;
+  let posY: number;
+  if (sourceNode) {
+    const siblingCount = props.edges.filter(e => e.from === sourceNode.alias).length;
+    posX = (sourceNode.position_x ?? 60) + 380;
+    posY = (sourceNode.position_y ?? 80) + siblingCount * 165;
+  } else {
+    const col = op.role === "base_ai" ? 0 : op.role === "task_ai" ? 1 : 2;
+    const sameColCount = props.nodes.filter(
+      n => (operatorMap.value.get(n.operator_key)?.role ?? "task_ai") === op.role
+    ).length;
+    posX = 60 + col * 380;
+    posY = 80 + sameColCount * 165;
   }
 
   const newNode: TemplateBlueprintNode = {
@@ -338,7 +341,7 @@ function addOperatorNode(op: OperatorItem) {
   };
   emit("update:nodes", [...props.nodes, newNode]);
 
-  // Connect from explicit source node (clicked "+" on a node), or smart-match depends_on
+  // Connect from explicit source node (clicked "+" on node), or smart-match depends_on
   const addedEdges: TemplateBlueprintEdge[] = [];
   if (sourceNode) {
     const dep = (op.depends_on ?? []).find(d => d.operator_key === sourceNode.operator_key);
@@ -369,7 +372,6 @@ function addOperatorNode(op: OperatorItem) {
 
   pickerOpen.value = false;
   pickerSourceAlias.value = null;
-  pickerDropPos.value = null;
   selectedAlias.value = alias;
   selectedEdgeIdx.value = null;
 }
@@ -380,8 +382,11 @@ function onConnect(conn: Connection) {
   const src = props.nodes.find(n => n.alias === conn.source);
   const dst = props.nodes.find(n => n.alias === conn.target);
   if (!src || !dst) return;
-  const fromPort = conn.sourceHandle || defaultOutputPort(src.operator_key);
-  const toPort = conn.targetHandle || defaultInputPort(dst.operator_key);
+  const dep = (operatorMap.value.get(dst.operator_key)?.depends_on ?? []).find(
+    d => d.operator_key === src.operator_key
+  );
+  const fromPort = dep?.from_port || defaultOutputPort(src.operator_key);
+  const toPort = dep?.to_port || defaultInputPort(dst.operator_key);
   const duplicate = props.edges.some(
     e => e.from === src.alias && e.to === dst.alias && e.from_port === fromPort && e.to_port === toPort
   );
@@ -389,7 +394,13 @@ function onConnect(conn: Connection) {
 
   const nextEdges: TemplateBlueprintEdge[] = [
     ...props.edges,
-    { from: src.alias, from_port: fromPort, to: dst.alias, to_port: toPort }
+    {
+      from: src.alias,
+      from_port: fromPort,
+      to: dst.alias,
+      to_port: toPort,
+      filter_labels: dep?.filter_labels?.length ? [...dep.filter_labels] : undefined
+    }
   ];
   if (hasCycle(props.nodes, nextEdges)) {
     validationError.value = t("aegis.pipeline.cycleDetected");
@@ -397,8 +408,9 @@ function onConnect(conn: Connection) {
   }
   pushUndo();
   emit("update:edges", nextEdges);
-  selectedEdgeIdx.value = nextEdges.length - 1;
+  pickerOpen.value = false;
   selectedAlias.value = null;
+  selectedEdgeIdx.value = nextEdges.length - 1;
 }
 
 function onNodeDragStop(ev: { node: Node }) {
@@ -414,36 +426,18 @@ function onNodeDragStop(ev: { node: Node }) {
 }
 
 function onNodeClick(ev: { node: Node }) {
-  selectedAlias.value = ev.node.id;
-  selectedEdgeIdx.value = null;
   pickerOpen.value = false;
+  selectedEdgeIdx.value = null;
+  selectedAlias.value = ev.node.id;
 }
 
 function onEdgeClick(ev: { edge: Edge }) {
   const idx = typeof ev.edge.data?.idx === "number" ? ev.edge.data.idx : -1;
   if (idx >= 0 && idx < props.edges.length) {
-    selectedEdgeIdx.value = idx;
-    selectedAlias.value = null;
     pickerOpen.value = false;
+    selectedAlias.value = null;
+    selectedEdgeIdx.value = idx;
   }
-}
-
-function onPaneClick() {
-  selectedAlias.value = null;
-  selectedEdgeIdx.value = null;
-  pickerOpen.value = false;
-}
-
-function onCanvasDblClick(ev: MouseEvent) {
-  const target = ev.target as HTMLElement | null;
-  if (target?.closest(".vue-flow__node, .vue-flow__edge, .vue-flow__controls")) return;
-  let pos: { x: number; y: number } | null = null;
-  try {
-    pos = screenToFlowCoordinate({ x: ev.clientX, y: ev.clientY });
-  } catch {
-    pos = null;
-  }
-  openNodePicker({ position: pos });
 }
 
 function updateSelectedNode(patch: Partial<TemplateBlueprintNode>) {
@@ -490,8 +484,9 @@ function duplicateNodeByAlias(target: string) {
       position_y: (src.position_y ?? 80) + 120
     }
   ]);
-  selectedAlias.value = newAlias;
+  pickerOpen.value = false;
   selectedEdgeIdx.value = null;
+  selectedAlias.value = newAlias;
 }
 
 function updateEdge(idx: number, patch: Partial<TemplateBlueprintEdge>) {
@@ -551,7 +546,7 @@ function autoLayout() {
   const posMap = new Map<string, { x: number; y: number }>();
   for (const [lv, items] of buckets.entries()) {
     items.forEach((item, idx) => {
-      posMap.set(item.alias, { x: 80 + lv * 330, y: 80 + idx * 170 });
+      posMap.set(item.alias, { x: 60 + lv * 380, y: 80 + idx * 165 });
     });
   }
   emit(
@@ -566,7 +561,7 @@ function autoLayout() {
 
 function handleFitView() {
   try {
-    fitView({ padding: 0.22, duration: 220 });
+    fitView({ padding: 0.25, duration: 220 });
   } catch {
     // ignore in jsdom
   }
@@ -579,13 +574,10 @@ function isEditableTarget(target: EventTarget | null): boolean {
 
 function onKeyDown(ev: KeyboardEvent) {
   if (ev.key === "Escape") {
-    if (pickerOpen.value) {
-      pickerOpen.value = false;
+    if (rightPanelOpen.value) {
+      closeRightPanel();
       ev.preventDefault();
-      return;
     }
-    selectedAlias.value = null;
-    selectedEdgeIdx.value = null;
     return;
   }
 
@@ -594,7 +586,7 @@ function onKeyDown(ev: KeyboardEvent) {
   const mod = ev.ctrlKey || ev.metaKey;
   if (ev.key === "Tab") {
     ev.preventDefault();
-    openNodePicker({ sourceAlias: selectedAlias.value });
+    openNodePicker(selectedAlias.value);
     return;
   }
   if (mod && ev.key.toLowerCase() === "z" && !ev.shiftKey) {
@@ -635,15 +627,14 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
 <template>
   <div
     data-testid="tpl-visual-builder"
-    class="relative w-full h-full min-h-[540px] bg-slate-50 dark:bg-neutral-950 overflow-hidden"
-    @dblclick="onCanvasDblClick"
+    class="relative w-full h-full border rounded-lg bg-slate-50 dark:bg-neutral-950 overflow-hidden"
   >
-    <!-- Validation Alert (Floating Top) -->
-    <div v-if="validationError" class="absolute top-3 left-1/2 -translate-x-1/2 z-30 w-[420px] max-w-[90%]">
+    <!-- Validation Alert -->
+    <div v-if="validationError" class="absolute top-3 left-1/2 -translate-x-1/2 z-30 w-[400px] max-w-[90%]">
       <el-alert type="error" :title="validationError" show-icon closable @close="validationError = ''" />
     </div>
 
-    <!-- 100% Full-Area Vue Flow Canvas -->
+    <!-- 100% Full-Width Vue Flow Canvas -->
     <VueFlow
       :id="flowId"
       :nodes="flowNodes"
@@ -653,78 +644,72 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
       @connect="onConnect"
       @node-click="onNodeClick"
       @edge-click="onEdgeClick"
-      @pane-click="onPaneClick"
+      @pane-click="closeRightPanel"
       @node-drag-stop="onNodeDragStop"
     >
       <template #node-opNode="{ data }">
-        <div
-          class="rounded-lg bg-white dark:bg-neutral-900 shadow-sm min-w-[220px] border-2"
-          :style="{ borderColor: data.selected ? '#0ea5e9' : data.roleColor }"
-        >
-          <!-- Header -->
+        <div class="group relative flex items-center">
           <div
-            class="px-2.5 py-1.5 rounded-t-md text-xs font-medium text-white flex items-center justify-between gap-2"
-            :style="{ backgroundColor: data.roleColor }"
+            class="rounded-lg bg-white dark:bg-neutral-900 shadow-sm min-w-[205px] max-w-[240px] border-2"
+            :style="{ borderColor: data.selected ? '#0ea5e9' : data.roleColor }"
           >
-            <span class="truncate">{{ data.name }}</span>
-            <div class="flex items-center gap-1 shrink-0">
-              <span v-if="data.version" class="px-1 rounded bg-black/20 text-[10px] font-mono">
-                {{ data.version }}
-              </span>
-              <button
-                type="button"
-                class="opacity-80 hover:opacity-100 px-0.5"
-                :title="t('aegis.common.delete')"
-                @click.stop="removeNodeByAlias(data.alias)"
-              >
-                ×
-              </button>
-            </div>
-          </div>
+            <Handle v-if="data.hasInputs" type="target" :position="Position.Left" />
 
-          <!-- Multi-Port Body (MaxKB / Dify style: real input/output ports with individual Handles) -->
-          <div class="py-2 text-xs space-y-1.5">
-            <div class="px-2.5 flex items-center justify-between text-[11px] text-gray-400">
-              <span class="font-mono">{{ data.alias }}</span>
-              <el-tag v-if="data.emit_output" size="small" type="warning" effect="light">
-                {{ t("aegis.operators.emitOutputLabel") }}
-              </el-tag>
-            </div>
-
-            <!-- Input Ports -->
+            <!-- Colored Header -->
             <div
-              v-for="inp in data.inputs"
-              :key="`in-${inp.name}`"
-              class="relative px-3 py-0.5 flex items-center text-[11px] text-gray-600 dark:text-gray-300"
+              class="px-2.5 py-1.5 rounded-t-md text-xs font-medium text-white flex items-center justify-between gap-2"
+              :style="{ backgroundColor: data.roleColor }"
             >
-              <Handle :id="inp.name" type="target" :position="Position.Left" />
-              <span class="font-mono">{{ inp.name }}</span>
-              <span class="ml-1 text-[10px] text-gray-400">({{ inp.type }})</span>
+              <span class="truncate">{{ data.roleTitle }}</span>
+              <div class="flex items-center gap-1 shrink-0">
+                <span v-if="data.version" class="px-1 rounded bg-black/20 text-[10px] font-mono">
+                  {{ data.version }}
+                </span>
+                <button
+                  type="button"
+                  class="opacity-0 group-hover:opacity-100 px-1 text-white bg-transparent border-0 cursor-pointer transition"
+                  :title="t('aegis.pipeline.duplicateNode')"
+                  @click.stop="duplicateNodeByAlias(data.alias)"
+                >
+                  ⧉
+                </button>
+                <button
+                  type="button"
+                  class="opacity-0 group-hover:opacity-100 px-1 text-white bg-transparent border-0 cursor-pointer transition"
+                  :title="t('aegis.common.delete')"
+                  @click.stop="removeNodeByAlias(data.alias)"
+                >
+                  ×
+                </button>
+              </div>
             </div>
 
-            <!-- Output Ports -->
-            <div
-              v-for="outp in data.outputs"
-              :key="`out-${outp.name}`"
-              class="relative px-3 py-0.5 flex items-center justify-end text-[11px] text-gray-600 dark:text-gray-300"
-            >
-              <span class="mr-1 text-[10px] text-gray-400">({{ outp.type }})</span>
-              <span class="font-mono">{{ outp.name }}</span>
-              <Handle :id="outp.name" type="source" :position="Position.Right" />
+            <!-- Node Content -->
+            <div class="px-3 py-2 space-y-1">
+              <div class="text-xs font-semibold text-gray-800 dark:text-gray-100 truncate">
+                {{ data.name }}
+              </div>
+              <div class="text-[11px] font-mono text-gray-400 truncate">{{ data.portsSummary }}</div>
+              <div class="flex items-center justify-between gap-1 pt-0.5">
+                <span class="text-[11px] font-mono text-gray-400 truncate">{{ data.alias }}</span>
+                <el-tag v-if="data.emit_output" size="small" type="warning" effect="light">
+                  {{ t("aegis.operators.emitOutputLabel") }}
+                </el-tag>
+              </div>
             </div>
+
+            <Handle type="source" :position="Position.Right" />
           </div>
 
-          <!-- Quick Append Downstream Button (n8n style) -->
-          <div class="px-2.5 py-1 border-t dark:border-neutral-800 flex justify-end">
-            <el-button
-              size="small"
-              link
-              type="primary"
-              @click.stop="openNodePicker({ sourceAlias: data.alias })"
-            >
-              + {{ t("aegis.operators.addDagNode") }}
-            </el-button>
-          </div>
+          <!-- n8n-style Right "+" Append Downstream Button -->
+          <button
+            type="button"
+            class="ml-2 w-6 h-6 rounded-full border border-gray-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-gray-600 dark:text-gray-200 hover:border-blue-500 hover:text-blue-500 flex items-center justify-center text-sm shadow-sm shrink-0"
+            :title="t('aegis.operators.addDagNode')"
+            @click.stop="openNodePicker(data.alias)"
+          >
+            +
+          </button>
         </div>
       </template>
 
@@ -732,22 +717,27 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
       <Controls position="bottom-left" />
     </VueFlow>
 
-    <!-- Empty Canvas Quick Start -->
+    <!-- n8n-style Empty Canvas "Add first step" -->
     <div
       v-if="nodes.length === 0 && !pickerOpen"
-      class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none gap-3"
+      class="absolute inset-0 flex items-center justify-center pointer-events-none"
     >
-      <div class="text-sm text-gray-500">{{ t("aegis.pipeline.emptyCanvasHint") }}</div>
-      <el-button class="pointer-events-auto" type="primary" @click="openNodePicker()">
-        + {{ t("aegis.operators.addDagNode") }} (Tab)
-      </el-button>
+      <button
+        type="button"
+        class="pointer-events-auto flex flex-col items-center justify-center gap-2 px-10 py-8 rounded-xl border-2 border-dashed border-gray-300 dark:border-neutral-700 bg-white/90 dark:bg-neutral-900/90 hover:border-blue-500 hover:text-blue-600 transition shadow-sm"
+        @click="openNodePicker(null)"
+      >
+        <span class="text-2xl leading-none">+</span>
+        <span class="text-sm font-medium">{{ t("aegis.operators.addDagNode") }}</span>
+        <span class="text-xs text-gray-400">Tab</span>
+      </button>
     </div>
 
-    <!-- Floating Bottom Action Dock (n8n / MaxKB style) -->
+    <!-- n8n-style Floating Bottom Action Bar -->
     <div
-      class="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full border shadow-md bg-white/95 dark:bg-neutral-900/95"
+      class="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 px-3 py-1.5 rounded-full border shadow bg-white/95 dark:bg-neutral-900/95"
     >
-      <el-button size="small" type="primary" round @click="openNodePicker({ sourceAlias: selectedAlias })">
+      <el-button size="small" type="primary" round @click="openNodePicker(selectedAlias)">
         + {{ t("aegis.operators.addDagNode") }} (Tab)
       </el-button>
       <el-divider direction="vertical" />
@@ -758,8 +748,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
         {{ t("aegis.pipeline.redo") }}
       </el-button>
       <el-divider direction="vertical" />
-      <el-button size="small" text @click="autoLayout">{{ t("aegis.pipeline.autoLayout") }}</el-button>
-      <el-button size="small" text @click="handleFitView">{{ t("aegis.pipeline.fitView") }}</el-button>
+      <el-button size="small" text @click="autoLayout">{{ t("aegis.pipeline.autoLayout") }} (L)</el-button>
+      <el-button size="small" text @click="handleFitView">{{ t("aegis.pipeline.fitView") }} (F)</el-button>
       <el-popover placement="top" :width="250" trigger="click">
         <template #reference>
           <el-button size="small" text>? {{ t("aegis.pipeline.shortcuts") }}</el-button>
@@ -767,7 +757,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
         <div class="text-xs space-y-1.5">
           <div class="flex justify-between">
             <span>{{ t("aegis.operators.addDagNode") }}</span>
-            <kbd class="font-mono">Tab / 双击画布</kbd>
+            <kbd class="font-mono">Tab</kbd>
           </div>
           <div class="flex justify-between">
             <span>{{ t("aegis.pipeline.shortcutDelete") }}</span>
@@ -785,82 +775,87 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
             <span>{{ t("aegis.pipeline.shortcutLayout") }} / {{ t("aegis.pipeline.shortcutFit") }}</span>
             <kbd class="font-mono">L / F</kbd>
           </div>
+          <div class="flex justify-between">
+            <span>{{ t("aegis.pipeline.shortcutEsc") }}</span>
+            <kbd class="font-mono">Esc</kbd>
+          </div>
         </div>
       </el-popover>
     </div>
 
-    <!-- Floating Node Picker Popover (opens on demand, never wastes canvas space) -->
+    <!-- n8n-style Right Slide-Over Panel (Picker / Node Inspector / Edge Inspector) -->
     <div
-      v-if="pickerOpen"
-      class="absolute top-4 left-4 z-30 w-[300px] max-h-[calc(100%-80px)] flex flex-col rounded-lg border shadow-lg bg-white dark:bg-neutral-900 p-3"
+      v-if="rightPanelOpen"
+      class="absolute top-3 right-3 bottom-16 z-30 w-[310px] flex flex-col rounded-lg border shadow-lg bg-white dark:bg-neutral-900 p-3.5 overflow-hidden"
     >
-      <div class="flex items-center justify-between mb-2">
-        <span class="text-xs font-semibold">
-          {{ pickerSourceAlias ? `${pickerSourceAlias} → ${t("aegis.operators.addDagNode")}` : t("aegis.pipeline.operatorPalette") }}
-        </span>
-        <el-button size="small" link @click="pickerOpen = false">×</el-button>
-      </div>
+      <!-- Mode 1: Operator Picker -->
+      <template v-if="pickerOpen">
+        <div class="flex items-center justify-between mb-2.5 pb-2 border-b shrink-0">
+          <span class="text-xs font-semibold truncate">
+            {{
+              pickerSourceAlias
+                ? `${pickerSourceAlias} → ${t("aegis.operators.addDagNode")}`
+                : t("aegis.pipeline.operatorPalette")
+            }}
+          </span>
+          <el-button size="small" link @click="closeRightPanel">×</el-button>
+        </div>
 
-      <el-input
-        ref="pickerInputRef"
-        v-model="pickerSearch"
-        size="small"
-        clearable
-        :placeholder="t('aegis.pipeline.searchOperatorPlaceholder')"
-        class="mb-2"
-        @keydown.enter.prevent="filteredPickerOperators[0] && addOperatorNode(filteredPickerOperators[0])"
-      />
+        <el-input
+          ref="pickerInputRef"
+          v-model="pickerSearch"
+          size="small"
+          clearable
+          :placeholder="t('aegis.pipeline.searchOperatorPlaceholder')"
+          class="mb-2 shrink-0"
+          @keydown.enter.prevent="filteredPickerOperators[0] && addOperatorNode(filteredPickerOperators[0])"
+        />
 
-      <div class="flex flex-wrap gap-1 mb-2">
-        <el-check-tag :checked="pickerRole === ''" size="small" @change="pickerRole = ''">
-          {{ t("aegis.operators.allRoles") }}
-        </el-check-tag>
-        <el-check-tag :checked="pickerRole === 'base_ai'" size="small" @change="pickerRole = 'base_ai'">
-          {{ formatOperatorRole("base_ai", t) }}
-        </el-check-tag>
-        <el-check-tag :checked="pickerRole === 'task_ai'" size="small" @change="pickerRole = 'task_ai'">
-          {{ formatOperatorRole("task_ai", t) }}
-        </el-check-tag>
-        <el-check-tag :checked="pickerRole === 'logic'" size="small" @change="pickerRole = 'logic'">
-          {{ formatOperatorRole("logic", t) }}
-        </el-check-tag>
-      </div>
+        <div class="flex flex-wrap gap-1 mb-2.5 shrink-0">
+          <el-check-tag :checked="pickerRole === ''" size="small" @change="pickerRole = ''">
+            {{ t("aegis.operators.allRoles") }}
+          </el-check-tag>
+          <el-check-tag :checked="pickerRole === 'base_ai'" size="small" @change="pickerRole = 'base_ai'">
+            {{ formatOperatorRole("base_ai", t) }}
+          </el-check-tag>
+          <el-check-tag :checked="pickerRole === 'task_ai'" size="small" @change="pickerRole = 'task_ai'">
+            {{ formatOperatorRole("task_ai", t) }}
+          </el-check-tag>
+          <el-check-tag :checked="pickerRole === 'logic'" size="small" @change="pickerRole = 'logic'">
+            {{ formatOperatorRole("logic", t) }}
+          </el-check-tag>
+        </div>
 
-      <div class="flex-1 overflow-y-auto space-y-2.5">
-        <div v-for="grp in groupedPicker" :key="grp.role">
-          <div class="text-[11px] font-medium text-gray-400 mb-1">{{ grp.title }}</div>
-          <div class="space-y-1">
-            <button
-              v-for="op in grp.items"
-              :key="op.operator_key"
-              type="button"
-              class="w-full text-left px-2.5 py-2 rounded border text-xs hover:border-blue-400 flex items-center justify-between gap-2"
-              @click="addOperatorNode(op)"
-            >
-              <div class="min-w-0">
-                <div class="font-medium truncate">{{ op.name }}</div>
-                <div class="text-[11px] text-gray-400 font-mono truncate">{{ op.operator_key }}</div>
-              </div>
-              <el-tag v-if="activeVersionLabel(op.operator_key)" size="small" effect="plain">
-                {{ activeVersionLabel(op.operator_key) }}
-              </el-tag>
-            </button>
+        <div class="flex-1 overflow-y-auto space-y-3 pr-0.5">
+          <div v-for="grp in groupedPicker" :key="grp.role">
+            <div class="text-[11px] font-medium text-gray-400 mb-1">{{ grp.title }}</div>
+            <div class="space-y-1.5">
+              <button
+                v-for="op in grp.items"
+                :key="op.operator_key"
+                type="button"
+                class="w-full text-left px-2.5 py-2 rounded-md border text-xs hover:border-blue-400 flex items-center justify-between gap-2"
+                @click="addOperatorNode(op)"
+              >
+                <div class="min-w-0">
+                  <div class="font-medium truncate">{{ op.name }}</div>
+                  <div class="text-[11px] text-gray-400 font-mono truncate">{{ op.operator_key }}</div>
+                </div>
+                <el-tag v-if="activeVersionLabel(op.operator_key)" size="small" effect="plain">
+                  {{ activeVersionLabel(op.operator_key) }}
+                </el-tag>
+              </button>
+            </div>
+          </div>
+          <div v-if="groupedPicker.length === 0" class="text-xs text-gray-400 text-center py-8">
+            {{ t("aegis.pipeline.noMatchingOperators") }}
           </div>
         </div>
-        <div v-if="groupedPicker.length === 0" class="text-xs text-gray-400 text-center py-6">
-          {{ t("aegis.pipeline.noMatchingOperators") }}
-        </div>
-      </div>
-    </div>
+      </template>
 
-    <!-- Floating Right Inspector (only appears when a node or edge is selected) -->
-    <div
-      v-if="selectedNode || selectedEdge"
-      class="absolute top-4 right-4 z-30 w-[300px] max-h-[calc(100%-80px)] overflow-y-auto rounded-lg border shadow-lg bg-white dark:bg-neutral-900 p-3.5"
-    >
-      <!-- Node Inspector -->
-      <template v-if="selectedNode">
-        <div class="flex items-center justify-between mb-3 pb-2 border-b">
+      <!-- Mode 2: Node Inspector -->
+      <template v-else-if="selectedNode">
+        <div class="flex items-center justify-between mb-3 pb-2 border-b shrink-0">
           <span class="text-xs font-semibold">{{ t("aegis.pipeline.nodeInspector") }}</span>
           <div class="flex items-center gap-1">
             <el-button size="small" link type="primary" @click="duplicateNodeByAlias(selectedNode.alias)">
@@ -869,121 +864,148 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
             <el-button size="small" link type="danger" @click="removeNodeByAlias(selectedNode.alias)">
               {{ t("aegis.common.delete") }}
             </el-button>
-            <el-button size="small" link @click="selectedAlias = null">×</el-button>
+            <el-button size="small" link @click="closeRightPanel">×</el-button>
           </div>
         </div>
 
-        <el-form label-position="top" size="small">
-          <el-form-item :label="t('aegis.operators.nodeAlias')">
-            <el-input
-              :model-value="selectedNode.alias"
-              @change="(v: string) => updateSelectedNode({ alias: v })"
-            />
-          </el-form-item>
+        <div class="flex-1 overflow-y-auto pr-0.5">
+          <el-form label-position="top" size="small">
+            <el-form-item :label="t('aegis.operators.selectOperator')">
+              <el-select
+                :model-value="selectedNode.operator_key"
+                filterable
+                allow-create
+                class="w-full"
+                @change="(v: string) => updateSelectedNode({ operator_key: v, operator_version: '' })"
+              >
+                <el-option
+                  v-for="op in operators"
+                  :key="op.operator_key"
+                  :label="`${op.name} (${op.operator_key})`"
+                  :value="op.operator_key"
+                />
+              </el-select>
+            </el-form-item>
 
-          <el-form-item :label="t('aegis.operators.selectOperator')">
-            <el-select
-              :model-value="selectedNode.operator_key"
-              filterable
-              allow-create
-              class="w-full"
-              @change="(v: string) => updateSelectedNode({ operator_key: v, operator_version: '' })"
-            >
-              <el-option
-                v-for="op in operators"
-                :key="op.operator_key"
-                :label="`${op.name} (${op.operator_key})`"
-                :value="op.operator_key"
-              />
-            </el-select>
-          </el-form-item>
+            <el-form-item :label="t('aegis.pipeline.operatorVersion')">
+              <el-select
+                :model-value="selectedNode.operator_version || '__active__'"
+                class="w-full"
+                @change="(v: string) => updateSelectedNode({ operator_version: v === '__active__' ? undefined : v })"
+              >
+                <el-option
+                  value="__active__"
+                  :label="
+                    activeVersionLabel(selectedNode.operator_key)
+                      ? `${t('aegis.pipeline.followActiveVersion')} (${activeVersionLabel(selectedNode.operator_key)})`
+                      : t('aegis.pipeline.followActiveVersion')
+                  "
+                />
+                <el-option
+                  v-for="ver in versionsFor(selectedNode.operator_key)"
+                  :key="ver.id"
+                  :value="ver.version"
+                  :label="`${ver.version}${ver.status === 'active' ? ' ★' : ''} (${ver.arch}/${ver.accelerator})`"
+                />
+              </el-select>
+            </el-form-item>
 
-          <el-form-item :label="t('aegis.pipeline.operatorVersion')">
-            <el-select
-              :model-value="selectedNode.operator_version || ''"
-              class="w-full"
-              @change="(v: string) => updateSelectedNode({ operator_version: v || undefined })"
-            >
-              <el-option
-                value=""
-                :label="
-                  activeVersionLabel(selectedNode.operator_key)
-                    ? `${t('aegis.pipeline.followActiveVersion')} (${activeVersionLabel(selectedNode.operator_key)})`
-                    : t('aegis.pipeline.followActiveVersion')
-                "
+            <el-form-item :label="t('aegis.operators.nodeAlias')">
+              <el-input
+                :model-value="selectedNode.alias"
+                @change="(v: string) => updateSelectedNode({ alias: v })"
               />
-              <el-option
-                v-for="ver in versionsFor(selectedNode.operator_key)"
-                :key="ver.id"
-                :value="ver.version"
-                :label="`${ver.version}${ver.status === 'active' ? ' ★' : ''} (${ver.arch}/${ver.accelerator})`"
-              />
-            </el-select>
-          </el-form-item>
+            </el-form-item>
 
-          <el-form-item :label="t('aegis.operators.emitOutputLabel')">
-            <el-switch
-              :model-value="selectedNode.emit_output"
-              @change="(v: any) => updateSelectedNode({ emit_output: Boolean(v) })"
-            />
-          </el-form-item>
-        </el-form>
+            <el-form-item :label="t('aegis.operators.emitOutputLabel')">
+              <el-switch
+                :model-value="selectedNode.emit_output"
+                @change="(v: any) => updateSelectedNode({ emit_output: Boolean(v) })"
+              />
+            </el-form-item>
+
+            <div v-if="selectedOperator?.io_spec" class="pt-2 border-t text-xs space-y-1 text-gray-500">
+              <div class="font-medium">{{ t("aegis.pipeline.ioPortsPreview") }}</div>
+              <div>
+                IN:
+                <span class="font-mono text-gray-700 dark:text-gray-300">
+                  {{ (selectedOperator.io_spec.inputs ?? []).map(p => `${p.name}:${p.type}`).join(", ") || "—" }}
+                </span>
+              </div>
+              <div>
+                OUT:
+                <span class="font-mono text-gray-700 dark:text-gray-300">
+                  {{ (selectedOperator.io_spec.outputs ?? []).map(p => `${p.name}:${p.type}`).join(", ") || "—" }}
+                </span>
+              </div>
+            </div>
+          </el-form>
+        </div>
       </template>
 
-      <!-- Edge Inspector -->
+      <!-- Mode 3: Edge Inspector -->
       <template v-else-if="selectedEdge">
-        <div class="flex items-center justify-between mb-3 pb-2 border-b">
+        <div class="flex items-center justify-between mb-3 pb-2 border-b shrink-0">
           <span class="text-xs font-semibold">{{ t("aegis.pipeline.edgeInspector") }}</span>
           <div class="flex items-center gap-1">
             <el-button size="small" link type="danger" @click="removeEdge(selectedEdge.idx)">
               {{ t("aegis.pipeline.deleteEdge") }}
             </el-button>
-            <el-button size="small" link @click="selectedEdgeIdx = null">×</el-button>
+            <el-button size="small" link @click="closeRightPanel">×</el-button>
           </div>
         </div>
 
-        <el-form label-position="top" size="small">
-          <el-form-item :label="`${selectedEdge.edge.from} → ${selectedEdge.edge.to}`">
-            <div class="grid grid-cols-2 gap-2 w-full">
+        <div class="flex-1 overflow-y-auto pr-0.5">
+          <el-form label-position="top" size="small">
+            <div class="mb-3 px-2.5 py-1.5 rounded bg-gray-50 dark:bg-neutral-800 font-mono text-xs">
+              {{ selectedEdge.edge.from }} → {{ selectedEdge.edge.to }}
+            </div>
+
+            <el-form-item :label="t('aegis.operators.fromPort')">
               <el-select
                 :model-value="selectedEdge.edge.from_port"
                 filterable
                 allow-create
+                class="w-full"
                 @change="(v: string) => updateEdge(selectedEdge!.idx, { from_port: v })"
               >
                 <el-option v-for="p in outputPortsFor(selectedEdge.edge.from)" :key="p" :label="p" :value="p" />
               </el-select>
+            </el-form-item>
+
+            <el-form-item :label="t('aegis.operators.toPort')">
               <el-select
                 :model-value="selectedEdge.edge.to_port"
                 filterable
                 allow-create
+                class="w-full"
                 @change="(v: string) => updateEdge(selectedEdge!.idx, { to_port: v })"
               >
                 <el-option v-for="p in inputPortsFor(selectedEdge.edge.to)" :key="p" :label="p" :value="p" />
               </el-select>
-            </div>
-          </el-form-item>
+            </el-form-item>
 
-          <el-form-item :label="t('aegis.pipeline.filterLabels')">
-            <el-select
-              :model-value="selectedEdge.edge.filter_labels ?? []"
-              multiple
-              filterable
-              allow-create
-              default-first-option
-              class="w-full"
-              :placeholder="t('aegis.pipeline.filterLabelsPlaceholder')"
-              @change="(v: string[]) => updateEdge(selectedEdge!.idx, { filter_labels: v.length ? v : undefined })"
-            >
-              <el-option
-                v-for="lbl in labelsForAlias(selectedEdge.edge.from)"
-                :key="lbl"
-                :label="formatBehaviorLabelWithCode(lbl, t)"
-                :value="lbl"
-              />
-            </el-select>
-          </el-form-item>
-        </el-form>
+            <el-form-item :label="t('aegis.pipeline.filterLabels')">
+              <el-select
+                :model-value="selectedEdge.edge.filter_labels ?? []"
+                multiple
+                filterable
+                allow-create
+                default-first-option
+                class="w-full"
+                :placeholder="t('aegis.pipeline.filterLabelsPlaceholder')"
+                @change="(v: string[]) => updateEdge(selectedEdge!.idx, { filter_labels: v.length ? v : undefined })"
+              >
+                <el-option
+                  v-for="lbl in labelsForAlias(selectedEdge.edge.from)"
+                  :key="lbl"
+                  :label="formatBehaviorLabelWithCode(lbl, t)"
+                  :value="lbl"
+                />
+              </el-select>
+            </el-form-item>
+          </el-form>
+        </div>
       </template>
     </div>
   </div>
