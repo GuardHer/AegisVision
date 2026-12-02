@@ -9,6 +9,7 @@ import {
   listNodeOperators,
   listAllOperatorVersions,
   deployNodeOperators,
+  deleteNode,
   unloadNodeOperator,
   patchNode,
   rescheduleTask,
@@ -99,6 +100,23 @@ function vramPct(part: number, total: number): number {
   return Math.min(100, Math.max(0, Math.round((part / total) * 100)));
 }
 
+function readMetricPct(meta: Record<string, any> | undefined, ...keys: string[]): number | null {
+  if (!meta) return null;
+  for (const k of keys) {
+    const v = meta[k];
+    if (typeof v === "number" && Number.isFinite(v)) {
+      return Math.min(100, Math.max(0, Math.round(v)));
+    }
+  }
+  return null;
+}
+
+function metricBarClass(pct: number): string {
+  if (pct >= 85) return "bg-red-500";
+  if (pct >= 65) return "bg-amber-400";
+  return "bg-emerald-500";
+}
+
 function taskOperatorKeys(task: CameraPipelineTaskItem): string[] {
   const nodes = task.dag_spec?.nodes ?? [];
   return Array.from(new Set(nodes.map(n => n.operator_key || n.node_id).filter(Boolean)));
@@ -149,6 +167,16 @@ async function toggleDrain(node: AgentNodeItem) {
     const next = node.status === "draining" ? "online" : "draining";
     await updateNodeStatus(node.node_id, next);
     showSuccess(`${node.node_id} → ${formatNodeStatus(next, t)}`);
+    await loadData();
+  } catch (err: any) {
+    showError(err);
+  }
+}
+
+async function onDeleteNode(node: AgentNodeItem) {
+  try {
+    await deleteNode(node.node_id);
+    showSuccess(t("aegis.common.deleteSuccess"));
     await loadData();
   } catch (err: any) {
     showError(err);
@@ -293,7 +321,67 @@ onMounted(loadData);
               </template>
             </el-table-column>
 
-            <el-table-column :label="t('aegis.nodes.vramLedger')" min-width="210">
+            <el-table-column :label="t('aegis.nodes.telemetry')" min-width="175">
+              <template #default="{ row }">
+                <div class="flex flex-col gap-1 text-xs">
+                  <div v-if="readMetricPct(row.meta, 'cpu_percent', 'cpu_pct') !== null">
+                    <div class="flex justify-between">
+                      <span class="text-gray-500">{{ t("aegis.nodes.cpu") }}</span>
+                      <span>{{ readMetricPct(row.meta, "cpu_percent", "cpu_pct") }}%</span>
+                    </div>
+                    <div class="h-1.5 w-full bg-gray-200 dark:bg-neutral-700 rounded overflow-hidden">
+                      <div
+                        class="h-full"
+                        :class="metricBarClass(readMetricPct(row.meta, 'cpu_percent', 'cpu_pct') ?? 0)"
+                        :style="{ width: `${readMetricPct(row.meta, 'cpu_percent', 'cpu_pct') ?? 0}%` }"
+                      />
+                    </div>
+                  </div>
+                  <div v-if="readMetricPct(row.meta, 'memory_percent', 'mem_pct') !== null">
+                    <div class="flex justify-between">
+                      <span class="text-gray-500">{{ t("aegis.nodes.memory") }}</span>
+                      <span>{{ readMetricPct(row.meta, "memory_percent", "mem_pct") }}%</span>
+                    </div>
+                    <div class="h-1.5 w-full bg-gray-200 dark:bg-neutral-700 rounded overflow-hidden">
+                      <div
+                        class="h-full"
+                        :class="metricBarClass(readMetricPct(row.meta, 'memory_percent', 'mem_pct') ?? 0)"
+                        :style="{ width: `${readMetricPct(row.meta, 'memory_percent', 'mem_pct') ?? 0}%` }"
+                      />
+                    </div>
+                  </div>
+                  <div v-if="row.meta?.has_gpu && readMetricPct(row.meta, 'gpu_percent') !== null">
+                    <div class="flex justify-between">
+                      <span class="text-gray-500">
+                        {{ t("aegis.nodes.gpu") }}
+                        <template v-if="typeof row.meta?.gpu_temp_c === 'number' && row.meta.gpu_temp_c > 0">
+                          ({{ Math.round(row.meta.gpu_temp_c) }}°C)
+                        </template>
+                      </span>
+                      <span>{{ readMetricPct(row.meta, "gpu_percent") }}%</span>
+                    </div>
+                    <div class="h-1.5 w-full bg-gray-200 dark:bg-neutral-700 rounded overflow-hidden">
+                      <div
+                        class="h-full"
+                        :class="metricBarClass(readMetricPct(row.meta, 'gpu_percent') ?? 0)"
+                        :style="{ width: `${readMetricPct(row.meta, 'gpu_percent') ?? 0}%` }"
+                      />
+                    </div>
+                  </div>
+                  <span
+                    v-if="
+                      readMetricPct(row.meta, 'cpu_percent', 'cpu_pct') === null &&
+                      readMetricPct(row.meta, 'memory_percent', 'mem_pct') === null
+                    "
+                    class="text-gray-400"
+                  >
+                    —
+                  </span>
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column :label="t('aegis.nodes.vramLedger')" min-width="200">
               <template #default="{ row }">
                 <div v-if="row.vram_total_mb > 0">
                   <div class="flex justify-between text-xs mb-1">
@@ -340,34 +428,37 @@ onMounted(loadData);
               </template>
             </el-table-column>
 
-            <el-table-column :label="t('aegis.nodes.runtimeStatus')" width="145" align="center">
+            <el-table-column :label="t('aegis.nodes.runtimeStatus')" width="115" align="center">
               <template #default="{ row }">
-                <div class="flex flex-col items-center gap-0.5">
-                  <el-tooltip
-                    v-if="row.status === 'online' && row.runtime_status !== 'ready'"
-                    :content="t('aegis.nodes.runtimeOfflineHint')"
-                    placement="top"
-                  >
-                    <el-tag
-                      :type="runtimeStatusType(row.runtime_status)"
-                      size="small"
-                      :data-testid="`runtime-status-${row.node_id}`"
-                    >
-                      {{ formatRuntimeStatus(row.runtime_status, t) }}
-                    </el-tag>
-                  </el-tooltip>
+                <el-tooltip
+                  v-if="row.status === 'online' && row.runtime_status !== 'ready'"
+                  :content="t('aegis.nodes.runtimeOfflineHint')"
+                  placement="top"
+                >
                   <el-tag
-                    v-else
                     :type="runtimeStatusType(row.runtime_status)"
                     size="small"
                     :data-testid="`runtime-status-${row.node_id}`"
                   >
                     {{ formatRuntimeStatus(row.runtime_status, t) }}
                   </el-tag>
-                  <span v-if="row.runtime_api_version" class="text-[11px] text-gray-400">
-                    API v{{ row.runtime_api_version }}
-                  </span>
-                </div>
+                </el-tooltip>
+                <el-tag
+                  v-else
+                  :type="runtimeStatusType(row.runtime_status)"
+                  size="small"
+                  :data-testid="`runtime-status-${row.node_id}`"
+                >
+                  {{ formatRuntimeStatus(row.runtime_status, t) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+
+            <el-table-column :label="t('aegis.nodes.apiVersion')" width="96" align="center">
+              <template #default="{ row }">
+                <span class="text-xs font-mono text-gray-500">
+                  {{ row.runtime_api_version ? `v${row.runtime_api_version}` : "—" }}
+                </span>
               </template>
             </el-table-column>
 
@@ -375,7 +466,7 @@ onMounted(loadData);
               <template #default="{ row }">{{ formatDateTime(row.last_heartbeat_at) }}</template>
             </el-table-column>
 
-            <el-table-column :label="t('aegis.common.actions')" min-width="210" fixed="right">
+            <el-table-column :label="t('aegis.common.actions')" min-width="245" fixed="right">
               <template #default="{ row }">
                 <el-button
                   type="primary"
@@ -397,6 +488,28 @@ onMounted(loadData);
                       :type="row.status === 'draining' ? 'success' : 'warning'"
                     >
                       {{ row.status === "draining" ? t("aegis.nodes.resume") : t("aegis.nodes.drain") }}
+                    </el-button>
+                  </template>
+                </el-popconfirm>
+                <el-tooltip
+                  v-if="row.status === 'online'"
+                  :content="t('aegis.nodes.deleteNodeOnlineHint')"
+                  placement="top"
+                >
+                  <span>
+                    <el-button size="small" link type="danger" disabled>
+                      {{ t("aegis.common.delete") }}
+                    </el-button>
+                  </span>
+                </el-tooltip>
+                <el-popconfirm
+                  v-else
+                  :title="t('aegis.nodes.confirmDeleteNode')"
+                  @confirm="onDeleteNode(row)"
+                >
+                  <template #reference>
+                    <el-button size="small" link type="danger" :data-testid="`delete-node-${row.node_id}`">
+                      {{ t("aegis.common.delete") }}
                     </el-button>
                   </template>
                 </el-popconfirm>
@@ -492,7 +605,7 @@ onMounted(loadData);
     <el-drawer
       v-model="opsDrawerVisible"
       :title="`${selectedNode?.hostname || selectedNode?.node_id || ''} — ${t('aegis.nodes.loadedOperators')}`"
-      size="680px"
+      size="820px"
     >
       <div class="flex items-center gap-2 mb-4">
         <el-select
@@ -523,9 +636,21 @@ onMounted(loadData);
         <el-table-column :label="t('aegis.operators.name')" min-width="150">
           <template #default="{ row }">
             <div class="font-medium">{{ row.operator_name || row.operator_key }}</div>
-            <div class="text-xs text-gray-400">
-              v{{ row.operator_version }} · {{ formatOperatorRole(row.operator_role, t) }}
+            <div v-if="row.operator_name && row.operator_key" class="text-xs text-gray-400 font-mono">
+              {{ row.operator_key }}
             </div>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('aegis.operators.version')" width="95" align="center">
+          <template #default="{ row }">
+            <span class="font-mono text-xs">{{ row.operator_version }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('aegis.operators.role')" width="115" align="center">
+          <template #default="{ row }">
+            <el-tag size="small" effect="plain">
+              {{ formatOperatorRole(row.operator_role, t) }}
+            </el-tag>
           </template>
         </el-table-column>
         <el-table-column :label="t('aegis.common.status')" width="110">

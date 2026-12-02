@@ -635,6 +635,11 @@ aegis:
     uploadHint: Drop .aegisop.tar.gz or .zip here or click to select. The platform validates root operator.yaml, extracts params_schema, and stores it in Object Storage.
     uploadSuccess: Operator package uploaded and registered
     deployToNodes: Deploy to Nodes
+    rolloutToCameras: Rollout to Cameras
+    confirmRollout: Hot-upgrade all camera pipelines and rules using older versions of this operator to this version?
+    rolloutSuccess: Rollout completed
+    rolloutResult: "Upgraded {cameras} camera(s) and {rules} rule(s)"
+    rolloutNoChanges: No cameras are currently using older versions of this operator
     deployDrawerTitle: Deploy Operator to Compute Nodes
     deploySuccess: Operator deployment commands dispatched
     selectTargetNodes: Select at least one compatible node
@@ -702,7 +707,10 @@ aegis:
     hardwareProfile: Hardware & Runtime
     agentStatus: Agent Status
     runtimeStatus: Runtime Status
+    apiVersion: API Version
     runtimeOfflineHint: Agent is online, but local Runtime is offline. Check the Unified Operator Runtime process.
+    confirmDeleteNode: Delete this offline node record?
+    deleteNodeOnlineHint: Online nodes cannot be deleted; stop the agent or take it offline first.
     vramLedger: VRAM Used / Reserved / Free
     streamLoad: Video Streams
     autoDeploy: Auto-Deploy Operators

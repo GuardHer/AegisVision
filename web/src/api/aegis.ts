@@ -652,6 +652,19 @@ export const updateOperatorVersion = (
     `/api/v1/operator-versions/${versionId}`,
     { data }
   );
+export const deleteOperatorVersion = (versionId: string) =>
+  http.request<ApiEnvelope<{ deleted: boolean }>>(
+    "delete",
+    `/api/v1/operator-versions/${versionId}`
+  );
+export const rolloutOperatorVersion = (versionId: string) =>
+  http.request<
+    ApiEnvelope<{
+      target_version_id: string;
+      updated_cameras: number;
+      updated_rules: number;
+    }>
+  >("post", `/api/v1/operator-versions/${versionId}/rollout`);
 
 export const listBehaviorTemplates = () =>
   http.request<ApiEnvelope<BehaviorTemplateItem[]>>("get", "/api/v1/behavior-templates");
@@ -799,6 +812,11 @@ export const updateNodeStatus = (nodeId: string, status: string) =>
   http.request<ApiEnvelope<AgentNodeItem>>("put", `/api/v1/nodes/${nodeId}/status`, {
     data: { status }
   });
+export const deleteNode = (nodeId: string) =>
+  http.request<ApiEnvelope<{ deleted: boolean; node_id: string }>>(
+    "delete",
+    `/api/v1/nodes/${nodeId}`
+  );
 export const patchNode = (
   nodeId: string,
   data: { auto_deploy_operators?: boolean; max_video_streams?: number }

@@ -44,6 +44,9 @@ SET vram_reserved_mb = $2,
     updated_at = NOW()
 WHERE node_id = $1;
 
+-- name: DeleteAgentNode :exec
+DELETE FROM agent_nodes WHERE node_id = $1;
+
 -- name: UpdateAgentNodeHeartbeat :exec
 UPDATE agent_nodes
 SET running_streams = $2,

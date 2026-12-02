@@ -57,6 +57,15 @@ func (q *Queries) CreateCameraPipelineTask(ctx context.Context, arg CreateCamera
 	return i, err
 }
 
+const deleteAgentNode = `-- name: DeleteAgentNode :exec
+DELETE FROM agent_nodes WHERE node_id = $1
+`
+
+func (q *Queries) DeleteAgentNode(ctx context.Context, nodeID string) error {
+	_, err := q.db.Exec(ctx, deleteAgentNode, nodeID)
+	return err
+}
+
 const getActivePipelineTaskByCameraID = `-- name: GetActivePipelineTaskByCameraID :one
 SELECT id, camera_id, assigned_node_id, ingest_instance_id, desired_state, actual_state, lease_id, lease_expires_at, config_version, last_frame_at, error_message, created_at, updated_at FROM camera_pipeline_tasks
 WHERE camera_id = $1 AND desired_state = 'running'

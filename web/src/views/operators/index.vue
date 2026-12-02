@@ -8,6 +8,8 @@ import {
   listOperatorVersions,
   uploadOperatorPackage,
   updateOperatorVersion,
+  deleteOperatorVersion,
+  rolloutOperatorVersion,
   deleteOperator,
   listBehaviorTemplates,
   createBehaviorTemplate,
@@ -116,6 +118,46 @@ async function handleDeleteOperator(op: OperatorItem) {
     await deleteOperator(op.id);
     ElMessage.success(t("aegis.common.deleteSuccess"));
     await fetchOperators();
+  } catch (e) {
+    if (e !== "cancel") {
+      ElMessage.error(extractErrorMessage(e, t("aegis.common.loadFailed")));
+    }
+  }
+}
+
+async function handleRolloutVersion(op: OperatorItem, ver: OperatorVersionItem) {
+  try {
+    await ElMessageBox.confirm(
+      `${op.name} (${ver.version}) — ${t("aegis.operators.confirmRollout")}`,
+      t("aegis.common.confirmTitle"),
+      { type: "warning" }
+    );
+    const res = await rolloutOperatorVersion(ver.id);
+    const cams = res.data?.updated_cameras ?? 0;
+    const rules = res.data?.updated_rules ?? 0;
+    if (cams === 0 && rules === 0) {
+      ElMessage.info(t("aegis.operators.rolloutNoChanges"));
+    } else {
+      ElMessage.success(
+        `${t("aegis.operators.rolloutSuccess")} (${t("aegis.operators.rolloutResult", { cameras: cams, rules })})`
+      );
+    }
+    await refreshVersions(op.id);
+  } catch (e) {
+    if (e !== "cancel") {
+      ElMessage.error(extractErrorMessage(e, t("aegis.common.loadFailed")));
+    }
+  }
+}
+
+async function handleDeleteVersion(opId: string, ver: OperatorVersionItem) {
+  try {
+    await ElMessageBox.confirm(t("aegis.common.confirmDelete"), t("aegis.common.confirmTitle"), {
+      type: "warning"
+    });
+    await deleteOperatorVersion(ver.id);
+    ElMessage.success(t("aegis.common.deleteSuccess"));
+    await refreshVersions(opId);
   } catch (e) {
     if (e !== "cancel") {
       ElMessage.error(extractErrorMessage(e, t("aegis.common.loadFailed")));
@@ -591,7 +633,7 @@ onMounted(fetchOperators);
                       </el-tag>
                     </template>
                   </el-table-column>
-                  <el-table-column :label="t('aegis.common.actions')" min-width="210">
+                  <el-table-column :label="t('aegis.common.actions')" min-width="290">
                     <template #default="{ row: v }">
                       <el-button
                         type="primary"
@@ -602,11 +644,29 @@ onMounted(fetchOperators);
                         {{ t("aegis.operators.deployToNodes") }}
                       </el-button>
                       <el-button
+                        v-if="v.status === 'active'"
+                        type="success"
+                        size="small"
+                        link
+                        :data-testid="`rollout-ver-${v.id}`"
+                        @click="handleRolloutVersion(row, v)"
+                      >
+                        {{ t("aegis.operators.rolloutToCameras") }}
+                      </el-button>
+                      <el-button
                         size="small"
                         link
                         @click="toggleVersionStatus(row.id, v)"
                       >
                         {{ v.status === "active" ? t("aegis.algorithms.deprecate") : t("aegis.algorithms.activate") }}
+                      </el-button>
+                      <el-button
+                        type="danger"
+                        size="small"
+                        link
+                        @click="handleDeleteVersion(row.id, v)"
+                      >
+                        {{ t("aegis.common.delete") }}
                       </el-button>
                     </template>
                   </el-table-column>

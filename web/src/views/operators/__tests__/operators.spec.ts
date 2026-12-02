@@ -23,6 +23,8 @@ const apiMocks = vi.hoisted(() => ({
   listOperatorVersions: vi.fn(),
   uploadOperatorPackage: vi.fn(),
   updateOperatorVersion: vi.fn(),
+  deleteOperatorVersion: vi.fn(),
+  rolloutOperatorVersion: vi.fn(),
   deleteOperator: vi.fn(),
   listBehaviorTemplates: vi.fn(),
   createBehaviorTemplate: vi.fn(),

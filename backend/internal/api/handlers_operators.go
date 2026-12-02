@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"aegisvision/backend/internal/auth"
+	"aegisvision/backend/internal/dagcompiler"
 	"aegisvision/backend/internal/domain"
 	"aegisvision/backend/internal/platform/oparchive"
 	"aegisvision/backend/internal/platform/postgres"
@@ -310,6 +311,137 @@ func (h *OperatorsHandler) DeleteVersion(c *gin.Context) {
 	emitConfigEvent(ctx, h.pub, h.log, "operator_version", "deleted", verID.String())
 	recordAudit(c, h.store, h.log, "operator.delete_version", "operator", verID.String(), "Deleted operator version "+ver.Version, nil)
 	respondOK(c, gin.H{"deleted": true})
+}
+
+// RolloutVersion upgrades all camera pipelines and rules referencing older/other versions of the same
+// operator to the specified active version in a single transaction, triggering zero-downtime hot reload.
+func (h *OperatorsHandler) RolloutVersion(c *gin.Context) {
+	verID, err := uuid.Parse(c.Param("version_id"))
+	if err != nil {
+		respondErr(c, domain.NewInvalidArgumentError("invalid version id", err))
+		return
+	}
+	ctx := c.Request.Context()
+	targetVer, err := h.store.Queries().GetOperatorVersionByID(ctx, verID)
+	if err != nil {
+		respondErr(c, err)
+		return
+	}
+	if targetVer.Status != "active" {
+		respondErr(c, domain.NewInvalidArgumentError("only active operator versions can be rolled out", nil))
+		return
+	}
+	siblings, err := h.store.Queries().ListOperatorVersionsByOperator(ctx, targetVer.OperatorID)
+	if err != nil {
+		respondErr(c, err)
+		return
+	}
+	oldVerSet := make(map[uuid.UUID]struct{}, len(siblings))
+	for _, s := range siblings {
+		if s.ID != targetVer.ID {
+			oldVerSet[s.ID] = struct{}{}
+		}
+	}
+	if len(oldVerSet) == 0 {
+		respondOK(c, gin.H{
+			"target_version_id": targetVer.ID,
+			"updated_cameras":   0,
+			"updated_rules":     0,
+		})
+		return
+	}
+
+	pipelines, err := h.store.Queries().ListAllCameraPipelines(ctx)
+	if err != nil {
+		respondErr(c, err)
+		return
+	}
+
+	updatedCameras := 0
+	updatedRules := 0
+	if err := h.store.WithTx(ctx, func(q *sqlcgen.Queries) error {
+		for _, p := range pipelines {
+			var dag dagcompiler.DAGSpec
+			if uErr := json.Unmarshal(p.DagSpec, &dag); uErr != nil {
+				continue
+			}
+			changed := false
+			for i := range dag.Nodes {
+				if _, isOld := oldVerSet[dag.Nodes[i].OperatorVersionID]; isOld {
+					dag.Nodes[i].OperatorVersionID = targetVer.ID
+					changed = true
+				}
+			}
+			if !changed {
+				continue
+			}
+			dagJSON, _ := json.Marshal(dag)
+			reqOpIDs := dagcompiler.ExtractRequiredOperatorVersionIDs(dag)
+			if _, upErr := q.UpsertCameraPipeline(ctx, sqlcgen.UpsertCameraPipelineParams{
+				CameraID:                   p.CameraID,
+				Mode:                       p.Mode,
+				DagSpec:                    dagJSON,
+				RequiredOperatorVersionIds: reqOpIDs,
+				ScheduleMode:               p.ScheduleMode,
+				PinnedNodeID:               p.PinnedNodeID,
+				Enabled:                    p.Enabled,
+			}); upErr != nil {
+				return upErr
+			}
+			updatedCameras++
+
+			camRules, rErr := q.ListRulesByCamera(ctx, p.CameraID)
+			if rErr != nil {
+				return rErr
+			}
+			for _, r := range camRules {
+				if !r.OperatorVersionID.Valid {
+					continue
+				}
+				if _, isOld := oldVerSet[r.OperatorVersionID.UUID]; !isOld {
+					continue
+				}
+				if _, urErr := q.UpdateCameraRule(ctx, sqlcgen.UpdateCameraRuleParams{
+					ID:                 r.ID,
+					RoiID:              r.RoiID,
+					BehaviorTemplateID: r.BehaviorTemplateID,
+					PipelineNodeID:     r.PipelineNodeID,
+					OperatorVersionID:  uuid.NullUUID{UUID: targetVer.ID, Valid: true},
+					Name:               r.Name,
+					RuleMode:           r.RuleMode,
+					Params:             r.Params,
+					NodeParamsOverride: r.NodeParamsOverride,
+					ScheduleID:         r.ScheduleID,
+					RecordVideo:        r.RecordVideo,
+					VideoPreSeconds:    r.VideoPreSeconds,
+					VideoPostSeconds:   r.VideoPostSeconds,
+					Enabled:            r.Enabled,
+				}); urErr != nil {
+					return urErr
+				}
+				updatedRules++
+			}
+		}
+		return nil
+	}); err != nil {
+		respondErr(c, err)
+		return
+	}
+
+	if updatedCameras > 0 {
+		emitConfigEvent(ctx, h.pub, h.log, "camera_pipeline", "rollout", targetVer.ID.String())
+	}
+	if updatedRules > 0 {
+		emitConfigEvent(ctx, h.pub, h.log, "rule", "rollout", targetVer.ID.String())
+	}
+	recordAudit(c, h.store, h.log, "operator.rollout_version", "operator", targetVer.ID.String(),
+		fmt.Sprintf("Rolled out operator version %s to %d camera(s) and %d rule(s)", targetVer.Version, updatedCameras, updatedRules),
+		map[string]any{"updated_cameras": updatedCameras, "updated_rules": updatedRules})
+	respondOK(c, gin.H{
+		"target_version_id": targetVer.ID,
+		"updated_cameras":   updatedCameras,
+		"updated_rules":     updatedRules,
+	})
 }
 
 // ListVersions returns all versions under an operator enriched with 30d FP stats and loaded node counts.

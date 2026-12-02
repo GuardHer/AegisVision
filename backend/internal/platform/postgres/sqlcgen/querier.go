@@ -42,6 +42,7 @@ type Querier interface {
 	CreateSOPCycle(ctx context.Context, arg CreateSOPCycleParams) (SopCycle, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	CreateZone(ctx context.Context, arg CreateZoneParams) (Zone, error)
+	DeleteAgentNode(ctx context.Context, nodeID string) error
 	DeleteAlarmChannel(ctx context.Context, id uuid.UUID) error
 	DeleteArmingSchedule(ctx context.Context, id uuid.UUID) error
 	DeleteBehaviorTemplate(ctx context.Context, id uuid.UUID) error

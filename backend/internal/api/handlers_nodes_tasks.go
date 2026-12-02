@@ -87,6 +87,32 @@ func (h *NodesTasksHandler) GetNode(c *gin.Context) {
 	respondOK(c, node)
 }
 
+// DeleteNode removes an offline or draining compute node record.
+func (h *NodesTasksHandler) DeleteNode(c *gin.Context) {
+	nodeID := strings.TrimSpace(c.Param("node_id"))
+	if nodeID == "" {
+		respondErr(c, domain.NewInvalidArgumentError("node_id is required", nil))
+		return
+	}
+	ctx := c.Request.Context()
+	node, err := h.store.Queries().GetAgentNodeByID(ctx, nodeID)
+	if err != nil {
+		respondErr(c, err)
+		return
+	}
+	if node.Status == domain.NodeStatusOnline {
+		respondErr(c, domain.NewConflictError("cannot delete an online node; stop the agent or drain it first", nil))
+		return
+	}
+	if err := h.store.Queries().DeleteAgentNode(ctx, nodeID); err != nil {
+		respondErr(c, err)
+		return
+	}
+	emitConfigEvent(ctx, h.pub, h.log, "node", "deleted", nodeID)
+	recordAudit(c, h.store, h.log, "node.delete", "node", nodeID, "Deleted offline compute node "+nodeID, nil)
+	respondOK(c, gin.H{"deleted": true, "node_id": nodeID})
+}
+
 // UpdateNodeConfig updates node status (online/offline/draining) and/or auto_deploy_operators switch.
 func (h *NodesTasksHandler) UpdateNodeConfig(c *gin.Context) {
 	nodeID := c.Param("node_id")

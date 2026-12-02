@@ -309,9 +309,6 @@ async function loadAll() {
     schedules.value = schedRes?.data ?? [];
     if (pipeRes?.data) {
       pipeline.value = pipeRes.data;
-      if (pipeRes.data.mode === "advanced") {
-        configMode.value = "advanced";
-      }
     }
     await refreshCompilePreview();
     loadError.value = "";
@@ -601,6 +598,32 @@ async function saveRule() {
     showError(err);
   } finally {
     savingRule.value = false;
+  }
+}
+
+async function toggleRuleEnabled(row: CameraRuleItem, nextEnabled: boolean) {
+  try {
+    await updateRule(row.id, {
+      roi_id: row.roi_id,
+      behavior_template_id: row.behavior_template_id || "",
+      pipeline_node_id: row.pipeline_node_id || "",
+      operator_version_id: row.operator_version_id || "",
+      name: row.name,
+      rule_mode: row.rule_mode,
+      params: row.params ?? {},
+      node_params_override: row.node_params_override ?? {},
+      schedule_id: row.schedule_id || "",
+      record_video: Boolean(row.record_video),
+      video_pre_seconds: row.video_pre_seconds ?? 5,
+      video_post_seconds: row.video_post_seconds ?? 5,
+      enabled: nextEnabled
+    });
+    row.enabled = nextEnabled;
+    showSuccess(t("aegis.common.saveSuccess"));
+    await loadAll();
+  } catch (err: any) {
+    showError(err);
+    await loadAll();
   }
 }
 
@@ -944,11 +967,14 @@ onBeforeUnmount(() => {
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column :label="t('aegis.common.enabled')" width="84">
+            <el-table-column :label="t('aegis.common.enabled')" width="96" align="center">
               <template #default="{ row }">
-                <el-tag :type="row.enabled ? 'success' : 'danger'" size="small">
-                  {{ row.enabled ? t("aegis.common.enabled") : t("aegis.common.disabled") }}
-                </el-tag>
+                <el-switch
+                  :model-value="Boolean(row.enabled)"
+                  size="small"
+                  :data-testid="`toggle-rule-${row.id}`"
+                  @change="(val: any) => toggleRuleEnabled(row, Boolean(val))"
+                />
               </template>
             </el-table-column>
             <el-table-column :label="t('aegis.common.actions')" width="136" fixed="right">
@@ -1202,6 +1228,9 @@ onBeforeUnmount(() => {
         </el-form-item>
         <el-form-item :label="t('aegis.cameras.recordVideo')">
           <el-switch v-model="ruleForm.record_video" />
+        </el-form-item>
+        <el-form-item :label="t('aegis.common.enabled')">
+          <el-switch v-model="ruleForm.enabled" />
         </el-form-item>
         <el-form-item :label="t('aegis.cameras.channels')">
           <el-select v-model="ruleForm.channel_ids" multiple class="w-full">

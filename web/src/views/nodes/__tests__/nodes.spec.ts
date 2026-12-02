@@ -25,6 +25,7 @@ vi.mock("vue-i18n", () => ({
 const apiMocks = vi.hoisted(() => ({
   listNodes: vi.fn(),
   updateNodeStatus: vi.fn(),
+  deleteNode: vi.fn(),
   patchNode: vi.fn(),
   listNodeOperators: vi.fn(),
   deployNodeOperators: vi.fn(),
@@ -132,7 +133,9 @@ describe("Nodes & Single-Camera Pipeline Tasks View", () => {
     expect(text).toContain("NVIDIA L4");
     expect(text).toContain("3 / 16");
     expect(text).toContain("4096");
-    expect(text).toContain("API v1.0");
+    expect(text).toContain("v1.0");
+    expect(text).toContain("32%");
+    expect(text).toContain("48%");
     const rtBadge = wrapper.find("[data-testid='runtime-status-gpu-node-01']");
     expect(rtBadge.exists()).toBe(true);
     expect(rtBadge.text()).toContain("就绪");
