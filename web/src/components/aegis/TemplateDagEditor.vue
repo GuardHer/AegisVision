@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import {
+  Handle,
   MarkerType,
   Position,
   VueFlow,
@@ -213,30 +214,26 @@ const flowNodes = computed<Node[]>(() =>
     const op = operatorMap.value.get(n.operator_key);
     const role = op?.role ?? "task_ai";
     const borderColor = roleColors[role] || "#475569";
-    const posX = typeof n.position_x === "number" ? n.position_x : 60 + (idx % 3) * 320;
-    const posY = typeof n.position_y === "number" ? n.position_y : 80 + Math.floor(idx / 3) * 145;
-    const star = n.emit_output ? " ★" : "";
+    const posX = typeof n.position_x === "number" ? n.position_x : 60 + (idx % 3) * 340;
+    const posY = typeof n.position_y === "number" ? n.position_y : 90 + Math.floor(idx / 3) * 150;
     const ver = n.operator_version || activeVersionLabel(n.operator_key);
-    const verText = ver ? ` (${ver})` : "";
     return {
       id: n.alias,
-      type: "default",
+      type: "opNode",
       sourcePosition: Position.Right,
       targetPosition: Position.Left,
       position: { x: posX, y: posY },
       selected: selectedAlias.value === n.alias,
       data: {
-        label: `${op?.name || n.operator_key || n.alias}${star}\n[${n.alias}]${verText}`,
-        role
-      },
-      style: {
-        border: `2px solid ${selectedAlias.value === n.alias ? "#0ea5e9" : borderColor}`,
-        borderRadius: "8px",
-        padding: "8px 10px",
-        background: "#ffffff",
-        fontSize: "12px",
-        whiteSpace: "pre-line",
-        minWidth: "160px"
+        alias: n.alias,
+        name: op?.name || n.operator_key || n.alias,
+        role,
+        roleTitle: formatOperatorRole(role, t),
+        borderColor,
+        version: ver,
+        emit_output: n.emit_output,
+        hasInputs: role !== "base_ai",
+        selected: selectedAlias.value === n.alias
       }
     };
   })
@@ -471,6 +468,16 @@ function removeNodeByAlias(target: string) {
   selectedEdgeIdx.value = null;
 }
 
+function toggleEmitOutputByAlias(target: string) {
+  const src = props.nodes.find(n => n.alias === target);
+  if (!src) return;
+  pushUndo();
+  emit(
+    "update:nodes",
+    props.nodes.map(n => (n.alias === target ? { ...n, emit_output: !n.emit_output } : n))
+  );
+}
+
 function duplicateNodeByAlias(target: string) {
   const src = props.nodes.find(n => n.alias === target);
   if (!src) return;
@@ -648,6 +655,84 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
       @pane-click="closeRightPanel"
       @node-drag-stop="onNodeDragStop"
     >
+      <template #node-opNode="{ data }">
+        <div class="group relative">
+          <!-- n8n-style Hover Action Bar above Node -->
+          <div
+            class="absolute -top-9 left-1/2 -translate-x-1/2 pb-1.5 z-10 transition-opacity"
+            :class="data.selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 pointer-events-none group-hover:pointer-events-auto'"
+          >
+            <div class="flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border bg-white dark:bg-neutral-900 shadow-sm text-gray-600 dark:text-gray-300">
+              <button
+                type="button"
+                class="w-6 h-6 rounded hover:bg-gray-100 dark:hover:bg-neutral-800 hover:text-blue-600 flex items-center justify-center text-sm bg-transparent border-0 cursor-pointer"
+                :title="t('aegis.operators.addDagNode')"
+                @click.stop="openNodePicker(data.alias)"
+              >
+                +
+              </button>
+              <button
+                type="button"
+                class="w-6 h-6 rounded hover:bg-gray-100 dark:hover:bg-neutral-800 flex items-center justify-center text-xs bg-transparent border-0 cursor-pointer"
+                :class="data.emit_output ? 'text-amber-500' : 'hover:text-amber-500'"
+                :title="t('aegis.operators.emitOutputLabel')"
+                @click.stop="toggleEmitOutputByAlias(data.alias)"
+              >
+                ★
+              </button>
+              <button
+                type="button"
+                class="w-6 h-6 rounded hover:bg-gray-100 dark:hover:bg-neutral-800 hover:text-blue-600 flex items-center justify-center text-xs bg-transparent border-0 cursor-pointer"
+                :title="t('aegis.pipeline.duplicateNode')"
+                @click.stop="duplicateNodeByAlias(data.alias)"
+              >
+                ⧉
+              </button>
+              <button
+                type="button"
+                class="w-6 h-6 rounded hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-500 flex items-center justify-center text-sm bg-transparent border-0 cursor-pointer"
+                :title="t('aegis.common.delete')"
+                @click.stop="removeNodeByAlias(data.alias)"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+
+          <!-- Clean White Card with Role Border -->
+          <div
+            class="rounded-lg bg-white dark:bg-neutral-900 px-3 py-2.5 min-w-[185px] max-w-[230px] shadow-xs"
+            :style="{ border: `2px solid ${data.selected ? '#0ea5e9' : data.borderColor}` }"
+          >
+            <Handle v-if="data.hasInputs" type="target" :position="Position.Left" />
+
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[13px] font-semibold text-gray-800 dark:text-gray-100 truncate leading-tight">
+                {{ data.name }}
+              </span>
+              <span
+                v-if="data.emit_output"
+                class="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300 shrink-0 leading-none"
+              >
+                ★ {{ t("aegis.operators.emitOutputLabel") }}
+              </span>
+            </div>
+
+            <div class="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-gray-400 leading-none">
+              <span class="flex items-center gap-1 truncate">
+                <span class="inline-block w-1.5 h-1.5 rounded-full shrink-0" :style="{ backgroundColor: data.borderColor }" />
+                <span class="truncate">{{ data.roleTitle }}</span>
+              </span>
+              <span class="font-mono shrink-0">
+                {{ data.alias }}<template v-if="data.version"> · {{ data.version }}</template>
+              </span>
+            </div>
+
+            <Handle type="source" :position="Position.Right" />
+          </div>
+        </div>
+      </template>
+
       <Background />
       <Controls position="bottom-left" />
     </VueFlow>
