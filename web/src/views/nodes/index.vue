@@ -317,6 +317,9 @@ onMounted(loadData);
                   <el-tag v-if="row.cuda_version" size="small" type="success">
                     CUDA {{ row.cuda_version }}
                   </el-tag>
+                  <el-tag v-if="row.meta?.agent_version" size="small" effect="plain" type="info">
+                    Agent v{{ row.meta.agent_version }}
+                  </el-tag>
                 </div>
               </template>
             </el-table-column>

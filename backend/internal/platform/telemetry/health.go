@@ -8,6 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"aegisvision/backend/internal/version"
 )
 
 // CheckFunc verifies a single dependency's readiness.
@@ -54,11 +56,15 @@ func (h *Health) Handler() http.Handler {
 }
 
 func (h *Health) handleHealthz(w http.ResponseWriter, _ *http.Request) {
+	info := version.Current(h.service)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"status":  "ok",
-		"service": h.service,
+		"status":     "ok",
+		"service":    h.service,
+		"version":    info.Version,
+		"git_commit": info.GitCommit,
+		"build_time": info.BuildTime,
 	})
 }
 
@@ -100,10 +106,14 @@ func (h *Health) handleReadyz(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	info := version.Current(h.service)
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"status":  "ready",
-		"service": h.service,
+		"status":     "ready",
+		"service":    h.service,
+		"version":    info.Version,
+		"git_commit": info.GitCommit,
+		"build_time": info.BuildTime,
 	})
 }
 

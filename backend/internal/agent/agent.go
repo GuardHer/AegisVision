@@ -20,6 +20,7 @@ import (
 
 	agentv1 "aegisvision/backend/gen/go/agent/v1"
 	runtimev1 "aegisvision/backend/gen/go/runtime/v1"
+	"aegisvision/backend/internal/version"
 )
 
 // NodeAgentDeps configures a compute-host NodeAgent talking to 1 local UnifiedOperatorRuntime.
@@ -72,7 +73,7 @@ func NewNodeAgent(deps NodeAgentDeps) *NodeAgent {
 		deps.HeartbeatInterval = 5 * time.Second
 	}
 	if deps.AgentVersion == "" {
-		deps.AgentVersion = "0.2.0"
+		deps.AgentVersion = version.Current("aegis-agent").Version
 	}
 	na := &NodeAgent{
 		nodeID:            deps.NodeID,

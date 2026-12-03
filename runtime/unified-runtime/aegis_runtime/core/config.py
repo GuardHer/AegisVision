@@ -6,6 +6,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from aegis_runtime import __version__ as _PKG_VERSION
+
 
 @dataclass(frozen=True)
 class RuntimeConfig:
@@ -16,7 +18,7 @@ class RuntimeConfig:
     heartbeat_interval_s: float = 1.0
     lease_scan_interval_s: float = 2.0
     result_queue_size: int = 256
-    runtime_version: str = "2.0.0"
+    runtime_version: str = _PKG_VERSION
     runtime_api_version: str = "1.0"
     max_workers: int = 16
 
@@ -30,5 +32,5 @@ class RuntimeConfig:
             heartbeat_interval_s=float(os.getenv("AEGIS_HEARTBEAT_INTERVAL_S", "1.0")),
             lease_scan_interval_s=float(os.getenv("AEGIS_LEASE_SCAN_INTERVAL_S", "2.0")),
             result_queue_size=int(os.getenv("AEGIS_RESULT_QUEUE_SIZE", "256")),
-            runtime_version=os.getenv("AEGIS_RUNTIME_VERSION", "2.0.0"),
+            runtime_version=os.getenv("AEGIS_RUNTIME_VERSION", _PKG_VERSION),
         )

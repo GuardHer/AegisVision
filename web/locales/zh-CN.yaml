@@ -869,6 +869,11 @@ aegis:
     healthAllHealthy: 所有核心基础设施组件运行正常
     healthDegradedWarning: 检测到部分基础设施组件处于降级或异常状态，请尽快排查
     healthEmpty: 暂无组件健康检查数据
+  version:
+    updateAvailableTitle: 发现系统新版本
+    updateAvailableMsg: 前端已在线更新至 v{version}，点击立即刷新以加载最新界面（当前视频监控不会中断）。
+    reloadNow: 立即刷新
+    newVersionBadge: 新版本 v{version}，点击刷新
 status:
   pureLoad: 加载中...
   pureMessage: 消息

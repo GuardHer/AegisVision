@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -21,12 +23,19 @@ import (
 	"aegisvision/backend/internal/platform/rabbitmq"
 	platformredis "aegisvision/backend/internal/platform/redis"
 	"aegisvision/backend/internal/platform/storage"
+	"aegisvision/backend/internal/platform/telemetry"
 	"aegisvision/backend/internal/rules"
+	"aegisvision/backend/internal/version"
 )
 
 func main() {
 	cfgPath := flag.String("config", "", "Path to YAML configuration file")
+	showVersion := flag.Bool("version", false, "Print version information and exit")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println(version.Current("aegis-ingest"))
+		return
+	}
 
 	cfg, err := config.Load(*cfgPath)
 	if err != nil {
@@ -40,6 +49,8 @@ func main() {
 		Level:      cfg.Log.Level,
 		Format:     cfg.Log.Format,
 	})
+	ver := version.Current("aegis-ingest")
+	log.Info("aegis-ingest starting", "version", ver.Version, "git_commit", ver.GitCommit, "build_time", ver.BuildTime)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -129,7 +140,29 @@ func main() {
 	)
 	agentv1.RegisterAgentGatewayServer(grpcSrv, gw)
 
+	health := telemetry.NewHealth("aegis-ingest")
+	health.AddReadinessCheck("postgres", pgStore.Ping)
+	health.AddReadinessCheck("redis", redisClient.Ping)
+	healthAddr := os.Getenv("AEGIS_HTTP_INGEST_ADDR")
+	if healthAddr == "" {
+		healthAddr = ":8085"
+	}
+	healthSrv := &http.Server{
+		Addr:              healthAddr,
+		Handler:           health.Handler(),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	health.SetReady(true)
+
 	g, gCtx := errgroup.WithContext(ctx)
+
+	g.Go(func() error {
+		log.Info("aegis-ingest health HTTP listening", "addr", healthAddr)
+		if err := healthSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
+	})
 
 	g.Go(func() error {
 		log.Info("aegis-ingest gRPC listening", "addr", cfg.GRPC.IngestAddr)
@@ -138,6 +171,10 @@ func main() {
 
 	g.Go(func() error {
 		<-gCtx.Done()
+		health.SetReady(false)
+		shutCtx, shutCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer shutCancel()
+		_ = healthSrv.Shutdown(shutCtx)
 		done := make(chan struct{})
 		go func() {
 			grpcSrv.GracefulStop()

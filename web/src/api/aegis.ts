@@ -1013,3 +1013,14 @@ export const updatePlatformSettings = (data: PlatformSettings) =>
   http.request<ApiEnvelope<PlatformSettings>>("put", "/api/v1/settings", { data });
 export const getSystemHealth = () =>
   http.request<ApiEnvelope<SystemHealthPayload>>("get", "/api/v1/system/health");
+
+export interface SystemVersionInfo {
+  service: string;
+  version: string;
+  git_commit: string;
+  build_time: string;
+  go_version?: string;
+}
+
+export const getSystemVersion = () =>
+  http.request<SystemVersionInfo>("get", "/api/v1/system/version");

@@ -1,5 +1,6 @@
 import dayjs from "dayjs";
-import { readdir, stat } from "node:fs";
+import { execSync } from "node:child_process";
+import { existsSync, readFileSync, readdir, stat } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { sum, formatBytes } from "@pureadmin/utils";
@@ -41,10 +42,52 @@ const alias: Record<string, string> = {
   "@build": pathResolve()
 };
 
+function resolveAppVersion(): string {
+  const envVer = process.env.VITE_APP_VERSION?.trim();
+  if (envVer) return envVer;
+  try {
+    const rootVersionFile = pathResolve("../../VERSION");
+    if (existsSync(rootVersionFile)) {
+      const text = readFileSync(rootVersionFile, "utf-8").trim();
+      if (text) return text;
+    }
+  } catch {
+    // fallback to package.json version
+  }
+  return version;
+}
+
+function resolveGitCommit(): string {
+  const envCommit = process.env.VITE_GIT_COMMIT?.trim();
+  if (envCommit) return envCommit;
+  try {
+    return execSync("git rev-parse --short HEAD", {
+      stdio: ["ignore", "pipe", "ignore"]
+    })
+      .toString()
+      .trim();
+  } catch {
+    return "dev";
+  }
+}
+
+const resolvedVersion = resolveAppVersion();
+const resolvedCommit = resolveGitCommit();
+const resolvedBuildTime =
+  process.env.VITE_BUILD_TIME?.trim() ||
+  dayjs(new Date()).format("YYYY-MM-DD HH:mm:ss");
+
 /** 平台的名称、版本、运行所需的`node`和`pnpm`版本、依赖、最后构建时间的类型提示 */
 const __APP_INFO__ = {
-  pkg: { name, version, engines, dependencies, devDependencies },
-  lastBuildTime: dayjs(new Date()).format("YYYY-MM-DD HH:mm:ss")
+  pkg: {
+    name,
+    version: resolvedVersion,
+    engines,
+    dependencies,
+    devDependencies
+  },
+  gitCommit: resolvedCommit,
+  lastBuildTime: resolvedBuildTime
 };
 
 /** 处理环境变量 */

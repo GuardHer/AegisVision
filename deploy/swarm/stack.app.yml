@@ -1,0 +1,192 @@
+# AegisVision Application Stack (Docker Swarm Zero-Downtime Rolling Updates)
+# All 5 Go services use:
+#   - order: start-first (starts new container, waits for /readyz healthy, shifts VIP traffic, then drains old)
+#   - failure_action: rollback (automatically reverts if new version fails readiness)
+#   - stop_grace_period: 15s (matches Go 10s graceful shutdown drain)
+#
+# Deploy / Upgrade:
+#   set -a && source .env && set +a
+#   AEGIS_VERSION=0.1.0 docker stack deploy -c stack.app.yml aegis-app
+
+x-rolling-deploy: &rolling_deploy
+  replicas: 1
+  update_config:
+    parallelism: 1
+    delay: 5s
+    order: start-first
+    failure_action: rollback
+    monitor: 15s
+    max_failure_ratio: 0
+  rollback_config:
+    parallelism: 1
+    delay: 3s
+    order: start-first
+  restart_policy:
+    condition: any
+    delay: 5s
+
+services:
+  aegis-api:
+    image: ${AEGIS_REGISTRY:-}aegisvision/aegis-api:${AEGIS_VERSION:-0.1.0}
+    stop_grace_period: 15s
+    environment:
+      AEGIS_SERVICE_NAME: aegis-api
+      AEGIS_ENV: production
+      # Migrations are executed once before stack deploy by upgrade.sh to avoid concurrent races
+      AEGIS_AUTO_MIGRATE: ${AEGIS_AUTO_MIGRATE:-false}
+      AEGIS_HTTP_API_ADDR: ":8081"
+      AEGIS_PUBLIC_BASE_URL: ${AEGIS_PUBLIC_BASE_URL:-http://127.0.0.1}
+      AEGIS_POSTGRES_DSN: postgres://${POSTGRES_USER:-aegis}:${POSTGRES_PASSWORD:-aegis_dev_change_me}@postgres:5432/${POSTGRES_DB:-aegisvision}?sslmode=disable
+      AEGIS_REDIS_ADDR: redis:6379
+      AEGIS_REDIS_PASSWORD: ${REDIS_PASSWORD:-aegis_redis_change_me}
+      AEGIS_RABBITMQ_URL: amqp://${RABBITMQ_USER:-aegis}:${RABBITMQ_PASSWORD:-aegis_mq_change_me}@rabbitmq:5672/
+      AEGIS_STORAGE_DRIVER: s3
+      AEGIS_S3_ENDPOINT: http://minio:9000
+      AEGIS_S3_BUCKET: ${S3_BUCKET:-aegis-evidence}
+      AEGIS_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-aegis}
+      AEGIS_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-aegis_minio_change_me}
+      AEGIS_MEDIAMTX_API_URL: http://mediamtx:9997
+      AEGIS_MEDIAMTX_RTSP_BASE_URL: rtsp://${MEDIAMTX_WEBRTC_ADDITIONAL_HOST:-mediamtx}:8554
+      AEGIS_MEDIAMTX_WHEP_BASE_URL: /whep
+      AEGIS_MEDIAMTX_HLS_BASE_URL: /hls
+      AEGIS_JWT_SECRET: ${AEGIS_JWT_SECRET:-aegis-dev-jwt-secret-change-in-prod-32chars}
+      AEGIS_EVIDENCE_SIGN_SECRET: ${AEGIS_EVIDENCE_SIGN_SECRET:-aegis-dev-sign-secret-change-in-prod-32chars}
+      AEGIS_AGENT_TOKEN: ${AEGIS_AGENT_TOKEN:-aegis-agent-cluster-token-change-me}
+      AEGIS_INIT_ADMIN_PASSWORD: ${AEGIS_INIT_ADMIN_PASSWORD:-Admin@123456}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8081/readyz | grep -q ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
+    networks:
+      - aegis-net
+    deploy: *rolling_deploy
+
+  aegis-scheduler:
+    image: ${AEGIS_REGISTRY:-}aegisvision/aegis-scheduler:${AEGIS_VERSION:-0.1.0}
+    stop_grace_period: 15s
+    environment:
+      AEGIS_SERVICE_NAME: aegis-scheduler
+      AEGIS_HTTP_SCHEDULER_ADDR: ":8083"
+      AEGIS_POSTGRES_DSN: postgres://${POSTGRES_USER:-aegis}:${POSTGRES_PASSWORD:-aegis_dev_change_me}@postgres:5432/${POSTGRES_DB:-aegisvision}?sslmode=disable
+      AEGIS_REDIS_ADDR: redis:6379
+      AEGIS_REDIS_PASSWORD: ${REDIS_PASSWORD:-aegis_redis_change_me}
+      AEGIS_RABBITMQ_URL: amqp://${RABBITMQ_USER:-aegis}:${RABBITMQ_PASSWORD:-aegis_mq_change_me}@rabbitmq:5672/
+      AEGIS_STORAGE_DRIVER: s3
+      AEGIS_S3_ENDPOINT: http://minio:9000
+      AEGIS_S3_BUCKET: ${S3_BUCKET:-aegis-evidence}
+      AEGIS_MEDIAMTX_API_URL: http://mediamtx:9997
+      AEGIS_MEDIAMTX_RTSP_BASE_URL: rtsp://${MEDIAMTX_WEBRTC_ADDITIONAL_HOST:-mediamtx}:8554
+      AEGIS_JWT_SECRET: ${AEGIS_JWT_SECRET:-aegis-dev-jwt-secret-change-in-prod-32chars}
+      AEGIS_EVIDENCE_SIGN_SECRET: ${AEGIS_EVIDENCE_SIGN_SECRET:-aegis-dev-sign-secret-change-in-prod-32chars}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8083/readyz | grep -q ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
+    networks:
+      - aegis-net
+    deploy: *rolling_deploy
+
+  aegis-ingest:
+    image: ${AEGIS_REGISTRY:-}aegisvision/aegis-ingest:${AEGIS_VERSION:-0.1.0}
+    stop_grace_period: 15s
+    ports:
+      - target: 9090
+        published: ${INGEST_GRPC_PORT:-9090}
+        protocol: tcp
+        mode: ingress
+    environment:
+      AEGIS_SERVICE_NAME: aegis-ingest
+      AEGIS_GRPC_INGEST_ADDR: ":9090"
+      AEGIS_HTTP_INGEST_ADDR: ":8085"
+      AEGIS_POSTGRES_DSN: postgres://${POSTGRES_USER:-aegis}:${POSTGRES_PASSWORD:-aegis_dev_change_me}@postgres:5432/${POSTGRES_DB:-aegisvision}?sslmode=disable
+      AEGIS_REDIS_ADDR: redis:6379
+      AEGIS_REDIS_PASSWORD: ${REDIS_PASSWORD:-aegis_redis_change_me}
+      AEGIS_RABBITMQ_URL: amqp://${RABBITMQ_USER:-aegis}:${RABBITMQ_PASSWORD:-aegis_mq_change_me}@rabbitmq:5672/
+      AEGIS_STORAGE_DRIVER: s3
+      AEGIS_S3_ENDPOINT: http://minio:9000
+      AEGIS_S3_BUCKET: ${S3_BUCKET:-aegis-evidence}
+      AEGIS_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-aegis}
+      AEGIS_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-aegis_minio_change_me}
+      AEGIS_JWT_SECRET: ${AEGIS_JWT_SECRET:-aegis-dev-jwt-secret-change-in-prod-32chars}
+      AEGIS_EVIDENCE_SIGN_SECRET: ${AEGIS_EVIDENCE_SIGN_SECRET:-aegis-dev-sign-secret-change-in-prod-32chars}
+      AEGIS_AGENT_TOKEN: ${AEGIS_AGENT_TOKEN:-aegis-agent-cluster-token-change-me}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8085/readyz | grep -q ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
+    networks:
+      - aegis-net
+    deploy: *rolling_deploy
+
+  aegis-ws:
+    image: ${AEGIS_REGISTRY:-}aegisvision/aegis-ws:${AEGIS_VERSION:-0.1.0}
+    stop_grace_period: 15s
+    environment:
+      AEGIS_SERVICE_NAME: aegis-ws
+      AEGIS_HTTP_WS_ADDR: ":8082"
+      AEGIS_POSTGRES_DSN: postgres://${POSTGRES_USER:-aegis}:${POSTGRES_PASSWORD:-aegis_dev_change_me}@postgres:5432/${POSTGRES_DB:-aegisvision}?sslmode=disable
+      AEGIS_REDIS_ADDR: redis:6379
+      AEGIS_REDIS_PASSWORD: ${REDIS_PASSWORD:-aegis_redis_change_me}
+      AEGIS_RABBITMQ_URL: amqp://${RABBITMQ_USER:-aegis}:${RABBITMQ_PASSWORD:-aegis_mq_change_me}@rabbitmq:5672/
+      AEGIS_STORAGE_DRIVER: s3
+      AEGIS_S3_ENDPOINT: http://minio:9000
+      AEGIS_S3_BUCKET: ${S3_BUCKET:-aegis-evidence}
+      AEGIS_JWT_SECRET: ${AEGIS_JWT_SECRET:-aegis-dev-jwt-secret-change-in-prod-32chars}
+      AEGIS_EVIDENCE_SIGN_SECRET: ${AEGIS_EVIDENCE_SIGN_SECRET:-aegis-dev-sign-secret-change-in-prod-32chars}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8082/readyz | grep -q ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
+    networks:
+      - aegis-net
+    deploy: *rolling_deploy
+
+  aegis-dispatcher:
+    image: ${AEGIS_REGISTRY:-}aegisvision/aegis-dispatcher:${AEGIS_VERSION:-0.1.0}
+    stop_grace_period: 15s
+    environment:
+      AEGIS_SERVICE_NAME: aegis-dispatcher
+      AEGIS_HTTP_DISPATCHER_ADDR: ":8084"
+      AEGIS_PUBLIC_BASE_URL: ${AEGIS_PUBLIC_BASE_URL:-http://127.0.0.1}
+      AEGIS_POSTGRES_DSN: postgres://${POSTGRES_USER:-aegis}:${POSTGRES_PASSWORD:-aegis_dev_change_me}@postgres:5432/${POSTGRES_DB:-aegisvision}?sslmode=disable
+      AEGIS_REDIS_ADDR: redis:6379
+      AEGIS_REDIS_PASSWORD: ${REDIS_PASSWORD:-aegis_redis_change_me}
+      AEGIS_RABBITMQ_URL: amqp://${RABBITMQ_USER:-aegis}:${RABBITMQ_PASSWORD:-aegis_mq_change_me}@rabbitmq:5672/
+      AEGIS_STORAGE_DRIVER: s3
+      AEGIS_S3_ENDPOINT: http://minio:9000
+      AEGIS_S3_BUCKET: ${S3_BUCKET:-aegis-evidence}
+      AEGIS_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-aegis}
+      AEGIS_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-aegis_minio_change_me}
+      AEGIS_MEDIAMTX_RTSP_BASE_URL: rtsp://mediamtx:8554
+      AEGIS_MEDIAMTX_RECORDINGS_DIR: /recordings
+      AEGIS_JWT_SECRET: ${AEGIS_JWT_SECRET:-aegis-dev-jwt-secret-change-in-prod-32chars}
+      AEGIS_EVIDENCE_SIGN_SECRET: ${AEGIS_EVIDENCE_SIGN_SECRET:-aegis-dev-sign-secret-change-in-prod-32chars}
+    volumes:
+      - aegis_mediamtx_recordings:/recordings:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8084/readyz | grep -q ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
+    networks:
+      - aegis-net
+    deploy: *rolling_deploy
+
+volumes:
+  aegis_mediamtx_recordings:
+    external: true
+    name: aegis_mediamtx_recordings
+
+networks:
+  aegis-net:
+    external: true
+    name: aegis-net

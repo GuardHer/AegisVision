@@ -1,6 +1,11 @@
-# Compute-host Dockerfile: pure Go aegis-agent + Python Runtime SDK environment.
+# Pure Go aegis-agent Dockerfile (CGO_ENABLED=0).
+# Talks over gRPC to the sibling aegis-runtime container sharing the operator cache volume.
 
 FROM golang:1.26-alpine AS go-builder
+
+ARG AEGIS_VERSION=0.1.0
+ARG GIT_COMMIT=dev
+ARG BUILD_TIME=unknown
 ARG GOPROXY=https://goproxy.cn,direct
 ENV GOPROXY=${GOPROXY}
 ENV GOTOOLCHAIN=local
@@ -9,16 +14,27 @@ ENV CGO_ENABLED=0
 WORKDIR /src/backend
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
+
 COPY backend/ ./
-RUN go build -trimpath -ldflags="-s -w" -o /out/aegis-agent ./cmd/aegis-agent
+RUN go build -trimpath \
+    -ldflags="-s -w -X aegisvision/backend/internal/version.Version=${AEGIS_VERSION} -X aegisvision/backend/internal/version.GitCommit=${GIT_COMMIT} -X aegisvision/backend/internal/version.BuildTime=${BUILD_TIME}" \
+    -o /out/aegis-agent ./cmd/aegis-agent
 
-FROM python:3.11-slim AS runtime
+FROM alpine:3.21 AS runtime
+
+ARG AEGIS_VERSION=0.1.0
+LABEL org.opencontainers.image.title="AegisVision Compute Agent" \
+      org.opencontainers.image.version="${AEGIS_VERSION}"
+
+RUN apk add --no-cache ca-certificates tzdata && \
+    adduser -D -u 10001 aegis && \
+    mkdir -p /data /var/lib/aegis/operators && \
+    chown -R aegis:aegis /data /var/lib/aegis
+
 WORKDIR /app
-
 COPY --from=go-builder /out/aegis-agent /app/aegis-agent
-COPY runtime/python-sdk /app/python-sdk
-RUN pip install --no-cache-dir -e /app/python-sdk
+USER aegis
 
-VOLUME ["/data"]
+VOLUME ["/data", "/var/lib/aegis/operators"]
 ENTRYPOINT ["/app/aegis-agent"]
 CMD ["-config", "/etc/aegis/agent.yaml"]

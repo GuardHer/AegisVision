@@ -159,3 +159,23 @@ server {
 - 算子包（`.aegisop.tar.gz`）通过 `aegis-api` 签名代理下载至 `aegis-agent` 本地缓存目录（SHA-256 校验 + 路径穿越防卫），再通过 gRPC `LoadOperator` 加载到常驻 Runtime 独立命名空间 `aegis_op_<version_id>`。
 - 若常驻 Runtime 意外重启，`aegis-agent` 自动重放当前已部署算子与活跃摄像头 DAG 管道，实现无感自愈。
 - 前端依赖（含 `@vue-flow/core`、`@vue-flow/background`、`@vue-flow/controls`）全部通过 Vite 本地打包至 `web/dist/`，零外网 CDN 依赖。
+
+---
+
+## 附录 B：内网无感在线更新与版本治理（Docker Swarm 单机模式）
+
+针对**无公网、纯内网、无现场 CI/CD** 的交付场景，平台提供基于单机 Docker Swarm + 增量离线升级包的零停机升级方案：
+
+1. **统一版本号（单一真源）**：仓库根目录 `VERSION` 文件（初始 `0.1.0`）驱动 Go 6 个服务（`-ldflags` 注入 `Version / GitCommit / BuildTime`，支持 `-version` 参数与 `GET /api/v1/system/version` + `X-Aegis-Version` 响应头）、前端 Vite 构建（注入 `__APP_INFO__` 并生成 `dist/version.json`）以及 `aegis-runtime` 与 Docker 镜像标签（`${AEGIS_REGISTRY:-}aegisvision/<svc>:${AEGIS_VERSION}`）。
+2. **底座与业务拆离**：
+   - 持久底座 `deploy/swarm/stack.infra.yml`（PostgreSQL、Redis、RabbitMQ、MinIO、MediaMTX、Nginx）日常发版**不重启**，保障监控大屏 WebRTC 视频流不断线；
+   - 业务应用 `deploy/swarm/stack.app.yml`（5 个 Go 服务）配置 `order: start-first` + `/readyz` 健康检查 + `failure_action: rollback` + `stop_grace_period: 15s`，先启新容器探活通过后再切流优雅停旧。
+3. **前端原子热切与新版本提示**：
+   - Nginx 挂载宿主机 `${AEGIS_WEB_ROOT}/current` 原子软链，对 `index.html` 与 `version.json` 禁用缓存；
+   - `deploy/scripts/upgrade.sh` 切换软链时保留上一版 `static/` 哈希 chunk 防老页面 404；前端后台检测 `/version.json` 变化并弹出非侵入式刷新提示。
+4. **打包与现场升级命令**：
+   - 公司侧打包增量升级包（仅含 5 个 Go 镜像 + `web-dist.tar.gz` + `manifest.json`）：`./deploy/scripts/pack-upgrade.sh`
+   - 现场首次初始化底座：`./deploy/scripts/upgrade.sh --init-infra`
+   - 现场无感升级：`./deploy/scripts/upgrade.sh aegisvision-<version>-upgrade.tar.gz`（含 SHA256 校验、`pg_dump` 备份、一次性 DB 迁移、Swarm 滚动收敛、前端软链原子切换）
+   - 现场一键无感回滚：`./deploy/scripts/upgrade.sh --rollback`
+

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"aegisvision/backend/internal/platform/postgres"
 	platformredis "aegisvision/backend/internal/platform/redis"
 	"aegisvision/backend/internal/platform/telemetry"
+	"aegisvision/backend/internal/version"
 	"aegisvision/backend/internal/ws"
 )
 
@@ -29,7 +31,12 @@ const wsScopeCacheTTL = 60 * time.Second
 
 func main() {
 	cfgPath := flag.String("config", "", "Path to YAML configuration file")
+	showVersion := flag.Bool("version", false, "Print version information and exit")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println(version.Current("aegis-ws"))
+		return
+	}
 
 	cfg, err := config.Load(*cfgPath)
 	if err != nil {
@@ -43,6 +50,8 @@ func main() {
 		Level:      cfg.Log.Level,
 		Format:     cfg.Log.Format,
 	})
+	ver := version.Current("aegis-ws")
+	log.Info("aegis-ws starting", "version", ver.Version, "git_commit", ver.GitCommit, "build_time", ver.BuildTime)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

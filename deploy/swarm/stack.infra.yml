@@ -1,0 +1,161 @@
+# AegisVision Infrastructure Stack (Docker Swarm)
+# Contains stateful middleware + MediaMTX + Nginx.
+# NEVER restarted during normal application upgrades so live WebRTC streams stay uninterrupted.
+#
+# First-time init on Linux:
+#   docker swarm init
+#   docker network create --driver overlay --attachable aegis-net
+#   set -a && source .env && set +a
+#   docker stack deploy -c stack.infra.yml aegis-infra
+
+services:
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - target: 80
+        published: ${NGINX_HTTP_PORT:-80}
+        protocol: tcp
+        mode: host
+    volumes:
+      - ../nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      # Host-mounted atomic symlink directory: /opt/aegis/web/current -> releases/<version>
+      # Frontend updates swap the symlink atomically without restarting Nginx.
+      - ${AEGIS_WEB_ROOT:-/opt/aegis/web}/current:/usr/share/nginx/html:ro
+    networks:
+      - aegis-net
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-aegisvision}
+      POSTGRES_USER: ${POSTGRES_USER:-aegis}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aegis_dev_change_me}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - aegis_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aegis} -d ${POSTGRES_DB:-aegisvision}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - aegis-net
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+
+  redis:
+    image: redis:7-alpine
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - "${REDIS_PASSWORD:-aegis_redis_change_me}"
+    volumes:
+      - aegis_redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"${REDIS_PASSWORD:-aegis_redis_change_me}\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - aegis-net
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-aegis}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-aegis_mq_change_me}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST:-/}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - aegis_rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      - aegis-net
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+
+  minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-aegis}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-aegis_minio_change_me}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - aegis_minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - aegis-net
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+
+  mediamtx:
+    image: bluenviron/mediamtx:1.12.2
+    environment:
+      MTX_WEBRTCADDITIONALHOSTS: ${MEDIAMTX_WEBRTC_ADDITIONAL_HOST:-127.0.0.1}
+      MTX_AUTHMETHOD: ${MEDIAMTX_AUTH_METHOD:-http}
+      MTX_AUTHHTTPADDRESS: ${MEDIAMTX_AUTH_HTTP_ADDRESS:-http://aegis-api:8081/internal/mediamtx/auth}
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      - target: 8554
+        published: ${MEDIAMTX_RTSP_PORT:-8554}
+        protocol: tcp
+        mode: host
+      - target: 8189
+        published: ${MEDIAMTX_WEBRTC_MUX_PORT:-8189}
+        protocol: udp
+        mode: host
+      - target: 8189
+        published: ${MEDIAMTX_WEBRTC_MUX_PORT:-8189}
+        protocol: tcp
+        mode: host
+    volumes:
+      - ../mediamtx/mediamtx.yml:/mediamtx.yml:ro
+      - aegis_mediamtx_recordings:/recordings
+    networks:
+      - aegis-net
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+
+volumes:
+  aegis_postgres_data:
+    name: aegis_postgres_data
+  aegis_redis_data:
+    name: aegis_redis_data
+  aegis_rabbitmq_data:
+    name: aegis_rabbitmq_data
+  aegis_minio_data:
+    name: aegis_minio_data
+  aegis_mediamtx_recordings:
+    name: aegis_mediamtx_recordings
+
+networks:
+  aegis-net:
+    external: true
+    name: aegis-net

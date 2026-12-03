@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"net/http"
 	"os"
 	"os/signal"
@@ -21,11 +22,17 @@ import (
 	platformredis "aegisvision/backend/internal/platform/redis"
 	"aegisvision/backend/internal/platform/telemetry"
 	"aegisvision/backend/internal/scheduler"
+	"aegisvision/backend/internal/version"
 )
 
 func main() {
 	cfgPath := flag.String("config", "", "Path to YAML configuration file")
+	showVersion := flag.Bool("version", false, "Print version information and exit")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println(version.Current("aegis-scheduler"))
+		return
+	}
 
 	cfg, err := config.Load(*cfgPath)
 	if err != nil {
@@ -39,6 +46,8 @@ func main() {
 		Level:      cfg.Log.Level,
 		Format:     cfg.Log.Format,
 	})
+	ver := version.Current("aegis-scheduler")
+	log.Info("aegis-scheduler starting", "version", ver.Version, "git_commit", ver.GitCommit, "build_time", ver.BuildTime)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

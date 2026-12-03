@@ -17,6 +17,7 @@ import (
 	platformredis "aegisvision/backend/internal/platform/redis"
 	"aegisvision/backend/internal/platform/storage"
 	"aegisvision/backend/internal/platform/telemetry"
+	"aegisvision/backend/internal/version"
 )
 
 // CacheStore combines Redis operations needed by aegis-api.
@@ -79,6 +80,10 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 
 	r := gin.New()
 	r.Use(gin.Recovery())
+	r.Use(func(c *gin.Context) {
+		c.Header("X-Aegis-Version", version.Current("aegis-api").Version)
+		c.Next()
+	})
 	r.Use(requestLoggerMiddleware(deps.Logger))
 
 	// Probes & Prometheus metrics
@@ -115,7 +120,10 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 
 	v1 := r.Group("/api/v1")
 
-	// Public auth endpoints
+	// Public system version & auth endpoints
+	v1.GET("/system/version", func(c *gin.Context) {
+		c.JSON(http.StatusOK, version.Current("aegis-api"))
+	})
 	v1.POST("/auth/login", authH.Login)
 	v1.POST("/auth/refresh", authH.Refresh)
 

@@ -869,6 +869,11 @@ aegis:
     healthAllHealthy: All core infrastructure components are healthy
     healthDegradedWarning: Some infrastructure components are degraded; please investigate
     healthEmpty: No component health data available
+  version:
+    updateAvailableTitle: New Version Available
+    updateAvailableMsg: Web UI has been updated to v{version}. Refresh when ready to load the latest interface.
+    reloadNow: Refresh Now
+    newVersionBadge: New v{version} · Refresh
 status:
   pureLoad: Loading...
   pureMessage: Message

@@ -4,9 +4,14 @@
 ARG BASE_IMAGE=python:3.11-slim
 FROM ${BASE_IMAGE}
 
+ARG AEGIS_VERSION=0.1.0
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1
+    PIP_NO_CACHE_DIR=1 \
+    AEGIS_RUNTIME_VERSION=${AEGIS_VERSION} \
+    AEGIS_RUNTIME_ADDR=0.0.0.0:50051 \
+    AEGIS_RUNTIME_DEVICE=cpu \
+    AEGIS_RUNTIME_WORK_DIR=/var/lib/aegis/runtime-work
 
 WORKDIR /app/unified-runtime
 
@@ -24,7 +29,5 @@ RUN pip install --no-deps .
 
 EXPOSE 50051
 
-# Default entrypoint runs the persistent Unified Operator Runtime gRPC server.
-# Override args with --listen / --device / --total-vram-mb / --cache-dir as needed.
-ENTRYPOINT ["python", "-m", "aegis_runtime.server.main"]
-CMD ["--listen", "0.0.0.0:50051", "--device", "cpu", "--total-vram-mb", "4096"]
+# Runs the persistent Unified Operator Runtime gRPC server configured via AEGIS_RUNTIME_* env vars.
+ENTRYPOINT ["python", "-m", "aegis_runtime"]

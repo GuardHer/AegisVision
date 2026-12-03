@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
@@ -12,6 +13,7 @@ import (
 
 	"aegisvision/backend/internal/agent"
 	"aegisvision/backend/internal/platform/logger"
+	"aegisvision/backend/internal/version"
 )
 
 type agentFileConfig struct {
@@ -28,7 +30,12 @@ type agentFileConfig struct {
 
 func main() {
 	cfgPath := flag.String("config", "", "Path to agent.yaml configuration file")
+	showVersion := flag.Bool("version", false, "Print version information and exit")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println(version.Current("aegis-agent"))
+		return
+	}
 
 	hostname, _ := os.Hostname()
 	if hostname == "" {
@@ -100,12 +107,14 @@ func main() {
 	rtClient := agent.NewUnifiedRuntimeClient(cfg.RuntimeAddr, opCache, log)
 	defer rtClient.Close()
 
+	ver := version.Current("aegis-agent")
 	na := agent.NewNodeAgent(agent.NodeAgentDeps{
 		NodeID:            cfg.NodeID,
 		Hostname:          hostname,
 		IPAddr:            cfg.IPAddr,
 		IngestAddr:        cfg.IngestAddr,
 		AgentToken:        cfg.AgentToken,
+		AgentVersion:      ver.Version,
 		MaxStreams:        cfg.MaxVideoStreams,
 		HeartbeatInterval: 5 * time.Second,
 		RuntimeClient:     rtClient,
@@ -117,6 +126,8 @@ func main() {
 	defer stop()
 
 	log.Info("aegis-agent starting",
+		"version", ver.Version,
+		"git_commit", ver.GitCommit,
 		"node_id", cfg.NodeID,
 		"ingest_addr", cfg.IngestAddr,
 		"runtime_addr", cfg.RuntimeAddr,

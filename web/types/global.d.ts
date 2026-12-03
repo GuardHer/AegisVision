@@ -19,6 +19,7 @@ declare global {
       dependencies: Recordable<string>;
       devDependencies: Recordable<string>;
     };
+    gitCommit?: string;
     lastBuildTime: string;
   };
 

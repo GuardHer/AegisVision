@@ -5,7 +5,11 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/Dockerfile.nginx
-    image: aegisvision/nginx:latest
+      args:
+        AEGIS_VERSION: ${AEGIS_VERSION:-0.1.0}
+        GIT_COMMIT: ${GIT_COMMIT:-dev}
+        BUILD_TIME: ${BUILD_TIME:-unknown}
+    image: ${AEGIS_REGISTRY:-}aegisvision/nginx:${AEGIS_VERSION:-0.1.0}
     restart: unless-stopped
     ports:
       - "${NGINX_HTTP_PORT:-80}:80"
@@ -22,7 +26,10 @@ services:
       dockerfile: deploy/docker/Dockerfile.go
       args:
         SERVICE: aegis-api
-    image: aegisvision/aegis-api:latest
+        AEGIS_VERSION: ${AEGIS_VERSION:-0.1.0}
+        GIT_COMMIT: ${GIT_COMMIT:-dev}
+        BUILD_TIME: ${BUILD_TIME:-unknown}
+    image: ${AEGIS_REGISTRY:-}aegisvision/aegis-api:${AEGIS_VERSION:-0.1.0}
     restart: unless-stopped
     environment:
       AEGIS_SERVICE_NAME: aegis-api
@@ -64,7 +71,10 @@ services:
       dockerfile: deploy/docker/Dockerfile.go
       args:
         SERVICE: aegis-scheduler
-    image: aegisvision/aegis-scheduler:latest
+        AEGIS_VERSION: ${AEGIS_VERSION:-0.1.0}
+        GIT_COMMIT: ${GIT_COMMIT:-dev}
+        BUILD_TIME: ${BUILD_TIME:-unknown}
+    image: ${AEGIS_REGISTRY:-}aegisvision/aegis-scheduler:${AEGIS_VERSION:-0.1.0}
     restart: unless-stopped
     environment:
       AEGIS_SERVICE_NAME: aegis-scheduler
@@ -98,7 +108,10 @@ services:
       dockerfile: deploy/docker/Dockerfile.go
       args:
         SERVICE: aegis-ingest
-    image: aegisvision/aegis-ingest:latest
+        AEGIS_VERSION: ${AEGIS_VERSION:-0.1.0}
+        GIT_COMMIT: ${GIT_COMMIT:-dev}
+        BUILD_TIME: ${BUILD_TIME:-unknown}
+    image: ${AEGIS_REGISTRY:-}aegisvision/aegis-ingest:${AEGIS_VERSION:-0.1.0}
     restart: unless-stopped
     ports:
       - "${INGEST_GRPC_PORT:-9090}:9090"
@@ -135,7 +148,10 @@ services:
       dockerfile: deploy/docker/Dockerfile.go
       args:
         SERVICE: aegis-ws
-    image: aegisvision/aegis-ws:latest
+        AEGIS_VERSION: ${AEGIS_VERSION:-0.1.0}
+        GIT_COMMIT: ${GIT_COMMIT:-dev}
+        BUILD_TIME: ${BUILD_TIME:-unknown}
+    image: ${AEGIS_REGISTRY:-}aegisvision/aegis-ws:${AEGIS_VERSION:-0.1.0}
     restart: unless-stopped
     environment:
       AEGIS_SERVICE_NAME: aegis-ws
@@ -162,7 +178,10 @@ services:
       args:
         SERVICE: aegis-dispatcher
         INSTALL_FFMPEG: "true"
-    image: aegisvision/aegis-dispatcher:latest
+        AEGIS_VERSION: ${AEGIS_VERSION:-0.1.0}
+        GIT_COMMIT: ${GIT_COMMIT:-dev}
+        BUILD_TIME: ${BUILD_TIME:-unknown}
+    image: ${AEGIS_REGISTRY:-}aegisvision/aegis-dispatcher:${AEGIS_VERSION:-0.1.0}
     restart: unless-stopped
     environment:
       AEGIS_SERVICE_NAME: aegis-dispatcher

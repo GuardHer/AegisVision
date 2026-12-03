@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"net/http"
 	"os"
 	"os/signal"
@@ -23,6 +24,7 @@ import (
 	platformredis "aegisvision/backend/internal/platform/redis"
 	"aegisvision/backend/internal/platform/storage"
 	"aegisvision/backend/internal/platform/telemetry"
+	"aegisvision/backend/internal/version"
 )
 
 func main() {
@@ -32,7 +34,12 @@ func main() {
 	}
 
 	cfgPath := flag.String("config", "", "Path to YAML configuration file")
+	showVersion := flag.Bool("version", false, "Print version information and exit")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println(version.Current("aegis-api"))
+		return
+	}
 
 	cfg, err := config.Load(*cfgPath)
 	if err != nil {
@@ -47,6 +54,8 @@ func main() {
 		Level:      cfg.Log.Level,
 		Format:     cfg.Log.Format,
 	})
+	ver := version.Current("aegis-api")
+	log.Info("aegis-api starting", "version", ver.Version, "git_commit", ver.GitCommit, "build_time", ver.BuildTime)
 
 	if cfg.Service.Env == "production" {
 		gin.SetMode(gin.ReleaseMode)
