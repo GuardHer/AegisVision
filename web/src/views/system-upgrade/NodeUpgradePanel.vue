@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
+import { UploadFilled } from "@element-plus/icons-vue";
 import type { UploadRequestOptions } from "element-plus";
 import {
   deleteNodeUpgradeBundle,
@@ -301,7 +302,8 @@ onBeforeUnmount(() => {
           :http-request="handleUpload"
           accept=".tar.gz"
         >
-          <div class="py-4">
+          <div class="py-2">
+            <el-icon class="el-icon--upload"><upload-filled /></el-icon>
             <div class="text-sm font-medium">{{ t("aegis.upgrade.selectFile") }}</div>
             <div class="text-xs text-gray-500 mt-1">{{ t("aegis.upgrade.nodeUploadHint") }}</div>
           </div>
