@@ -8,10 +8,12 @@
 #     -t aegisvision/aegis-runtime:0.1.0-gpu \
 #     runtime/unified-runtime
 
-ARG BASE_IMAGE=pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime
+ARG DOCKER_REGISTRY_MIRROR=
+ARG BASE_IMAGE=${DOCKER_REGISTRY_MIRROR}pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime
 FROM ${BASE_IMAGE}
 
 ARG AEGIS_VERSION=0.1.0
+ARG APT_MIRROR=mirrors.tuna.tsinghua.edu.cn
 ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -28,7 +30,12 @@ LABEL org.opencontainers.image.title="AegisVision Unified Operator Runtime (GPU)
 
 WORKDIR /app/unified-runtime
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN if [ -n "${APT_MIRROR}" ]; then \
+      for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do \
+        [ -f "$f" ] && sed -i -E "s|archive\.ubuntu\.com|${APT_MIRROR}|g; s|security\.ubuntu\.com|${APT_MIRROR}|g; s|deb\.debian\.org|${APT_MIRROR}|g; s|security\.debian\.org|${APT_MIRROR}|g" "$f"; \
+      done; \
+    fi && \
+    apt-get update && apt-get install -y --no-install-recommends \
     libglib2.0-0 \
     libgl1 \
     && rm -rf /var/lib/apt/lists/*

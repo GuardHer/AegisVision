@@ -1,7 +1,8 @@
 # Pure Go aegis-agent Dockerfile (CGO_ENABLED=0).
 # Talks over gRPC to the sibling aegis-runtime container sharing the operator cache volume.
 
-FROM golang:1.26-alpine AS go-builder
+ARG DOCKER_REGISTRY_MIRROR=
+FROM ${DOCKER_REGISTRY_MIRROR}golang:1.26-alpine AS go-builder
 
 ARG AEGIS_VERSION=0.1.0
 ARG GIT_COMMIT=dev
@@ -20,13 +21,15 @@ RUN go build -trimpath \
     -ldflags="-s -w -X aegisvision/backend/internal/version.Version=${AEGIS_VERSION} -X aegisvision/backend/internal/version.GitCommit=${GIT_COMMIT} -X aegisvision/backend/internal/version.BuildTime=${BUILD_TIME}" \
     -o /out/aegis-agent ./cmd/aegis-agent
 
-FROM alpine:3.21 AS runtime
+FROM ${DOCKER_REGISTRY_MIRROR}alpine:3.21 AS runtime
 
 ARG AEGIS_VERSION=0.1.0
+ARG ALPINE_MIRROR=mirrors.aliyun.com
 LABEL org.opencontainers.image.title="AegisVision Compute Agent" \
       org.opencontainers.image.version="${AEGIS_VERSION}"
 
-RUN apk add --no-cache ca-certificates tzdata && \
+RUN if [ -n "${ALPINE_MIRROR}" ]; then sed -i "s|dl-cdn.alpinelinux.org|${ALPINE_MIRROR}|g" /etc/apk/repositories; fi && \
+    apk add --no-cache ca-certificates tzdata && \
     adduser -D -u 10001 aegis && \
     mkdir -p /data /var/lib/aegis/operators && \
     chown -R aegis:aegis /data /var/lib/aegis

@@ -7,7 +7,8 @@
 #     --build-arg BUILD_TIME=2026-12-03T06:00:00Z \
 #     -t aegisvision/aegis-api:0.1.0 .
 
-FROM golang:1.26-alpine AS builder
+ARG DOCKER_REGISTRY_MIRROR=
+FROM ${DOCKER_REGISTRY_MIRROR}golang:1.26-alpine AS builder
 
 ARG SERVICE=aegis-api
 ARG AEGIS_VERSION=0.1.0
@@ -27,14 +28,16 @@ RUN go build -trimpath \
     -ldflags="-s -w -X aegisvision/backend/internal/version.Version=${AEGIS_VERSION} -X aegisvision/backend/internal/version.GitCommit=${GIT_COMMIT} -X aegisvision/backend/internal/version.BuildTime=${BUILD_TIME}" \
     -o /out/service ./cmd/${SERVICE}
 
-FROM alpine:3.21 AS runtime
+FROM ${DOCKER_REGISTRY_MIRROR}alpine:3.21 AS runtime
 
 ARG INSTALL_FFMPEG=false
 ARG AEGIS_VERSION=0.1.0
+ARG ALPINE_MIRROR=mirrors.aliyun.com
 LABEL org.opencontainers.image.title="AegisVision" \
       org.opencontainers.image.version="${AEGIS_VERSION}"
 
-RUN apk add --no-cache ca-certificates tzdata && \
+RUN if [ -n "${ALPINE_MIRROR}" ]; then sed -i "s|dl-cdn.alpinelinux.org|${ALPINE_MIRROR}|g" /etc/apk/repositories; fi && \
+    apk add --no-cache ca-certificates tzdata && \
     if [ "${INSTALL_FFMPEG}" = "true" ]; then apk add --no-cache ffmpeg; fi && \
     adduser -D -u 10001 aegis
 

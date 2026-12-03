@@ -13,11 +13,16 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 OUT_DIR="${REPO_ROOT}/dist-upgrade"
+DOCKER_REGISTRY_MIRROR_VAL="${DOCKER_REGISTRY_MIRROR:-}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --out-dir)
       OUT_DIR="$2"
+      shift 2
+      ;;
+    --registry-mirror)
+      DOCKER_REGISTRY_MIRROR_VAL="$2"
       shift 2
       ;;
     *)
@@ -26,6 +31,10 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+if [[ -n "${DOCKER_REGISTRY_MIRROR_VAL}" && "${DOCKER_REGISTRY_MIRROR_VAL}" != */ ]]; then
+  DOCKER_REGISTRY_MIRROR_VAL="${DOCKER_REGISTRY_MIRROR_VAL}/"
+fi
 
 INFRA_IMAGES=(
   "nginx:1.27-alpine"
@@ -44,8 +53,14 @@ trap 'rm -rf "${WORK_DIR}"' EXIT
 echo "=== [1/3] Ensuring all 7 infrastructure images exist locally ==="
 for img in "${INFRA_IMAGES[@]}"; do
   if ! docker image inspect "${img}" >/dev/null 2>&1; then
-    echo "  -> Pulling ${img}"
-    docker pull "${img}"
+    if [[ -n "${DOCKER_REGISTRY_MIRROR_VAL}" ]]; then
+      echo "  -> Pulling ${DOCKER_REGISTRY_MIRROR_VAL}${img} and tagging as ${img}"
+      docker pull "${DOCKER_REGISTRY_MIRROR_VAL}${img}"
+      docker tag "${DOCKER_REGISTRY_MIRROR_VAL}${img}" "${img}"
+    else
+      echo "  -> Pulling ${img}"
+      docker pull "${img}"
+    fi
   else
     echo "  -> Cached locally: ${img}"
   fi

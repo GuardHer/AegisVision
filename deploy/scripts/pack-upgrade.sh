@@ -20,6 +20,12 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 VERSION="$(tr -d ' \r\n' < "${REPO_ROOT}/VERSION" 2>/dev/null || echo "0.1.0")"
 OUT_DIR="${REPO_ROOT}/dist-upgrade"
 GOPROXY_VAL="${GOPROXY:-https://goproxy.cn,direct}"
+NPM_REGISTRY_VAL="${NPM_REGISTRY:-https://registry.npmmirror.com}"
+ALPINE_MIRROR_VAL="${ALPINE_MIRROR:-mirrors.aliyun.com}"
+DOCKER_REGISTRY_MIRROR_VAL="${DOCKER_REGISTRY_MIRROR:-}"
+if [[ -n "${DOCKER_REGISTRY_MIRROR_VAL}" && "${DOCKER_REGISTRY_MIRROR_VAL}" != */ ]]; then
+  DOCKER_REGISTRY_MIRROR_VAL="${DOCKER_REGISTRY_MIRROR_VAL}/"
+fi
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -62,6 +68,8 @@ for svc in "${SERVICES[@]}"; do
     --build-arg "GIT_COMMIT=${GIT_COMMIT}" \
     --build-arg "BUILD_TIME=${BUILD_TIME}" \
     --build-arg "GOPROXY=${GOPROXY_VAL}" \
+    --build-arg "ALPINE_MIRROR=${ALPINE_MIRROR_VAL}" \
+    --build-arg "DOCKER_REGISTRY_MIRROR=${DOCKER_REGISTRY_MIRROR_VAL}" \
     "${EXTRA_ARGS[@]}" \
     -t "${TAG}" \
     "${REPO_ROOT}"
@@ -79,6 +87,8 @@ docker build \
   --build-arg "AEGIS_VERSION=${VERSION}" \
   --build-arg "GIT_COMMIT=${GIT_COMMIT}" \
   --build-arg "BUILD_TIME=${BUILD_TIME}" \
+  --build-arg "NPM_REGISTRY=${NPM_REGISTRY_VAL}" \
+  --build-arg "DOCKER_REGISTRY_MIRROR=${DOCKER_REGISTRY_MIRROR_VAL}" \
   -t "${WEB_BUILDER_TAG}" \
   "${REPO_ROOT}"
 

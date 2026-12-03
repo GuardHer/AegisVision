@@ -1,6 +1,12 @@
 # Multi-stage frontend build + Nginx standalone static host & reverse proxy (zero go:embed).
 
-FROM node:22-alpine AS builder
+ARG DOCKER_REGISTRY_MIRROR=
+FROM ${DOCKER_REGISTRY_MIRROR}node:22-alpine AS builder
+
+ARG NPM_REGISTRY=https://registry.npmmirror.com
+ENV COREPACK_NPM_REGISTRY=${NPM_REGISTRY} \
+    npm_config_registry=${NPM_REGISTRY}
+
 RUN corepack enable && corepack prepare pnpm@10 --activate
 
 ARG AEGIS_VERSION=0.1.0
@@ -12,12 +18,12 @@ ENV VITE_APP_VERSION=${AEGIS_VERSION} \
 
 WORKDIR /src/web
 COPY web/package.json web/pnpm-lock.yaml web/.npmrc ./
-RUN pnpm install --frozen-lockfile
+RUN pnpm config set registry "${NPM_REGISTRY}" && pnpm install --frozen-lockfile
 
 COPY web/ ./
 RUN pnpm build
 
-FROM nginx:1.27-alpine AS runtime
+FROM ${DOCKER_REGISTRY_MIRROR}nginx:1.27-alpine AS runtime
 ARG AEGIS_VERSION=0.1.0
 LABEL org.opencontainers.image.title="AegisVision Web Nginx" \
       org.opencontainers.image.version="${AEGIS_VERSION}"

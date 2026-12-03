@@ -17,6 +17,11 @@ pipeline {
 
     parameters {
         booleanParam(
+            name: 'PACK_INFRA',
+            defaultValue: false,
+            description: 'Build and archive air-gapped infrastructure bootstrap bundle (aegisvision-infra-offline.tar.gz)'
+        )
+        booleanParam(
             name: 'PACK_UPGRADE',
             defaultValue: false,
             description: 'Build and archive air-gapped platform upgrade bundle (aegisvision-<VERSION>-upgrade.tar.gz)'
@@ -45,6 +50,26 @@ pipeline {
             name: 'PIP_INDEX_URL',
             defaultValue: 'https://pypi.tuna.tsinghua.edu.cn/simple',
             description: 'Python PyPI mirror URL'
+        )
+        string(
+            name: 'NPM_REGISTRY_URL',
+            defaultValue: 'https://registry.npmmirror.com',
+            description: 'npm / Corepack / pnpm registry mirror URL'
+        )
+        string(
+            name: 'ALPINE_MIRROR',
+            defaultValue: 'mirrors.aliyun.com',
+            description: 'Alpine apk mirror host (leave blank for upstream dl-cdn.alpinelinux.org)'
+        )
+        string(
+            name: 'APT_MIRROR',
+            defaultValue: 'mirrors.tuna.tsinghua.edu.cn',
+            description: 'Debian/Ubuntu apt mirror host (leave blank for upstream)'
+        )
+        string(
+            name: 'DOCKER_REGISTRY_MIRROR',
+            defaultValue: '',
+            description: 'Optional Docker registry prefix (e.g. harbor.internal/dockerhub/); leave blank to use host daemon.json'
         )
     }
 
@@ -76,8 +101,14 @@ pipeline {
                         sh '''
 set -euo pipefail
 mkdir -p "${CACHE_ROOT}/gomod" "${CACHE_ROOT}/gocache"
+IMG="golang:1.26-alpine"
+MIRROR="${DOCKER_REGISTRY_MIRROR:-}"
+if [ -n "${MIRROR}" ] && [ "${MIRROR%/}" = "${MIRROR}" ]; then MIRROR="${MIRROR}/"; fi
+if ! docker image inspect "${IMG}" >/dev/null 2>&1 && [ -n "${MIRROR}" ]; then
+  docker pull "${MIRROR}${IMG}" && docker tag "${MIRROR}${IMG}" "${IMG}"
+fi
 PULL_FLAG=""
-if docker image inspect golang:1.26-alpine >/dev/null 2>&1; then PULL_FLAG="--pull=never"; fi
+if docker image inspect "${IMG}" >/dev/null 2>&1; then PULL_FLAG="--pull=never"; fi
 docker run --rm -i ${PULL_FLAG} \
   --volumes-from "$(hostname)" \
   -u "$(id -u):$(id -g)" \
@@ -88,7 +119,7 @@ docker run --rm -i ${PULL_FLAG} \
   -e "GOCACHE=${CACHE_ROOT}/gocache" \
   -e "APP_VERSION=${APP_VERSION}" \
   -e "GIT_SHORT_SHA=${GIT_SHORT_SHA}" \
-  golang:1.26-alpine sh -s <<'EOF'
+  "${IMG}" sh -s <<'EOF'
 set -euo pipefail
 go test ./...
 BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -107,26 +138,33 @@ EOF
                         sh '''
 set -euo pipefail
 mkdir -p "${CACHE_ROOT}/pnpm-store" "${CACHE_ROOT}/corepack"
+IMG="node:22-alpine"
+MIRROR="${DOCKER_REGISTRY_MIRROR:-}"
+if [ -n "${MIRROR}" ] && [ "${MIRROR%/}" = "${MIRROR}" ]; then MIRROR="${MIRROR}/"; fi
+if ! docker image inspect "${IMG}" >/dev/null 2>&1 && [ -n "${MIRROR}" ]; then
+  docker pull "${MIRROR}${IMG}" && docker tag "${MIRROR}${IMG}" "${IMG}"
+fi
 PULL_FLAG=""
-if docker image inspect node:22-alpine >/dev/null 2>&1; then PULL_FLAG="--pull=never"; fi
+if docker image inspect "${IMG}" >/dev/null 2>&1; then PULL_FLAG="--pull=never"; fi
 docker run --rm -i ${PULL_FLAG} \
   --volumes-from "$(hostname)" \
   -u "$(id -u):$(id -g)" \
   -w "${WORKSPACE}/web" \
   -e "HOME=/tmp" \
   -e "COREPACK_HOME=${CACHE_ROOT}/corepack" \
-  -e "COREPACK_NPM_REGISTRY=https://registry.npmmirror.com" \
-  -e "npm_config_registry=https://registry.npmmirror.com" \
+  -e "COREPACK_NPM_REGISTRY=${NPM_REGISTRY_URL}" \
+  -e "npm_config_registry=${NPM_REGISTRY_URL}" \
+  -e "NPM_REGISTRY_URL=${NPM_REGISTRY_URL}" \
   -e "VITE_APP_VERSION=${APP_VERSION}" \
   -e "VITE_GIT_COMMIT=${GIT_SHORT_SHA}" \
-  node:22-alpine sh -s <<'EOF'
+  "${IMG}" sh -s <<'EOF'
 set -euo pipefail
 mkdir -p /tmp/bin
 export PATH="/tmp/bin:$PATH"
 corepack enable --install-directory /tmp/bin
 corepack prepare pnpm@10 --activate
 pnpm config set store-dir /var/jenkins_home/cache/aegisvision/pnpm-store
-pnpm config set registry https://registry.npmmirror.com
+pnpm config set registry "${NPM_REGISTRY_URL}"
 pnpm install --frozen-lockfile --prefer-offline
 pnpm typecheck
 pnpm test:unit
@@ -142,8 +180,14 @@ EOF
                         sh '''
 set -euo pipefail
 mkdir -p "${CACHE_ROOT}/pip"
+IMG="python:3.11-slim"
+MIRROR="${DOCKER_REGISTRY_MIRROR:-}"
+if [ -n "${MIRROR}" ] && [ "${MIRROR%/}" = "${MIRROR}" ]; then MIRROR="${MIRROR}/"; fi
+if ! docker image inspect "${IMG}" >/dev/null 2>&1 && [ -n "${MIRROR}" ]; then
+  docker pull "${MIRROR}${IMG}" && docker tag "${MIRROR}${IMG}" "${IMG}"
+fi
 PULL_FLAG=""
-if docker image inspect python:3.11-slim >/dev/null 2>&1; then PULL_FLAG="--pull=never"; fi
+if docker image inspect "${IMG}" >/dev/null 2>&1; then PULL_FLAG="--pull=never"; fi
 docker run --rm -i ${PULL_FLAG} \
   --volumes-from "$(hostname)" \
   -u "$(id -u):$(id -g)" \
@@ -151,7 +195,7 @@ docker run --rm -i ${PULL_FLAG} \
   -e "PIP_INDEX_URL=${PIP_INDEX_URL}" \
   -e "PIP_CACHE_DIR=${CACHE_ROOT}/pip" \
   -e "CACHE_ROOT=${CACHE_ROOT}" \
-  python:3.11-slim bash -s <<'EOF'
+  "${IMG}" bash -s <<'EOF'
 set -euo pipefail
 VENV="${CACHE_ROOT}/runtime-venv"
 if [ ! -x "${VENV}/bin/pytest" ]; then
@@ -167,6 +211,21 @@ EOF
             }
         }
 
+        stage('Pack Air-Gapped Infra Bundle') {
+            when {
+                expression { params.PACK_INFRA == true }
+            }
+            steps {
+                sh '''
+set -euo pipefail
+rm -rf dist-infra
+DOCKER_REGISTRY_MIRROR="${DOCKER_REGISTRY_MIRROR}" ./deploy/scripts/pack-infra-offline.sh --out-dir dist-infra
+(cd dist-infra && sha256sum *.tar.gz > SHA256SUMS.txt)
+'''
+                archiveArtifacts artifacts: 'dist-infra/aegisvision-infra-offline.tar.gz,dist-infra/SHA256SUMS.txt', fingerprint: true
+            }
+        }
+
         stage('Pack Air-Gapped Upgrade Bundle') {
             when {
                 expression { params.PACK_UPGRADE == true }
@@ -175,7 +234,11 @@ EOF
                 sh '''
 set -euo pipefail
 rm -rf dist-upgrade
-GOPROXY="${GOPROXY_URL}" ./deploy/scripts/pack-upgrade.sh --version "${APP_VERSION}" --out-dir dist-upgrade
+GOPROXY="${GOPROXY_URL}" \
+NPM_REGISTRY="${NPM_REGISTRY_URL}" \
+ALPINE_MIRROR="${ALPINE_MIRROR}" \
+DOCKER_REGISTRY_MIRROR="${DOCKER_REGISTRY_MIRROR}" \
+  ./deploy/scripts/pack-upgrade.sh --version "${APP_VERSION}" --out-dir dist-upgrade
 (cd dist-upgrade && sha256sum *.tar.gz > SHA256SUMS.txt)
 '''
                 archiveArtifacts artifacts: 'dist-upgrade/aegisvision-*-upgrade.tar.gz,dist-upgrade/SHA256SUMS.txt', fingerprint: true
@@ -189,8 +252,14 @@ GOPROXY="${GOPROXY_URL}" ./deploy/scripts/pack-upgrade.sh --version "${APP_VERSI
             steps {
                 sh '''
 set -euo pipefail
+rm -rf dist-agent
 mkdir -p dist-agent
-GOPROXY="${GOPROXY_URL}" ./deploy/scripts/pack-agent.sh --version "${APP_VERSION}" --"${AGENT_VARIANT}" --out-dir dist-agent
+GOPROXY="${GOPROXY_URL}" \
+PIP_INDEX_URL="${PIP_INDEX_URL}" \
+ALPINE_MIRROR="${ALPINE_MIRROR}" \
+APT_MIRROR="${APT_MIRROR}" \
+DOCKER_REGISTRY_MIRROR="${DOCKER_REGISTRY_MIRROR}" \
+  ./deploy/scripts/pack-agent.sh --version "${APP_VERSION}" --"${AGENT_VARIANT}" --out-dir dist-agent
 (cd dist-agent && sha256sum *.tar.gz > SHA256SUMS.txt)
 '''
                 archiveArtifacts artifacts: 'dist-agent/aegisvision-agent-*.tar.gz,dist-agent/SHA256SUMS.txt', fingerprint: true

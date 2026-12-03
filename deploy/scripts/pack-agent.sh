@@ -14,6 +14,13 @@ VERSION="$(tr -d ' \r\n' < "${REPO_ROOT}/VERSION" 2>/dev/null || echo "0.1.0")"
 OUT_DIR="${REPO_ROOT}/dist-upgrade"
 VARIANT="cpu"
 GOPROXY_VAL="${GOPROXY:-https://goproxy.cn,direct}"
+PIP_INDEX_URL_VAL="${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}"
+ALPINE_MIRROR_VAL="${ALPINE_MIRROR:-mirrors.aliyun.com}"
+APT_MIRROR_VAL="${APT_MIRROR:-mirrors.tuna.tsinghua.edu.cn}"
+DOCKER_REGISTRY_MIRROR_VAL="${DOCKER_REGISTRY_MIRROR:-}"
+if [[ -n "${DOCKER_REGISTRY_MIRROR_VAL}" && "${DOCKER_REGISTRY_MIRROR_VAL}" != */ ]]; then
+  DOCKER_REGISTRY_MIRROR_VAL="${DOCKER_REGISTRY_MIRROR_VAL}/"
+fi
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -63,6 +70,8 @@ docker build \
   --build-arg "GIT_COMMIT=${GIT_COMMIT}" \
   --build-arg "BUILD_TIME=${BUILD_TIME}" \
   --build-arg "GOPROXY=${GOPROXY_VAL}" \
+  --build-arg "ALPINE_MIRROR=${ALPINE_MIRROR_VAL}" \
+  --build-arg "DOCKER_REGISTRY_MIRROR=${DOCKER_REGISTRY_MIRROR_VAL}" \
   -t "${AGENT_TAG}" \
   "${REPO_ROOT}"
 
@@ -70,6 +79,9 @@ echo "=== [2/3] Building ${RUNTIME_TAG} (${VARIANT}) ==="
 docker build \
   -f "${RUNTIME_DOCKERFILE}" \
   --build-arg "AEGIS_VERSION=${VERSION}" \
+  --build-arg "PIP_INDEX_URL=${PIP_INDEX_URL_VAL}" \
+  --build-arg "APT_MIRROR=${APT_MIRROR_VAL}" \
+  --build-arg "DOCKER_REGISTRY_MIRROR=${DOCKER_REGISTRY_MIRROR_VAL}" \
   -t "${RUNTIME_TAG}" \
   "${REPO_ROOT}/runtime/unified-runtime"
 

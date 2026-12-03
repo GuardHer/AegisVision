@@ -1,13 +1,17 @@
 # AegisVision Unified Persistent Operator Runtime (CPU / base image)
 # For NVIDIA GPU deployments, override BASE_IMAGE with a CUDA/TensorRT Python 3.11 image
 # and replace onnxruntime with onnxruntime-gpu.
-ARG BASE_IMAGE=python:3.11-slim
+ARG DOCKER_REGISTRY_MIRROR=
+ARG BASE_IMAGE=${DOCKER_REGISTRY_MIRROR}python:3.11-slim
 FROM ${BASE_IMAGE}
 
 ARG AEGIS_VERSION=0.1.0
+ARG APT_MIRROR=mirrors.tuna.tsinghua.edu.cn
+ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
+    PIP_INDEX_URL=${PIP_INDEX_URL} \
     AEGIS_RUNTIME_VERSION=${AEGIS_VERSION} \
     AEGIS_RUNTIME_ADDR=0.0.0.0:50051 \
     AEGIS_RUNTIME_DEVICE=cpu \
@@ -16,7 +20,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app/unified-runtime
 
 # OpenCV headless runtime libs (minimal, offline-friendly once baked)
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN if [ -n "${APT_MIRROR}" ]; then \
+      for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do \
+        [ -f "$f" ] && sed -i -E "s|deb\.debian\.org|${APT_MIRROR}|g; s|security\.debian\.org|${APT_MIRROR}|g" "$f"; \
+      done; \
+    fi && \
+    apt-get update && apt-get install -y --no-install-recommends \
     libglib2.0-0 \
     libgl1 \
     && rm -rf /var/lib/apt/lists/*
