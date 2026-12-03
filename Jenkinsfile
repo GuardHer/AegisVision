@@ -75,7 +75,9 @@ pipeline {
                         sh '''
 set -euo pipefail
 mkdir -p "${CACHE_ROOT}/gomod" "${CACHE_ROOT}/gocache"
-docker run --rm -i \
+PULL_FLAG=""
+if docker image inspect golang:1.26-alpine >/dev/null 2>&1; then PULL_FLAG="--pull=never"; fi
+docker run --rm -i ${PULL_FLAG} \
   --volumes-from "$(hostname)" \
   -u "$(id -u):$(id -g)" \
   -w "${WORKSPACE}/backend" \
@@ -103,13 +105,17 @@ EOF
                     steps {
                         sh '''
 set -euo pipefail
-mkdir -p "${CACHE_ROOT}/pnpm-store"
-docker run --rm -i \
+mkdir -p "${CACHE_ROOT}/pnpm-store" "${CACHE_ROOT}/corepack"
+PULL_FLAG=""
+if docker image inspect node:22-alpine >/dev/null 2>&1; then PULL_FLAG="--pull=never"; fi
+docker run --rm -i ${PULL_FLAG} \
   --volumes-from "$(hostname)" \
   -u "$(id -u):$(id -g)" \
   -w "${WORKSPACE}/web" \
   -e "HOME=/tmp" \
-  -e "COREPACK_HOME=/tmp/corepack" \
+  -e "COREPACK_HOME=${CACHE_ROOT}/corepack" \
+  -e "COREPACK_NPM_REGISTRY=https://registry.npmmirror.com" \
+  -e "npm_config_registry=https://registry.npmmirror.com" \
   -e "VITE_APP_VERSION=${APP_VERSION}" \
   -e "VITE_GIT_COMMIT=${GIT_SHORT_SHA}" \
   node:22-alpine sh -s <<'EOF'
@@ -119,7 +125,8 @@ export PATH="/tmp/bin:$PATH"
 corepack enable --install-directory /tmp/bin
 corepack prepare pnpm@10 --activate
 pnpm config set store-dir /var/jenkins_home/cache/aegisvision/pnpm-store
-pnpm install --frozen-lockfile
+pnpm config set registry https://registry.npmmirror.com
+pnpm install --frozen-lockfile --prefer-offline
 pnpm typecheck
 pnpm test:unit
 pnpm build
@@ -133,22 +140,24 @@ EOF
                     steps {
                         sh '''
 set -euo pipefail
-mkdir -p "${CACHE_ROOT}"
-docker run --rm -i \
+mkdir -p "${CACHE_ROOT}/pip"
+PULL_FLAG=""
+if docker image inspect python:3.11-slim >/dev/null 2>&1; then PULL_FLAG="--pull=never"; fi
+docker run --rm -i ${PULL_FLAG} \
   --volumes-from "$(hostname)" \
   -u "$(id -u):$(id -g)" \
   -w "${WORKSPACE}/runtime/unified-runtime" \
   -e "PIP_INDEX_URL=${PIP_INDEX_URL}" \
+  -e "PIP_CACHE_DIR=${CACHE_ROOT}/pip" \
   -e "CACHE_ROOT=${CACHE_ROOT}" \
   python:3.11-slim bash -s <<'EOF'
 set -euo pipefail
 VENV="${CACHE_ROOT}/runtime-venv"
 if [ ! -x "${VENV}/bin/pytest" ]; then
   python3 -m venv "${VENV}"
-  "${VENV}/bin/pip" install --upgrade pip
+  "${VENV}/bin/pip" install -q -r requirements-base.txt pytest
+  "${VENV}/bin/pip" install -q --no-deps -e .
 fi
-"${VENV}/bin/pip" install -q -r requirements-base.txt pytest
-"${VENV}/bin/pip" install -q --no-deps -e .
 "${VENV}/bin/pytest" tests -v
 EOF
 '''
