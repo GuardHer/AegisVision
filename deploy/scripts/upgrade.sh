@@ -31,6 +31,7 @@ AEGIS_BACKUP_DIR="${AEGIS_BACKUP_DIR:-/opt/aegis/backups}"
 STATE_FILE="${AEGIS_STATE_DIR}/version.state"
 APP_STACK="aegis-app"
 INFRA_STACK="aegis-infra"
+SWARM_NET="aegis-swarm-net"
 APP_SERVICES=(aegis-api aegis-scheduler aegis-ingest aegis-ws aegis-dispatcher)
 
 log() {
@@ -47,9 +48,9 @@ ensure_swarm_and_network() {
     log "Initializing single-node Docker Swarm..."
     docker swarm init --advertise-addr 127.0.0.1 >/dev/null
   fi
-  if ! docker network inspect aegis-net >/dev/null 2>&1; then
-    log "Creating attachable overlay network 'aegis-net'..."
-    docker network create --driver overlay --attachable aegis-net >/dev/null
+  if [[ "$(docker network inspect --format '{{.Scope}}' "${SWARM_NET}" 2>/dev/null || echo none)" != "swarm" ]]; then
+    log "Creating attachable overlay network '${SWARM_NET}'..."
+    docker network create --driver overlay --attachable "${SWARM_NET}" >/dev/null
   fi
 }
 
@@ -107,7 +108,7 @@ run_db_migrate() {
   local dsn="postgres://${POSTGRES_USER:-aegis}:${POSTGRES_PASSWORD:-aegis_dev_change_me}@postgres:5432/${POSTGRES_DB:-aegisvision}?sslmode=disable"
   log "Running one-shot database migration using aegis-api:${target_ver}..."
   docker run --rm \
-    --network aegis-net \
+    --network "${SWARM_NET}" \
     -e "AEGIS_POSTGRES_DSN=${dsn}" \
     "${AEGIS_REGISTRY:-}aegisvision/aegis-api:${target_ver}" \
     migrate up
@@ -178,7 +179,7 @@ cmd_init_infra() {
 
   if docker image inspect minio/mc:RELEASE.2025-04-16T18-13-26Z >/dev/null 2>&1 || docker pull minio/mc:RELEASE.2025-04-16T18-13-26Z >/dev/null 2>&1; then
     log "Ensuring MinIO bucket '${S3_BUCKET:-aegis-evidence}' and lifecycle rules..."
-    docker run --rm --network aegis-net \
+    docker run --rm --network "${SWARM_NET}" \
       -e "MINIO_ROOT_USER=${MINIO_ROOT_USER:-aegis}" \
       -e "MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:-aegis_minio_change_me}" \
       -e "S3_BUCKET=${S3_BUCKET:-aegis-evidence}" \

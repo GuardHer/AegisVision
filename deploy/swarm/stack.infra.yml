@@ -158,4 +158,4 @@ volumes:
 networks:
   aegis-net:
     external: true
-    name: aegis-net
+    name: aegis-swarm-net
