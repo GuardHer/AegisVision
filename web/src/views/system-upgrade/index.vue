@@ -13,6 +13,11 @@ import {
   type UpgradeStatusPayload
 } from "@/api/aegis";
 import { useAppVersion } from "@/composables/useAppVersion";
+import {
+  classifyLogLine,
+  extractLogTimestamp,
+  parseUpgradeProgress
+} from "./upgradeProgress";
 
 defineOptions({
   name: "AegisSystemUpgrade"
@@ -34,16 +39,56 @@ const status = ref<UpgradeStatusPayload>({
   uploaded_bundles: [],
   job: null
 });
-const logBoxRef = ref<HTMLPreElement | null>(null);
+
+// Terminal UX controls
+const logBoxRef = ref<HTMLDivElement | null>(null);
+const autoScroll = ref(true);
+const wrapLines = ref(true);
+const expandedTerminal = ref(false);
+const nowTick = ref(Date.now());
 
 let pollTimer: ReturnType<typeof setInterval> | null = null;
+let clockTimer: ReturnType<typeof setInterval> | null = null;
 
 const isRunning = computed(() => status.value.job?.status === "running");
+
+const filteredReleases = computed(() =>
+  (status.value.available_releases || []).filter(ver => ver && ver !== "init")
+);
+
 const versionChanged = computed(() => {
   const cur = status.value.current_version;
   return Boolean(
     cur && webVersion.value && cur !== webVersion.value && status.value.job?.status === "succeeded"
   );
+});
+
+const progress = computed(() => parseUpgradeProgress(status.value.job));
+
+const formattedLogs = computed(() => {
+  const lines = status.value.job?.logs || [];
+  return lines.map((raw, idx) => {
+    const { timestamp, message } = extractLogTimestamp(raw);
+    return {
+      index: idx + 1,
+      raw,
+      timestamp,
+      message,
+      tone: classifyLogLine(raw)
+    };
+  });
+});
+
+const elapsedText = computed(() => {
+  const job = status.value.job;
+  if (!job?.started_at) return "";
+  const startMs = new Date(job.started_at).getTime();
+  if (Number.isNaN(startMs)) return "";
+  const endMs = job.finished_at ? new Date(job.finished_at).getTime() : nowTick.value;
+  const totalSec = Math.max(0, Math.floor((endMs - startMs) / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return mins > 0 ? `${mins}m ${secs.toString().padStart(2, "0")}s` : `${secs}s`;
 });
 
 function formatBytes(bytes: number): string {
@@ -65,22 +110,66 @@ function formatTime(iso?: string): string {
   return d.toLocaleString();
 }
 
-function scrollLogsToBottom() {
+function scrollLogsToBottom(force = false) {
+  if (!force && !autoScroll.value) return;
   nextTick(() => {
-    if (logBoxRef.value) {
-      logBoxRef.value.scrollTop = logBoxRef.value.scrollHeight;
+    const el = logBoxRef.value;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
     }
   });
 }
 
-function syncPolling() {
-  if (isRunning.value && !pollTimer) {
-    pollTimer = setInterval(() => {
-      void fetchStatus(true);
-    }, 1500);
-  } else if (!isRunning.value && pollTimer) {
-    clearInterval(pollTimer);
-    pollTimer = null;
+function handleTerminalScroll() {
+  const el = logBoxRef.value;
+  if (!el) return;
+  const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+  autoScroll.value = distanceToBottom <= 28;
+}
+
+function jumpToBottom() {
+  autoScroll.value = true;
+  scrollLogsToBottom(true);
+}
+
+async function copyAllLogs() {
+  const text = (status.value.job?.logs || []).join("\n");
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    ElMessage.success(t("aegis.upgrade.copySuccess"));
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    document.body.removeChild(ta);
+    ElMessage.success(t("aegis.upgrade.copySuccess"));
+  }
+}
+
+function syncTimers() {
+  if (isRunning.value) {
+    if (!pollTimer) {
+      pollTimer = setInterval(() => {
+        void fetchStatus(true);
+      }, 1500);
+    }
+    if (!clockTimer) {
+      clockTimer = setInterval(() => {
+        nowTick.value = Date.now();
+      }, 1000);
+    }
+  } else {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    if (clockTimer) {
+      clearInterval(clockTimer);
+      clockTimer = null;
+    }
   }
 }
 
@@ -91,17 +180,19 @@ async function fetchStatus(silent = false) {
     if (res?.data) {
       status.value = res.data;
       reconnecting.value = false;
-      syncPolling();
+      nowTick.value = Date.now();
+      syncTimers();
       if (res.data.job?.logs?.length) {
         scrollLogsToBottom();
       }
     }
   } catch (err: any) {
     if (silent && isRunning.value) {
-      // Transient drop while aegis-api is rolling over; keep polling silently.
       reconnecting.value = true;
     } else if (!silent) {
-      ElMessage.error(err?.response?.data?.message || err?.message || "Failed to fetch upgrade status");
+      ElMessage.error(
+        err?.response?.data?.message || err?.message || "Failed to fetch upgrade status"
+      );
     }
   } finally {
     if (!silent) loading.value = false;
@@ -148,6 +239,7 @@ async function handleApply(bundle: UpgradeBundleInfo) {
   }
   actionBusy.value = true;
   try {
+    autoScroll.value = true;
     await applySystemUpgrade(bundle.filename);
     ElMessage.success(t("aegis.upgrade.applyStarted", { version: bundle.version }));
     await fetchStatus();
@@ -192,6 +284,7 @@ async function handleRollback(targetVersion: string) {
   }
   actionBusy.value = true;
   try {
+    autoScroll.value = true;
     await rollbackSystemUpgrade(targetVersion);
     ElMessage.success(t("aegis.upgrade.rollbackStarted", { version: targetVersion }));
     await fetchStatus();
@@ -215,6 +308,10 @@ onBeforeUnmount(() => {
   if (pollTimer) {
     clearInterval(pollTimer);
     pollTimer = null;
+  }
+  if (clockTimer) {
+    clearInterval(clockTimer);
+    clockTimer = null;
   }
 });
 </script>
@@ -329,12 +426,12 @@ onBeforeUnmount(() => {
           <span class="font-medium">{{ t("aegis.upgrade.releasesTitle") }}</span>
         </template>
 
-        <div v-if="!status.available_releases.length" class="text-sm text-gray-400 py-6 text-center">
+        <div v-if="!filteredReleases.length" class="text-sm text-gray-400 py-6 text-center">
           {{ t("aegis.upgrade.noReleases") }}
         </div>
-        <div v-else class="space-y-2">
+        <div v-else class="space-y-2 max-h-56 overflow-y-auto pr-1 custom-scroll-light">
           <div
-            v-for="ver in status.available_releases"
+            v-for="ver in filteredReleases"
             :key="ver"
             class="flex items-center justify-between rounded-md border border-gray-200 dark:border-gray-700 px-3 py-2"
           >
@@ -425,7 +522,7 @@ onBeforeUnmount(() => {
       </el-table>
     </el-card>
 
-    <!-- Live Job Progress & Terminal Log -->
+    <!-- Upgrade Timeline & Live Terminal -->
     <el-card shadow="never">
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -441,6 +538,7 @@ onBeforeUnmount(() => {
                       : 'warning'
                 "
                 size="small"
+                effect="dark"
               >
                 {{
                   status.job.action === "rollback"
@@ -461,9 +559,12 @@ onBeforeUnmount(() => {
               </span>
             </template>
           </div>
-          <span v-if="status.job" class="text-xs text-gray-400">
-            {{ formatTime(status.job.started_at) }}
-          </span>
+          <div v-if="status.job" class="flex items-center gap-3 text-xs text-gray-500">
+            <span v-if="elapsedText" class="font-mono">
+              {{ t("aegis.upgrade.elapsed") }}: {{ elapsedText }}
+            </span>
+            <span>{{ formatTime(status.job.started_at) }}</span>
+          </div>
         </div>
       </template>
 
@@ -473,17 +574,278 @@ onBeforeUnmount(() => {
         show-icon
         :closable="false"
         :title="t('aegis.upgrade.reconnecting')"
-        class="mb-3"
+        class="mb-4"
       />
 
-      <div v-if="!status.job" class="text-sm text-gray-400 py-6 text-center">
+      <div v-if="!status.job" class="text-sm text-gray-400 py-8 text-center">
         {{ t("aegis.upgrade.noJob") }}
       </div>
-      <pre
-        v-else
-        ref="logBoxRef"
-        class="rounded-lg bg-gray-950 text-gray-100 font-mono text-xs p-3 h-72 overflow-y-auto whitespace-pre-wrap leading-relaxed"
-      >{{ status.job.logs.join("\n") }}</pre>
+
+      <div v-else class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        <!-- Left: Rollout Progress Timeline -->
+        <div
+          class="xl:col-span-4 rounded-lg border border-gray-200 dark:border-gray-700 p-4 flex flex-col justify-between bg-gray-50/60 dark:bg-gray-900/30"
+        >
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-sm font-medium">{{ t("aegis.upgrade.timelineTitle") }}</span>
+              <span class="font-mono text-xs font-semibold text-primary">
+                {{ progress.percent }}%
+              </span>
+            </div>
+            <el-progress
+              :percentage="progress.percent"
+              :status="
+                status.job.status === 'succeeded'
+                  ? 'success'
+                  : status.job.status === 'failed'
+                    ? 'exception'
+                    : undefined
+              "
+              :striped="isRunning"
+              :striped-flow="isRunning"
+              :stroke-width="8"
+              :show-text="false"
+              class="mb-5"
+            />
+
+            <ol class="relative border-l border-gray-200 dark:border-gray-700 ml-2.5 space-y-4">
+              <li v-for="step in progress.steps" :key="step.key" class="ml-5">
+                <span
+                  class="absolute -left-2.5 flex h-5 w-5 items-center justify-center rounded-full ring-4 ring-white dark:ring-gray-900 text-[11px] font-bold"
+                  :class="{
+                    'bg-emerald-500 text-white': step.status === 'finish',
+                    'bg-blue-500 text-white animate-pulse': step.status === 'process',
+                    'bg-rose-500 text-white': step.status === 'error',
+                    'bg-gray-200 dark:bg-gray-700 text-gray-500': step.status === 'wait'
+                  }"
+                >
+                  <span v-if="step.status === 'finish'">✓</span>
+                  <span v-else-if="step.status === 'error'">!</span>
+                  <span v-else-if="step.status === 'process'">●</span>
+                  <span v-else>·</span>
+                </span>
+                <div class="flex items-center justify-between gap-2">
+                  <span
+                    class="text-sm"
+                    :class="{
+                      'font-semibold text-blue-600 dark:text-blue-400': step.status === 'process',
+                      'font-medium text-rose-600 dark:text-rose-400': step.status === 'error',
+                      'font-medium text-gray-800 dark:text-gray-200': step.status === 'finish',
+                      'text-gray-400 dark:text-gray-500': step.status === 'wait'
+                    }"
+                  >
+                    {{ t(step.labelKey) }}
+                  </span>
+                  <span v-if="step.timestamp" class="font-mono text-[11px] text-gray-400 shrink-0">
+                    {{ step.timestamp }}
+                  </span>
+                </div>
+                <p
+                  v-if="step.detail"
+                  class="mt-0.5 text-xs text-gray-500 dark:text-gray-400 truncate"
+                  :title="step.detail"
+                >
+                  {{ step.detail }}
+                </p>
+              </li>
+            </ol>
+          </div>
+
+          <el-alert
+            v-if="status.job.error"
+            type="error"
+            :closable="false"
+            show-icon
+            :title="status.job.error"
+            class="mt-4"
+          />
+        </div>
+
+        <!-- Right: Enhanced Dark Terminal Window -->
+        <div
+          class="xl:col-span-8 relative rounded-lg overflow-hidden border border-slate-800 bg-[#0d1117] shadow-inner flex flex-col"
+        >
+          <!-- Terminal Titlebar -->
+          <div
+            class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[#161b22] border-b border-slate-800 text-xs text-slate-300 select-none"
+          >
+            <div class="flex items-center gap-2">
+              <span class="flex items-center gap-1.5 mr-1">
+                <span class="w-2.5 h-2.5 rounded-full bg-[#ff5f56]" />
+                <span class="w-2.5 h-2.5 rounded-full bg-[#ffbd2e]" />
+                <span class="w-2.5 h-2.5 rounded-full bg-[#27c93f]" />
+              </span>
+              <span class="font-mono font-medium text-slate-200">
+                {{ t("aegis.upgrade.terminalTitle") }}
+              </span>
+              <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 font-mono text-[11px]">
+                {{ t("aegis.upgrade.linesCount", { count: formattedLogs.length }) }}
+              </span>
+            </div>
+
+            <div class="flex items-center gap-1.5">
+              <button
+                type="button"
+                class="terminal-btn"
+                :class="{ 'terminal-btn-active': autoScroll }"
+                @click="autoScroll = !autoScroll"
+              >
+                {{
+                  autoScroll
+                    ? t("aegis.upgrade.autoScrollOn")
+                    : t("aegis.upgrade.autoScrollOff")
+                }}
+              </button>
+              <button
+                type="button"
+                class="terminal-btn"
+                :class="{ 'terminal-btn-active': wrapLines }"
+                @click="wrapLines = !wrapLines"
+              >
+                {{ t("aegis.upgrade.wrapLines") }}
+              </button>
+              <button
+                type="button"
+                class="terminal-btn"
+                @click="expandedTerminal = !expandedTerminal"
+              >
+                {{
+                  expandedTerminal
+                    ? t("aegis.upgrade.collapseTerminal")
+                    : t("aegis.upgrade.expandTerminal")
+                }}
+              </button>
+              <button type="button" class="terminal-btn" @click="copyAllLogs">
+                {{ t("aegis.upgrade.copyLogs") }}
+              </button>
+            </div>
+          </div>
+
+          <!-- Terminal Log Body -->
+          <div
+            ref="logBoxRef"
+            class="upgrade-terminal-body font-mono text-xs leading-6 px-3 py-2.5 overflow-auto flex-1 transition-all duration-200"
+            :class="[
+              expandedTerminal ? 'h-[540px]' : 'h-[340px]',
+              wrapLines ? 'whitespace-pre-wrap break-all' : 'whitespace-pre'
+            ]"
+            @scroll="handleTerminalScroll"
+          >
+            <div
+              v-for="line in formattedLogs"
+              :key="line.index"
+              class="flex items-start gap-2.5 px-1.5 rounded hover:bg-slate-800/50"
+              :class="{ 'bg-rose-950/40': line.tone === 'error' }"
+            >
+              <span class="w-8 shrink-0 text-right text-slate-600 select-none tabular-nums">
+                {{ line.index }}
+              </span>
+              <span
+                v-if="line.timestamp"
+                class="shrink-0 text-slate-500 select-none tabular-nums"
+              >
+                {{ line.timestamp }}
+              </span>
+              <span
+                class="flex-1"
+                :class="{
+                  'text-emerald-400': line.tone === 'success',
+                  'text-rose-400 font-medium': line.tone === 'error',
+                  'text-amber-300': line.tone === 'warn',
+                  'text-sky-300': line.tone === 'info',
+                  'text-slate-200': line.tone === 'default'
+                }"
+              >
+                {{ line.message }}
+              </span>
+            </div>
+          </div>
+
+          <!-- Floating Jump-to-Bottom Pill -->
+          <button
+            v-if="!autoScroll && formattedLogs.length > 0"
+            type="button"
+            class="absolute bottom-3 right-4 px-2.5 py-1 rounded-full bg-blue-600/90 hover:bg-blue-500 text-white text-xs shadow-lg backdrop-blur transition"
+            @click="jumpToBottom"
+          >
+            ↓ {{ t("aegis.upgrade.scrollToBottom") }}
+          </button>
+        </div>
+      </div>
     </el-card>
   </div>
 </template>
+
+<style scoped>
+.terminal-btn {
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid #30363d;
+  background: #21262d;
+  color: #c9d1d9;
+  font-size: 11px;
+  line-height: 18px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.terminal-btn:hover {
+  background: #30363d;
+  color: #ffffff;
+}
+
+.terminal-btn-active {
+  border-color: #388bfd;
+  background: rgba(56, 139, 253, 0.18);
+  color: #79c0ff;
+}
+
+/* Custom thin dark scrollbar for terminal */
+.upgrade-terminal-body {
+  scrollbar-width: thin;
+  scrollbar-color: #30363d #0d1117;
+}
+
+.upgrade-terminal-body::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.upgrade-terminal-body::-webkit-scrollbar-track {
+  background: #0d1117;
+}
+
+.upgrade-terminal-body::-webkit-scrollbar-thumb {
+  background-color: #30363d;
+  border-radius: 9999px;
+  border: 2px solid #0d1117;
+}
+
+.upgrade-terminal-body::-webkit-scrollbar-thumb:hover {
+  background-color: #484f58;
+}
+
+.upgrade-terminal-body::-webkit-scrollbar-corner {
+  background: #0d1117;
+}
+
+/* Subtle scrollbar for local releases list */
+.custom-scroll-light {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.5) transparent;
+}
+
+.custom-scroll-light::-webkit-scrollbar {
+  width: 6px;
+}
+
+.custom-scroll-light::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.5);
+  border-radius: 9999px;
+}
+
+.custom-scroll-light::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(148, 163, 184, 0.8);
+}
+</style>

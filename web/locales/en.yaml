@@ -923,6 +923,27 @@ aegis:
     statusFailed: Failed
     reloadHint: Upgrade/rollback completed. Refresh the page to load the latest frontend assets.
     reconnecting: Backend services are rolling over; reconnecting automatically...
+    timelineTitle: Rollout Timeline
+    elapsed: Elapsed
+    stepVerify: Extract & Verify Bundle
+    stepLoadImages: Load Backend Docker Images
+    stepBackupDb: Backup PostgreSQL
+    stepMigrateDb: Apply DB Migrations
+    stepRolloutServices: Roll Out Go Services
+    stepSwitchWeb: Atomic Frontend Swap
+    stepRollbackPrepare: Verify Target Version
+    stepRollbackServices: Roll Back Go Services
+    stepRollbackWeb: Restore Frontend Assets
+    terminalTitle: Live Output Terminal
+    linesCount: "{count} lines"
+    autoScrollOn: Auto-scroll ON
+    autoScrollOff: Auto-scroll OFF
+    wrapLines: Wrap
+    copyLogs: Copy
+    copySuccess: Logs copied to clipboard
+    expandTerminal: Expand
+    collapseTerminal: Compact
+    scrollToBottom: Jump to bottom
 status:
   pureLoad: Loading...
   pureMessage: Message

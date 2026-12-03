@@ -923,6 +923,27 @@ aegis:
     statusFailed: 失败
     reloadHint: 升级/回滚已完成，点击刷新页面以加载最新前端资源。
     reconnecting: 后端服务正在滚动切换，正在自动重连获取最新进度...
+    timelineTitle: 升级进度时间线
+    elapsed: 已耗时
+    stepVerify: 解压与校验升级包
+    stepLoadImages: 加载后端服务镜像
+    stepBackupDb: 备份 PostgreSQL 数据
+    stepMigrateDb: 执行数据库迁移
+    stepRolloutServices: 滚动发布后端服务
+    stepSwitchWeb: 原子切换前端静态资源
+    stepRollbackPrepare: 校验目标版本镜像
+    stepRollbackServices: 滚动回退后端服务
+    stepRollbackWeb: 原子恢复前端版本
+    terminalTitle: 实时执行终端
+    linesCount: "{count} 行"
+    autoScrollOn: 自动滚底：开
+    autoScrollOff: 自动滚底：关
+    wrapLines: 自动换行
+    copyLogs: 复制日志
+    copySuccess: 日志已复制到剪贴板
+    expandTerminal: 展开高度
+    collapseTerminal: 收起高度
+    scrollToBottom: 回到底部
 status:
   pureLoad: 加载中...
   pureMessage: 消息
