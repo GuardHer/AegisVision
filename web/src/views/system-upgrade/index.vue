@@ -609,37 +609,34 @@ onBeforeUnmount(() => {
               class="mb-5"
             />
 
-            <ol class="relative border-l border-gray-200 dark:border-gray-700 ml-2.5 space-y-4">
-              <li v-for="step in progress.steps" :key="step.key" class="ml-5">
-                <span
-                  class="absolute -left-2.5 flex h-5 w-5 items-center justify-center rounded-full ring-4 ring-white dark:ring-gray-900 text-[11px] font-bold"
+            <el-timeline class="pl-1">
+              <el-timeline-item
+                v-for="step in progress.steps"
+                :key="step.key"
+                :timestamp="step.timestamp || ''"
+                placement="top"
+                :type="
+                  step.status === 'finish'
+                    ? 'success'
+                    : step.status === 'process'
+                      ? 'primary'
+                      : step.status === 'error'
+                        ? 'danger'
+                        : 'info'
+                "
+                :hollow="step.status === 'wait' || step.status === 'process'"
+                :size="step.status === 'process' ? 'large' : 'normal'"
+              >
+                <div
+                  class="text-sm leading-snug"
                   :class="{
-                    'bg-emerald-500 text-white': step.status === 'finish',
-                    'bg-blue-500 text-white animate-pulse': step.status === 'process',
-                    'bg-rose-500 text-white': step.status === 'error',
-                    'bg-gray-200 dark:bg-gray-700 text-gray-500': step.status === 'wait'
+                    'font-semibold text-blue-600 dark:text-blue-400': step.status === 'process',
+                    'font-medium text-rose-600 dark:text-rose-400': step.status === 'error',
+                    'font-medium text-gray-800 dark:text-gray-200': step.status === 'finish',
+                    'text-gray-400 dark:text-gray-500': step.status === 'wait'
                   }"
                 >
-                  <span v-if="step.status === 'finish'">✓</span>
-                  <span v-else-if="step.status === 'error'">!</span>
-                  <span v-else-if="step.status === 'process'">●</span>
-                  <span v-else>·</span>
-                </span>
-                <div class="flex items-center justify-between gap-2">
-                  <span
-                    class="text-sm"
-                    :class="{
-                      'font-semibold text-blue-600 dark:text-blue-400': step.status === 'process',
-                      'font-medium text-rose-600 dark:text-rose-400': step.status === 'error',
-                      'font-medium text-gray-800 dark:text-gray-200': step.status === 'finish',
-                      'text-gray-400 dark:text-gray-500': step.status === 'wait'
-                    }"
-                  >
-                    {{ t(step.labelKey) }}
-                  </span>
-                  <span v-if="step.timestamp" class="font-mono text-[11px] text-gray-400 shrink-0">
-                    {{ step.timestamp }}
-                  </span>
+                  {{ t(step.labelKey) }}
                 </div>
                 <p
                   v-if="step.detail"
@@ -648,8 +645,8 @@ onBeforeUnmount(() => {
                 >
                   {{ step.detail }}
                 </p>
-              </li>
-            </ol>
+              </el-timeline-item>
+            </el-timeline>
           </div>
 
           <el-alert

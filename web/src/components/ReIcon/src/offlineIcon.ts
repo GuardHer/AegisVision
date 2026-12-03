@@ -20,6 +20,7 @@ import EpHistogram from "~icons/ep/histogram?raw";
 import EpOdometer from "~icons/ep/odometer?raw";
 import EpOperation from "~icons/ep/operation?raw";
 import EpLock from "~icons/ep/lock?raw";
+import EpUploadFilled from "~icons/ep/upload-filled?raw";
 
 // Remix Icons
 import RiSearchLine from "~icons/ri/search-line?raw";
@@ -43,6 +44,7 @@ const icons = [
   ["ep/odometer", EpOdometer],
   ["ep/operation", EpOperation],
   ["ep/lock", EpLock],
+  ["ep/upload-filled", EpUploadFilled],
   ["ri/search-line", RiSearchLine],
   ["ri/information-line", RiInformationLine]
 ];
