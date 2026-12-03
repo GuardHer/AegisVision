@@ -17,10 +17,26 @@ GOPROXY_VAL="${GOPROXY:-https://goproxy.cn,direct}"
 PIP_INDEX_URL_VAL="${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}"
 ALPINE_MIRROR_VAL="${ALPINE_MIRROR:-mirrors.aliyun.com}"
 APT_MIRROR_VAL="${APT_MIRROR:-mirrors.tuna.tsinghua.edu.cn}"
-DOCKER_REGISTRY_MIRROR_VAL="${DOCKER_REGISTRY_MIRROR:-}"
+DOCKER_REGISTRY_MIRROR_VAL="${DOCKER_REGISTRY_MIRROR-docker.1ms.run}"
 if [[ -n "${DOCKER_REGISTRY_MIRROR_VAL}" && "${DOCKER_REGISTRY_MIRROR_VAL}" != */ ]]; then
   DOCKER_REGISTRY_MIRROR_VAL="${DOCKER_REGISTRY_MIRROR_VAL}/"
 fi
+
+ensure_image() {
+  local img="$1"
+  if docker image inspect "${img}" >/dev/null 2>&1; then
+    return 0
+  fi
+  if [[ -n "${DOCKER_REGISTRY_MIRROR_VAL}" ]]; then
+    echo "  -> Pre-pulling ${DOCKER_REGISTRY_MIRROR_VAL}${img} as ${img}"
+    if docker pull "${DOCKER_REGISTRY_MIRROR_VAL}${img}"; then
+      docker tag "${DOCKER_REGISTRY_MIRROR_VAL}${img}" "${img}"
+      return 0
+    fi
+    echo "  -> Mirror pull failed for ${img}, falling back to default registry"
+  fi
+  docker pull "${img}"
+}
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -64,6 +80,8 @@ WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "${WORK_DIR}"' EXIT
 
 echo "=== [1/3] Building ${AGENT_TAG} (commit=${GIT_COMMIT}) ==="
+ensure_image "golang:1.26-alpine"
+ensure_image "alpine:3.21"
 docker build \
   -f "${REPO_ROOT}/deploy/agent/Dockerfile.agent" \
   --build-arg "AEGIS_VERSION=${VERSION}" \
@@ -71,17 +89,20 @@ docker build \
   --build-arg "BUILD_TIME=${BUILD_TIME}" \
   --build-arg "GOPROXY=${GOPROXY_VAL}" \
   --build-arg "ALPINE_MIRROR=${ALPINE_MIRROR_VAL}" \
-  --build-arg "DOCKER_REGISTRY_MIRROR=${DOCKER_REGISTRY_MIRROR_VAL}" \
   -t "${AGENT_TAG}" \
   "${REPO_ROOT}"
 
 echo "=== [2/3] Building ${RUNTIME_TAG} (${VARIANT}) ==="
+if [[ "${VARIANT}" == "gpu" ]]; then
+  ensure_image "pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime"
+else
+  ensure_image "python:3.11-slim"
+fi
 docker build \
   -f "${RUNTIME_DOCKERFILE}" \
   --build-arg "AEGIS_VERSION=${VERSION}" \
   --build-arg "PIP_INDEX_URL=${PIP_INDEX_URL_VAL}" \
   --build-arg "APT_MIRROR=${APT_MIRROR_VAL}" \
-  --build-arg "DOCKER_REGISTRY_MIRROR=${DOCKER_REGISTRY_MIRROR_VAL}" \
   -t "${RUNTIME_TAG}" \
   "${REPO_ROOT}/runtime/unified-runtime"
 

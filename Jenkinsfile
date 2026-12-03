@@ -68,8 +68,8 @@ pipeline {
         )
         string(
             name: 'DOCKER_REGISTRY_MIRROR',
-            defaultValue: '',
-            description: 'Optional Docker registry prefix (e.g. harbor.internal/dockerhub/); leave blank to use host daemon.json'
+            defaultValue: 'docker.1ms.run',
+            description: 'Docker registry mirror prefix (used only when image is missing locally, with fallback to default registry; leave blank to use host daemon.json)'
         )
     }
 
@@ -105,7 +105,7 @@ IMG="golang:1.26-alpine"
 MIRROR="${DOCKER_REGISTRY_MIRROR:-}"
 if [ -n "${MIRROR}" ] && [ "${MIRROR%/}" = "${MIRROR}" ]; then MIRROR="${MIRROR}/"; fi
 if ! docker image inspect "${IMG}" >/dev/null 2>&1 && [ -n "${MIRROR}" ]; then
-  docker pull "${MIRROR}${IMG}" && docker tag "${MIRROR}${IMG}" "${IMG}"
+  if docker pull "${MIRROR}${IMG}"; then docker tag "${MIRROR}${IMG}" "${IMG}"; fi
 fi
 PULL_FLAG=""
 if docker image inspect "${IMG}" >/dev/null 2>&1; then PULL_FLAG="--pull=never"; fi
@@ -142,7 +142,7 @@ IMG="node:22-alpine"
 MIRROR="${DOCKER_REGISTRY_MIRROR:-}"
 if [ -n "${MIRROR}" ] && [ "${MIRROR%/}" = "${MIRROR}" ]; then MIRROR="${MIRROR}/"; fi
 if ! docker image inspect "${IMG}" >/dev/null 2>&1 && [ -n "${MIRROR}" ]; then
-  docker pull "${MIRROR}${IMG}" && docker tag "${MIRROR}${IMG}" "${IMG}"
+  if docker pull "${MIRROR}${IMG}"; then docker tag "${MIRROR}${IMG}" "${IMG}"; fi
 fi
 PULL_FLAG=""
 if docker image inspect "${IMG}" >/dev/null 2>&1; then PULL_FLAG="--pull=never"; fi
@@ -184,7 +184,7 @@ IMG="python:3.11-slim"
 MIRROR="${DOCKER_REGISTRY_MIRROR:-}"
 if [ -n "${MIRROR}" ] && [ "${MIRROR%/}" = "${MIRROR}" ]; then MIRROR="${MIRROR}/"; fi
 if ! docker image inspect "${IMG}" >/dev/null 2>&1 && [ -n "${MIRROR}" ]; then
-  docker pull "${MIRROR}${IMG}" && docker tag "${MIRROR}${IMG}" "${IMG}"
+  if docker pull "${MIRROR}${IMG}"; then docker tag "${MIRROR}${IMG}" "${IMG}"; fi
 fi
 PULL_FLAG=""
 if docker image inspect "${IMG}" >/dev/null 2>&1; then PULL_FLAG="--pull=never"; fi

@@ -13,7 +13,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 OUT_DIR="${REPO_ROOT}/dist-upgrade"
-DOCKER_REGISTRY_MIRROR_VAL="${DOCKER_REGISTRY_MIRROR:-}"
+DOCKER_REGISTRY_MIRROR_VAL="${DOCKER_REGISTRY_MIRROR-docker.1ms.run}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -52,18 +52,20 @@ trap 'rm -rf "${WORK_DIR}"' EXIT
 
 echo "=== [1/3] Ensuring all 7 infrastructure images exist locally ==="
 for img in "${INFRA_IMAGES[@]}"; do
-  if ! docker image inspect "${img}" >/dev/null 2>&1; then
-    if [[ -n "${DOCKER_REGISTRY_MIRROR_VAL}" ]]; then
-      echo "  -> Pulling ${DOCKER_REGISTRY_MIRROR_VAL}${img} and tagging as ${img}"
-      docker pull "${DOCKER_REGISTRY_MIRROR_VAL}${img}"
-      docker tag "${DOCKER_REGISTRY_MIRROR_VAL}${img}" "${img}"
-    else
-      echo "  -> Pulling ${img}"
-      docker pull "${img}"
-    fi
-  else
+  if docker image inspect "${img}" >/dev/null 2>&1; then
     echo "  -> Cached locally: ${img}"
+    continue
   fi
+  if [[ -n "${DOCKER_REGISTRY_MIRROR_VAL}" ]]; then
+    echo "  -> Pulling ${DOCKER_REGISTRY_MIRROR_VAL}${img} and tagging as ${img}"
+    if docker pull "${DOCKER_REGISTRY_MIRROR_VAL}${img}"; then
+      docker tag "${DOCKER_REGISTRY_MIRROR_VAL}${img}" "${img}"
+      continue
+    fi
+    echo "  -> Mirror pull failed for ${img}, falling back to default registry"
+  fi
+  echo "  -> Pulling ${img}"
+  docker pull "${img}"
 done
 
 echo "=== [2/3] Exporting infra-images.tar.gz ==="
