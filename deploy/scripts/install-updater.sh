@@ -15,6 +15,7 @@ if [[ "${EUID}" -ne 0 ]]; then
 fi
 
 mkdir -p /opt/aegis/bundles /opt/aegis/state /opt/aegis/web /opt/aegis/backups /opt/aegis/agent-upgrades
+chmod 1777 /opt/aegis/agent-upgrades
 
 APP_VERSION="$(tr -d ' \r\n' < "${REPO_ROOT}/VERSION" 2>/dev/null || echo 0.1.0)"
 GIT_COMMIT="$(git -C "${REPO_ROOT}" rev-parse --short HEAD 2>/dev/null || echo dev)"
