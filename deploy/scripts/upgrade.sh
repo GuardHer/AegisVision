@@ -45,8 +45,17 @@ die() {
 
 ensure_swarm_and_network() {
   if [[ "$(docker info --format '{{.Swarm.LocalNodeState}}' 2>/dev/null || echo inactive)" != "active" ]]; then
-    log "Initializing single-node Docker Swarm..."
-    docker swarm init --advertise-addr 127.0.0.1 >/dev/null
+    local adv_ip="${AEGIS_SWARM_ADVERTISE_ADDR:-}"
+    if [[ -z "${adv_ip}" ]]; then
+      adv_ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
+    fi
+    if [[ -n "${adv_ip}" ]]; then
+      log "Initializing single-node Docker Swarm (advertise-addr=${adv_ip})..."
+      docker swarm init --advertise-addr "${adv_ip}" >/dev/null
+    else
+      log "Initializing single-node Docker Swarm..."
+      docker swarm init >/dev/null
+    fi
   fi
   if [[ "$(docker network inspect --format '{{.Scope}}' "${SWARM_NET}" 2>/dev/null || echo none)" != "swarm" ]]; then
     log "Creating attachable overlay network '${SWARM_NET}'..."
@@ -207,7 +216,7 @@ cmd_upgrade() {
 
   local work_dir
   work_dir="$(mktemp -d)"
-  trap 'rm -rf "${work_dir}"' EXIT
+  trap 'rm -rf "${work_dir:-}"' RETURN
 
   log "Extracting upgrade bundle ${bundle}..."
   tar -xzf "${bundle}" -C "${work_dir}"
