@@ -1,7 +1,7 @@
 # Unified Operator Runtime & Operator SDK shared base dependencies.
 # Keep versions aligned between production Runtime container and algorithm developer workstations.
 grpcio>=1.62.0,<2.0
-protobuf>=4.25.0,<6.0
+protobuf>=7.35.0,<8.0
 pyyaml>=6.0,<7.0
 numpy>=1.26.0,<3.0
 opencv-python-headless>=4.9.0,<5.0
