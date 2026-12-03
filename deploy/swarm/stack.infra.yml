@@ -11,6 +11,10 @@
 services:
   nginx:
     image: nginx:1.27-alpine
+    command:
+      - /bin/sh
+      - -c
+      - "rm -rf /usr/share/nginx/html && ln -sfn /usr/share/nginx/web/current /usr/share/nginx/html && exec nginx -g 'daemon off;'"
     ports:
       - target: 80
         published: ${NGINX_HTTP_PORT:-80}
@@ -18,9 +22,9 @@ services:
         mode: host
     volumes:
       - ../nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
-      # Host-mounted atomic symlink directory: /opt/aegis/web/current -> releases/<version>
-      # Frontend updates swap the symlink atomically without restarting Nginx.
-      - ${AEGIS_WEB_ROOT:-/opt/aegis/web}/current:/usr/share/nginx/html:ro
+      # Mount parent directory so host-side atomic swap of relative symlink `current -> releases/<ver>`
+      # takes effect inside Nginx immediately with zero restart or reload.
+      - ${AEGIS_WEB_ROOT:-/opt/aegis/web}:/usr/share/nginx/web:ro
     networks:
       - aegis-net
     deploy:

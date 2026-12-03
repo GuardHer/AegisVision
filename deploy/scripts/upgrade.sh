@@ -33,6 +33,14 @@ APP_STACK="aegis-app"
 INFRA_STACK="aegis-infra"
 SWARM_NET="aegis-swarm-net"
 APP_SERVICES=(aegis-api aegis-scheduler aegis-ingest aegis-ws aegis-dispatcher)
+CLEANUP_DIR=""
+
+cleanup_tmp() {
+  if [[ -n "${CLEANUP_DIR}" && -d "${CLEANUP_DIR}" ]]; then
+    rm -rf "${CLEANUP_DIR}"
+  fi
+}
+trap cleanup_tmp EXIT
 
 log() {
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"
@@ -147,8 +155,8 @@ deploy_web_atomic() {
   rm -rf "${release_dir}"
   mv "${tmp_dir}" "${release_dir}"
 
-  # Atomic symlink swap (zero Nginx restart)
-  ln -sfn "${release_dir}" "${AEGIS_WEB_ROOT}/current.next"
+  # Atomic relative symlink swap (works inside bind-mounted parent dir with zero Nginx restart)
+  ln -sfn "releases/${target_ver}" "${AEGIS_WEB_ROOT}/current.next"
   mv -Tf "${AEGIS_WEB_ROOT}/current.next" "${AEGIS_WEB_ROOT}/current"
   log "Frontend atomically switched to ${release_dir} (Nginx untouched)."
 }
@@ -157,23 +165,21 @@ cmd_init_infra() {
   local infra_bundle="${1:-}"
   if [[ -n "${infra_bundle}" ]]; then
     [[ -f "${infra_bundle}" ]] || die "Infra offline bundle not found: ${infra_bundle}"
-    local tmp_dir
-    tmp_dir="$(mktemp -d)"
-    trap 'rm -rf "${tmp_dir}"' RETURN
+    CLEANUP_DIR="$(mktemp -d)"
     log "Loading air-gapped infrastructure images from ${infra_bundle}..."
-    tar -xzf "${infra_bundle}" -C "${tmp_dir}"
-    [[ -f "${tmp_dir}/infra-images.tar.gz" ]] || die "Invalid infra bundle: missing infra-images.tar.gz"
-    docker load -i "${tmp_dir}/infra-images.tar.gz"
+    tar -xzf "${infra_bundle}" -C "${CLEANUP_DIR}"
+    [[ -f "${CLEANUP_DIR}/infra-images.tar.gz" ]] || die "Invalid infra bundle: missing infra-images.tar.gz"
+    docker load < "${CLEANUP_DIR}/infra-images.tar.gz"
   fi
 
   ensure_swarm_and_network
   mkdir -p "${AEGIS_WEB_ROOT}/releases/init" "${AEGIS_STATE_DIR}" "${AEGIS_BACKUP_DIR}"
   if [[ ! -e "${AEGIS_WEB_ROOT}/current" ]]; then
     echo '<html><body>AegisVision initializing...</body></html>' > "${AEGIS_WEB_ROOT}/releases/init/index.html"
-    ln -sfn "${AEGIS_WEB_ROOT}/releases/init" "${AEGIS_WEB_ROOT}/current"
+    ln -sfn "releases/init" "${AEGIS_WEB_ROOT}/current"
   fi
   log "Deploying persistent infrastructure stack '${INFRA_STACK}'..."
-  docker stack deploy -c "${SWARM_DIR}/stack.infra.yml" "${INFRA_STACK}"
+  docker stack deploy --resolve-image never -c "${SWARM_DIR}/stack.infra.yml" "${INFRA_STACK}"
 
   log "Waiting for MinIO and Postgres to become healthy..."
   for _ in $(seq 1 30); do
@@ -214,9 +220,8 @@ cmd_upgrade() {
   ensure_swarm_and_network
   mkdir -p "${AEGIS_STATE_DIR}"
 
-  local work_dir
-  work_dir="$(mktemp -d)"
-  trap 'rm -rf "${work_dir:-}"' RETURN
+  CLEANUP_DIR="$(mktemp -d)"
+  local work_dir="${CLEANUP_DIR}"
 
   log "Extracting upgrade bundle ${bundle}..."
   tar -xzf "${bundle}" -C "${work_dir}"
@@ -245,13 +250,13 @@ cmd_upgrade() {
   fi
 
   log "Loading Go service images into local Docker daemon (zero impact on running services)..."
-  docker load -i "${work_dir}/images.tar.gz"
+  docker load < "${work_dir}/images.tar.gz"
 
   backup_postgres "${prev_ver:-initial}-to-${target_ver}"
   run_db_migrate "${target_ver}"
 
   log "Rolling out application stack '${APP_STACK}' to v${target_ver} (order: start-first)..."
-  AEGIS_VERSION="${target_ver}" docker stack deploy -c "${SWARM_DIR}/stack.app.yml" "${APP_STACK}"
+  AEGIS_VERSION="${target_ver}" docker stack deploy --resolve-image never -c "${SWARM_DIR}/stack.app.yml" "${APP_STACK}"
   wait_stack_converged "${target_ver}" 180
 
   deploy_web_atomic "${target_ver}" "${work_dir}/web-dist.tar.gz"
@@ -282,12 +287,12 @@ cmd_rollback() {
   [[ -n "${target_ver}" ]] || die "No previous version recorded in ${STATE_FILE}."
 
   log "Rolling back AegisVision from v${cur_ver} -> v${target_ver} (order: start-first)..."
-  AEGIS_VERSION="${target_ver}" docker stack deploy -c "${SWARM_DIR}/stack.app.yml" "${APP_STACK}"
+  AEGIS_VERSION="${target_ver}" docker stack deploy --resolve-image never -c "${SWARM_DIR}/stack.app.yml" "${APP_STACK}"
   wait_stack_converged "${target_ver}" 180
 
   local release_dir="${AEGIS_WEB_ROOT}/releases/${target_ver}"
   if [[ -d "${release_dir}" ]]; then
-    ln -sfn "${release_dir}" "${AEGIS_WEB_ROOT}/current.next"
+    ln -sfn "releases/${target_ver}" "${AEGIS_WEB_ROOT}/current.next"
     mv -Tf "${AEGIS_WEB_ROOT}/current.next" "${AEGIS_WEB_ROOT}/current"
     log "Frontend atomically reverted to ${release_dir}."
   else
