@@ -137,6 +137,7 @@ func main() {
 		Health:          health,
 		Logger:          log,
 		RefreshTokenTTL: cfg.Auth.RefreshTokenTTL,
+		PublicBaseURL:   cfg.HTTP.PublicBaseURL,
 		UpdaterURL:      os.Getenv("AEGIS_UPDATER_URL"),
 		UpdaterToken:    os.Getenv("AEGIS_UPDATER_TOKEN"),
 	})

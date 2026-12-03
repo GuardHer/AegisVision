@@ -35,6 +35,9 @@ type NodeAgentDeps struct {
 	HeartbeatInterval time.Duration
 	RuntimeClient     *UnifiedRuntimeClient
 	Buffer            *LocalBuffer
+	NodeUpdaterURL    string
+	NodeUpdaterToken  string
+	NodeUpgradeDir    string
 	Logger            *slog.Logger
 }
 
@@ -52,6 +55,9 @@ type NodeAgent struct {
 	heartbeatInterval time.Duration
 	runtimeClient     *UnifiedRuntimeClient
 	buffer            *LocalBuffer
+	nodeUpdaterURL    string
+	nodeUpdaterToken  string
+	nodeUpgradeDir    string
 	log               *slog.Logger
 
 	online         atomic.Bool
@@ -86,6 +92,9 @@ func NewNodeAgent(deps NodeAgentDeps) *NodeAgent {
 		heartbeatInterval: deps.HeartbeatInterval,
 		runtimeClient:     deps.RuntimeClient,
 		buffer:            deps.Buffer,
+		nodeUpdaterURL:    deps.NodeUpdaterURL,
+		nodeUpdaterToken:  deps.NodeUpdaterToken,
+		nodeUpgradeDir:    deps.NodeUpgradeDir,
 		log:               deps.Logger,
 		liveCh:            make(chan *agentv1.DetectionFrame, 64),
 		runtimeReadyCh:    make(chan struct{}, 1),
@@ -154,6 +163,17 @@ func (a *NodeAgent) HandleRuntimeResult(ctx context.Context, res *runtimev1.Pipe
 func (a *NodeAgent) ExecuteCommand(ctx context.Context, msg *agentv1.PlatformDownstream) *agentv1.CommandAck {
 	a.cmdMu.Lock()
 	defer a.cmdMu.Unlock()
+
+	if upg := msg.GetUpgradeNode(); upg != nil {
+		err := a.handleUpgradeNode(ctx, upg)
+		return &agentv1.CommandAck{
+			CommandId:    upg.GetCommandId(),
+			TargetId:     upg.GetJobId(),
+			Kind:         "upgrade_node",
+			Accepted:     err == nil,
+			ErrorMessage: errString(err),
+		}
+	}
 
 	if a.runtimeClient == nil {
 		return &agentv1.CommandAck{Accepted: false, ErrorMessage: "unified runtime client not configured"}

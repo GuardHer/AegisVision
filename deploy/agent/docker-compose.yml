@@ -8,7 +8,7 @@ services:
       args:
         BASE_IMAGE: ${AEGIS_RUNTIME_BASE_IMAGE:-python:3.11-slim}
         AEGIS_VERSION: ${AEGIS_VERSION:-0.1.0}
-    image: ${AEGIS_REGISTRY:-}aegisvision/aegis-runtime:${AEGIS_VERSION:-0.1.0}
+    image: ${AEGIS_REGISTRY:-}aegisvision/aegis-runtime:${AEGIS_RUNTIME_TAG:-${AEGIS_VERSION:-0.1.0}}
     restart: unless-stopped
     environment:
       AEGIS_RUNTIME_VERSION: ${AEGIS_VERSION:-0.1.0}
@@ -47,10 +47,14 @@ services:
       AEGIS_RUNTIME_ADDR: aegis-runtime:50051
       AEGIS_OPERATOR_CACHE_DIR: /var/lib/aegis/operators
       AEGIS_BUFFER_DB_PATH: /data/agent-buffer.sqlite
+      AEGIS_NODE_UPDATER_URL: ${AEGIS_NODE_UPDATER_URL:-}
+      AEGIS_NODE_UPDATER_TOKEN: ${AEGIS_NODE_UPDATER_TOKEN:-}
+      AEGIS_NODE_UPGRADE_DIR: /var/lib/aegis/upgrades
     volumes:
       - ./agent.yaml:/etc/aegis/agent.yaml:ro
       - aegis_agent_data:/data
       - aegis_operators_cache:/var/lib/aegis/operators
+      - ${AEGIS_NODE_UPGRADE_HOST_DIR:-/opt/aegis/agent-upgrades}:/var/lib/aegis/upgrades
 
 volumes:
   aegis_agent_data:

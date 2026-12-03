@@ -366,3 +366,46 @@ func (c *Client) SubscribeScopeChanged(ctx context.Context) (<-chan string, func
 
 	return out, pubsub.Close, nil
 }
+
+// SetJSON marshals val as JSON and writes it to key with an optional TTL.
+func (c *Client) SetJSON(ctx context.Context, key string, val any, ttl time.Duration) error {
+	raw, err := json.Marshal(val)
+	if err != nil {
+		return err
+	}
+	return c.rdb.Set(ctx, key, raw, ttl).Err()
+}
+
+// GetJSON reads key and unmarshals its JSON value into dest.
+func (c *Client) GetJSON(ctx context.Context, key string, dest any) error {
+	raw, err := c.rdb.Get(ctx, key).Bytes()
+	if err != nil {
+		if errors.Is(err, goredis.Nil) {
+			return ErrKeyNotFound
+		}
+		return err
+	}
+	return json.Unmarshal(raw, dest)
+}
+
+// HSetJSON marshals val as JSON and stores it under hashKey[field].
+func (c *Client) HSetJSON(ctx context.Context, hashKey, field string, val any) error {
+	raw, err := json.Marshal(val)
+	if err != nil {
+		return err
+	}
+	return c.rdb.HSet(ctx, hashKey, field, raw).Err()
+}
+
+// HGetAllRaw returns all raw string values stored in hashKey.
+func (c *Client) HGetAllRaw(ctx context.Context, hashKey string) (map[string]string, error) {
+	return c.rdb.HGetAll(ctx, hashKey).Result()
+}
+
+// HDel deletes one or more fields from hashKey.
+func (c *Client) HDel(ctx context.Context, hashKey string, fields ...string) error {
+	if len(fields) == 0 {
+		return nil
+	}
+	return c.rdb.HDel(ctx, hashKey, fields...).Err()
+}

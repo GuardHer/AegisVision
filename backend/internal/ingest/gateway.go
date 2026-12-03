@@ -271,6 +271,17 @@ func (g *Gateway) ControlStream(stream grpc.BidiStreamingServer[agentv1.AgentUps
 				if ack.GetAccepted() {
 					_ = g.repo.UpdateTaskState(ctx, ack.GetTargetId(), "stopped", "")
 				}
+			case "upgrade_node":
+				if ackStore, ok := g.redis.(interface {
+					SetJSON(ctx context.Context, key string, val any, ttl time.Duration) error
+				}); ok && ack.GetCommandId() != "" {
+					_ = ackStore.SetJSON(ctx, "aegis:node_upgrade:ack:"+ack.GetCommandId(), map[string]any{
+						"node_id":       registeredNode,
+						"accepted":      ack.GetAccepted(),
+						"error_message": ack.GetErrorMessage(),
+						"updated_at":    time.Now().UTC().Format(time.RFC3339),
+					}, 30*time.Minute)
+				}
 			}
 		}
 	}
@@ -379,6 +390,13 @@ type routedCommandEnvelope struct {
 		LeaseTTLSeconds    int32  `json:"lease_ttl_seconds"`
 		RefreshedStreamURL string `json:"refreshed_stream_url"`
 	} `json:"renew_lease"`
+	UpgradeNode *struct {
+		JobID         string `json:"job_id"`
+		TargetVersion string `json:"target_version"`
+		Profile       string `json:"profile"`
+		DownloadURL   string `json:"download_url"`
+		SHA256        string `json:"sha256"`
+	} `json:"upgrade_node"`
 }
 
 // HandleRoutedCommand translates a RabbitMQ aegis.control message into PlatformDownstream protobuf.
@@ -469,6 +487,22 @@ func (g *Gateway) HandleRoutedCommand(_ context.Context, raw []byte) error {
 					LeaseId:            env.RenewLease.LeaseID,
 					LeaseTtlSeconds:    env.RenewLease.LeaseTTLSeconds,
 					RefreshedStreamUrl: env.RenewLease.RefreshedStreamURL,
+				},
+			},
+		}
+	case "upgrade_node":
+		if env.UpgradeNode == nil {
+			return nil
+		}
+		down = &agentv1.PlatformDownstream{
+			Payload: &agentv1.PlatformDownstream_UpgradeNode{
+				UpgradeNode: &agentv1.UpgradeNodeCommand{
+					CommandId:     env.CommandID,
+					JobId:         env.UpgradeNode.JobID,
+					TargetVersion: env.UpgradeNode.TargetVersion,
+					Profile:       env.UpgradeNode.Profile,
+					DownloadUrl:   env.UpgradeNode.DownloadURL,
+					Sha256:        env.UpgradeNode.SHA256,
 				},
 			},
 		}

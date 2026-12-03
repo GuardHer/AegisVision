@@ -67,12 +67,14 @@ func newTestServer(t *testing.T, runner CommandRunner) (*Service, http.Handler, 
 	}
 
 	svc, err := NewService(Config{
-		Token:         "test-secret-token",
-		BundlesDir:    bundlesDir,
-		StateDir:      stateDir,
-		WebRoot:       webRoot,
-		UpgradeScript: "/opt/aegis/repo/deploy/scripts/upgrade.sh",
-		Runner:        runner,
+		Token:              "test-secret-token",
+		BundlesDir:         bundlesDir,
+		StateDir:           stateDir,
+		WebRoot:            webRoot,
+		UpgradeScript:      "/opt/aegis/repo/deploy/scripts/upgrade.sh",
+		AgentUpgradesDir:   filepath.Join(root, "agent-upgrades"),
+		AgentUpgradeScript: "/opt/aegis/repo/deploy/scripts/upgrade-agent.sh",
+		Runner:             runner,
 	})
 	if err != nil {
 		t.Fatalf("NewService failed: %v", err)

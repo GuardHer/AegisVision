@@ -14,6 +14,11 @@ type applyRequest struct {
 	BundleFile string `json:"bundle_file"`
 }
 
+type applyNodeRequest struct {
+	BundleFile    string `json:"bundle_file"`
+	TargetVersion string `json:"target_version"`
+}
+
 type rollbackRequest struct {
 	TargetVersion string `json:"target_version"`
 }
@@ -36,6 +41,7 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("POST /internal/updater/upload", s.requireAuth(s.handleUpload))
 	mux.HandleFunc("DELETE /internal/updater/bundles/{filename}", s.requireAuth(s.handleDeleteBundle))
 	mux.HandleFunc("POST /internal/updater/apply", s.requireAuth(s.handleApply))
+	mux.HandleFunc("POST /internal/updater/apply-node", s.requireAuth(s.handleApplyNode))
 	mux.HandleFunc("POST /internal/updater/rollback", s.requireAuth(s.handleRollback))
 	return mux
 }
@@ -130,6 +136,29 @@ func (s *Service) handleApply(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusConflict, errorBody{Error: err.Error()})
 		default:
 			writeJSON(w, http.StatusInternalServerError, errorBody{Error: "failed to start upgrade"})
+		}
+		return
+	}
+	writeJSON(w, http.StatusAccepted, job)
+}
+
+func (s *Service) handleApplyNode(w http.ResponseWriter, r *http.Request) {
+	var req applyNodeRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, errorBody{Error: "invalid request body"})
+		return
+	}
+	job, err := s.StartNodeUpgrade(req.BundleFile, req.TargetVersion)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrInvalidFilename), errors.Is(err, ErrInvalidVersion):
+			writeJSON(w, http.StatusBadRequest, errorBody{Error: err.Error()})
+		case errors.Is(err, ErrBundleNotFound):
+			writeJSON(w, http.StatusNotFound, errorBody{Error: err.Error()})
+		case errors.Is(err, ErrJobRunning):
+			writeJSON(w, http.StatusConflict, errorBody{Error: err.Error()})
+		default:
+			writeJSON(w, http.StatusInternalServerError, errorBody{Error: "failed to start node upgrade"})
 		}
 		return
 	}

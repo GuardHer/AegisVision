@@ -944,6 +944,33 @@ aegis:
     expandTerminal: 展开高度
     collapseTerminal: 收起高度
     scrollToBottom: 回到底部
+    tabPlatform: 平台系统升级
+    tabNodes: 算力节点批量升级
+    nodeSubtitle: 经现有 gRPC 通道向多台算力机分发离线包并由宿主机 aegis-updater 滚动更新 Agent 与 Runtime
+    nodeUploadTitle: 上传算力节点离线包
+    nodeUploadHint: 拖拽或选择由 pack-agent.sh 生成的 aegisvision-agent-X.Y.Z-cpu|gpu.tar.gz 文件
+    nodeUploadSuccess: 算力节点升级包上传成功（v{version} · {variant}）
+    nodeBundlesTitle: 已上传算力节点包
+    nodeNoBundles: 暂无算力节点离线包，请先上传
+    colVariant: 架构变体
+    selectTargetBundle: 选择目标升级包
+    selectNodesTitle: 选择要升级的算力节点
+    strategyLabel: 升级策略
+    strategySerial: 串行逐台滚动（推荐，防止全集群断流）
+    strategyParallel: 并行同时升级
+    startBatchBtn: 开始批量升级（{count} 台）
+    batchConfirm: 确认将已选 {count} 台算力节点升级至 v{version}（{strategy}）？升级期间对应节点推理会短暂重启并自动恢复全部算子与任务。
+    batchStarted: 算力节点批量升级任务已启动
+    batchJobsTitle: 算力节点批量升级记录与实时进度
+    noBatchJobs: 尚未执行过算力节点批量升级
+    statusPending: 等待中
+    statusDispatching: 下发指令中
+    statusApplying: 宿主机更新重启中
+    statusPartialFailed: 部分失败
+    nodeColId: 节点 ID
+    nodeColAddr: 主机 / IP
+    nodeColStatus: 在线状态
+    nodeColVersions: 当前版本（Agent / Runtime）
 status:
   pureLoad: 加载中...
   pureMessage: 消息

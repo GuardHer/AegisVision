@@ -18,6 +18,7 @@ import {
   extractLogTimestamp,
   parseUpgradeProgress
 } from "./upgradeProgress";
+import NodeUpgradePanel from "./NodeUpgradePanel.vue";
 
 defineOptions({
   name: "AegisSystemUpgrade"
@@ -25,6 +26,8 @@ defineOptions({
 
 const { t } = useI18n();
 const { webVersion, apiVersion, reloadPage } = useAppVersion();
+
+const activeTab = ref<"platform" | "nodes">("platform");
 
 const loading = ref(false);
 const reconnecting = ref(false);
@@ -317,8 +320,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="p-4 space-y-4">
-    <!-- Header & Version Summary -->
+  <div class="p-4">
+    <el-tabs v-model="activeTab" class="mb-2">
+      <el-tab-pane :label="t('aegis.upgrade.tabPlatform')" name="platform">
+        <div class="space-y-4">
+          <!-- Header & Version Summary -->
     <el-card shadow="never">
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -771,6 +777,13 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </el-card>
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane :label="t('aegis.upgrade.tabNodes')" name="nodes">
+        <NodeUpgradePanel v-if="activeTab === 'nodes'" />
+      </el-tab-pane>
+    </el-tabs>
   </div>
 </template>
 

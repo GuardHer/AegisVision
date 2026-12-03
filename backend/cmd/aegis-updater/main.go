@@ -25,6 +25,8 @@ func main() {
 	stateDir := flag.String("state-dir", envOrDefault("AEGIS_STATE_DIR", "/opt/aegis/state"), "Directory storing upgrade version state")
 	webRoot := flag.String("web-root", envOrDefault("AEGIS_WEB_ROOT", "/opt/aegis/web"), "Frontend releases root directory")
 	upgradeScript := flag.String("upgrade-script", envOrDefault("AEGIS_UPGRADE_SCRIPT", "/opt/aegis/repo/deploy/scripts/upgrade.sh"), "Path to upgrade.sh")
+	agentUpgradesDir := flag.String("agent-upgrades-dir", envOrDefault("AEGIS_AGENT_UPGRADES_DIR", "/opt/aegis/agent-upgrades"), "Directory storing staged compute-node upgrade bundles")
+	agentUpgradeScript := flag.String("agent-upgrade-script", envOrDefault("AEGIS_AGENT_UPGRADE_SCRIPT", "/opt/aegis/repo/deploy/scripts/upgrade-agent.sh"), "Path to upgrade-agent.sh")
 	flag.Parse()
 
 	if *showVersion {
@@ -45,12 +47,14 @@ func main() {
 	}
 
 	svc, err := updater.NewService(updater.Config{
-		Token:         token,
-		BundlesDir:    *bundlesDir,
-		StateDir:      *stateDir,
-		WebRoot:       *webRoot,
-		UpgradeScript: *upgradeScript,
-		Logger:        log,
+		Token:              token,
+		BundlesDir:         *bundlesDir,
+		StateDir:           *stateDir,
+		WebRoot:            *webRoot,
+		UpgradeScript:      *upgradeScript,
+		AgentUpgradesDir:   *agentUpgradesDir,
+		AgentUpgradeScript: *agentUpgradeScript,
+		Logger:             log,
 	})
 	if err != nil {
 		log.Error("initialize updater service failed", "err", err)

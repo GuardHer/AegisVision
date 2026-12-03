@@ -14,7 +14,7 @@ if [[ "${EUID}" -ne 0 ]]; then
   exit 1
 fi
 
-mkdir -p /opt/aegis/bundles /opt/aegis/state /opt/aegis/web /opt/aegis/backups
+mkdir -p /opt/aegis/bundles /opt/aegis/state /opt/aegis/web /opt/aegis/backups /opt/aegis/agent-upgrades
 
 APP_VERSION="$(tr -d ' \r\n' < "${REPO_ROOT}/VERSION" 2>/dev/null || echo 0.1.0)"
 GIT_COMMIT="$(git -C "${REPO_ROOT}" rev-parse --short HEAD 2>/dev/null || echo dev)"
@@ -82,6 +82,8 @@ Environment=AEGIS_BUNDLES_DIR=/opt/aegis/bundles
 Environment=AEGIS_STATE_DIR=${AEGIS_STATE_DIR:-/opt/aegis/state}
 Environment=AEGIS_WEB_ROOT=${AEGIS_WEB_ROOT:-/opt/aegis/web}
 Environment=AEGIS_UPGRADE_SCRIPT=${SCRIPT_DIR}/upgrade.sh
+Environment=AEGIS_AGENT_UPGRADES_DIR=/opt/aegis/agent-upgrades
+Environment=AEGIS_AGENT_UPGRADE_SCRIPT=${SCRIPT_DIR}/upgrade-agent.sh
 Environment=AEGIS_ENV_FILE=${ENV_FILE}
 Restart=always
 RestartSec=3

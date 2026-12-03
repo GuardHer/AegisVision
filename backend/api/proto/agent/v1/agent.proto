@@ -143,7 +143,17 @@ message PlatformDownstream {
     UpsertPipelineCommand upsert_pipeline = 3;
     RemovePipelineCommand remove_pipeline = 4;
     RenewLeaseCommand renew_lease = 5;
+    UpgradeNodeCommand upgrade_node = 6;
   }
+}
+
+message UpgradeNodeCommand {
+  string command_id = 1;
+  string job_id = 2;
+  string target_version = 3;
+  string profile = 4;
+  string download_url = 5;
+  string sha256 = 6;
 }
 
 message DeployOperatorCommand {

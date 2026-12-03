@@ -182,4 +182,8 @@ server {
    - 严禁向业务容器暴露 `/var/run/docker.sock`；如需管理员在浏览器完成离线升级包上传、无感滚动升级与历史版本一键回滚，在宿主机执行 `sudo ./deploy/scripts/install-updater.sh` 安装纯 Go 守护进程 `aegis-updater`（`systemd` 托管，默认监听 `:18090`，强制 `X-Updater-Token` 常量时间校验）；
    - `aegis-api` 提供管理员专属（`RoleAdmin`）代理接口 `/api/v1/system/upgrade/{status,upload,bundles/:filename,apply,rollback}`，Nginx 为 `/api/v1/system/upgrade/upload` 开启 2GB 无缓冲流式上传；
    - 升级执行完全异步托管在宿主机 `aegis-updater` 中，即使 `aegis-api` 在 Swarm 滚动期间平滑替换，升级任务与日志不中断，前端（`/system-upgrade/index`）自动静默重连轮询进度。
+6. **算力节点（`aegis-agent` + `aegis-runtime`）批量远程升级**：
+   - 在「系统在线升级 → 算力节点批量升级」Tab 上传由 `pack-agent.sh` 生成的 `aegisvision-agent-<version>-<cpu|gpu>.tar.gz` 离线包（校验 `manifest.json` 并持久化至 MinIO/S3），勾选 1~N 台在线算力节点与策略（串行逐台滚动 / 并行）；
+   - 平台经现有 gRPC 双向控制流下发 `UpgradeNodeCommand`（附带 HMAC 签名下载链接与 SHA256），算力机 `aegis-agent` 流式下载校验落盘至 `/var/lib/aegis/upgrades` 后，调用算力机宿主机 `aegis-updater` 的 `/internal/updater/apply-node` 执行 `deploy/scripts/upgrade-agent.sh`（`docker load` + `docker compose up -d`）；
+   - 重启后新版 `aegis-agent` 与 `aegis-runtime` 自动重连上报新版本号并无感重放已部署算子与摄像头任务，无需在平台侧保存任何 SSH 凭据。
 

@@ -944,6 +944,33 @@ aegis:
     expandTerminal: Expand
     collapseTerminal: Compact
     scrollToBottom: Jump to bottom
+    tabPlatform: Platform Upgrade
+    tabNodes: Compute Nodes Batch Upgrade
+    nodeSubtitle: Distribute offline bundles over existing gRPC control streams and roll out Agent + Runtime via host aegis-updater
+    nodeUploadTitle: Upload Compute-Node Offline Bundle
+    nodeUploadHint: Drop or select an aegisvision-agent-X.Y.Z-cpu|gpu.tar.gz archive built by pack-agent.sh
+    nodeUploadSuccess: Compute-node bundle uploaded (v{version} · {variant})
+    nodeBundlesTitle: Uploaded Compute-Node Bundles
+    nodeNoBundles: No compute-node bundles uploaded yet
+    colVariant: Variant
+    selectTargetBundle: Target Bundle
+    selectNodesTitle: Select Target Compute Nodes
+    strategyLabel: Rollout Strategy
+    strategySerial: Serial Rolling (Recommended)
+    strategyParallel: Parallel All-at-Once
+    startBatchBtn: Start Batch Upgrade ({count})
+    batchConfirm: Upgrade {count} selected compute node(s) to v{version} ({strategy})? Each node will briefly restart and auto-restore its operators and pipelines.
+    batchStarted: Compute-node batch upgrade job started
+    batchJobsTitle: Batch Upgrade Jobs & Live Progress
+    noBatchJobs: No compute-node batch upgrade jobs yet
+    statusPending: Pending
+    statusDispatching: Dispatching
+    statusApplying: Host Updating
+    statusPartialFailed: Partial Failed
+    nodeColId: Node ID
+    nodeColAddr: Host / IP
+    nodeColStatus: Status
+    nodeColVersions: Active Versions (Agent / Runtime)
 status:
   pureLoad: Loading...
   pureMessage: Message

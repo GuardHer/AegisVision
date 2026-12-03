@@ -45,6 +45,7 @@ type RouterDeps struct {
 	Health          *telemetry.Health
 	Logger          *slog.Logger
 	RefreshTokenTTL time.Duration
+	PublicBaseURL   string
 	UpdaterURL      string
 	UpdaterToken    string
 }
@@ -118,6 +119,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 	governanceH := NewGovernanceHandler(deps.Store, deps.Cache, deps.MediaMTX, deps.Storage, deps.Logger)
 	channelsH := NewChannelsHandler(deps.Store, deps.Publisher, nil, deps.Logger)
 	upgradeH := NewUpgradeHandler(deps.UpdaterURL, deps.UpdaterToken, deps.Logger)
+	nodeUpgradeH := NewNodeUpgradeHandler(deps.Store, deps.Cache, deps.Publisher, deps.Storage, deps.Signer, deps.PublicBaseURL, deps.Logger)
 	evidenceH := NewEvidenceHandler(deps.Store.Queries(), deps.Storage, deps.Tokens, deps.Cache, deps.Signer)
 	evidenceH.SetScopeStore(deps.Store)
 
@@ -130,10 +132,11 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 	v1.POST("/auth/login", authH.Login)
 	v1.POST("/auth/refresh", authH.Refresh)
 
-	// Evidence & operator artifact proxy endpoints (signed HMAC URLs)
+	// Evidence, operator artifact & compute-node bundle proxy endpoints (signed HMAC URLs)
 	v1.GET("/evidence/:alarm_id/image", evidenceH.ServeImage)
 	v1.GET("/evidence/:alarm_id/video", evidenceH.ServeVideo)
 	v1.GET("/operator-versions/:version_id/artifact", opsH.ServeArtifact)
+	v1.GET("/system/node-upgrade/bundles/:filename/download", nodeUpgradeH.DownloadBundle)
 
 	// Authenticated routes
 	authed := v1.Group("")
@@ -263,6 +266,11 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 	authed.DELETE("/system/upgrade/bundles/:filename", adminOnly, upgradeH.DeleteBundle)
 	authed.POST("/system/upgrade/apply", adminOnly, upgradeH.Apply)
 	authed.POST("/system/upgrade/rollback", adminOnly, upgradeH.Rollback)
+	authed.GET("/system/node-upgrade/bundles", adminOnly, nodeUpgradeH.ListBundles)
+	authed.POST("/system/node-upgrade/bundles", adminOnly, nodeUpgradeH.UploadBundle)
+	authed.DELETE("/system/node-upgrade/bundles/:filename", adminOnly, nodeUpgradeH.DeleteBundle)
+	authed.GET("/system/node-upgrade/jobs", adminOnly, nodeUpgradeH.ListJobs)
+	authed.POST("/system/node-upgrade/jobs", adminOnly, nodeUpgradeH.StartBatchJob)
 
 	return r
 }

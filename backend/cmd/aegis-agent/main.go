@@ -119,6 +119,9 @@ func main() {
 		HeartbeatInterval: 5 * time.Second,
 		RuntimeClient:     rtClient,
 		Buffer:            buf,
+		NodeUpdaterURL:    os.Getenv("AEGIS_NODE_UPDATER_URL"),
+		NodeUpdaterToken:  os.Getenv("AEGIS_NODE_UPDATER_TOKEN"),
+		NodeUpgradeDir:    os.Getenv("AEGIS_NODE_UPGRADE_DIR"),
 		Logger:            log,
 	})
 

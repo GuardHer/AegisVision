@@ -1093,3 +1093,81 @@ export const rollbackSystemUpgrade = (targetVersion = "") =>
   http.request<ApiEnvelope<UpgradeJobState>>("post", "/api/v1/system/upgrade/rollback", {
     data: { target_version: targetVersion }
   });
+
+export interface NodeBundleInfo {
+  filename: string;
+  version: string;
+  variant: "cpu" | "gpu" | string;
+  git_commit?: string;
+  build_time?: string;
+  size_bytes: number;
+  sha256: string;
+  object_key: string;
+  uploaded_at: string;
+}
+
+export interface NodeUpgradeTarget {
+  node_id: string;
+  hostname: string;
+  ip_addr: string;
+  from_version: string;
+  current_version: string;
+  runtime_version: string;
+  command_id?: string;
+  status: "pending" | "dispatching" | "applying" | "succeeded" | "failed" | string;
+  message?: string;
+  started_at?: string;
+  finished_at?: string;
+}
+
+export interface NodeUpgradeBatchJob {
+  id: string;
+  bundle_filename: string;
+  target_version: string;
+  variant: string;
+  strategy: "serial" | "parallel" | string;
+  status: "running" | "succeeded" | "partial_failed" | "failed" | string;
+  created_by?: string;
+  started_at: string;
+  finished_at?: string;
+  targets: NodeUpgradeTarget[];
+}
+
+export const listNodeUpgradeBundles = () =>
+  http.request<ApiEnvelope<NodeBundleInfo[]>>("get", "/api/v1/system/node-upgrade/bundles");
+
+export const uploadNodeUpgradeBundle = (
+  file: File,
+  onProgress?: (percent: number) => void
+) => {
+  const form = new FormData();
+  form.append("file", file);
+  return http.request<ApiEnvelope<NodeBundleInfo>>("post", "/api/v1/system/node-upgrade/bundles", {
+    data: form,
+    headers: { "Content-Type": "multipart/form-data" },
+    timeout: 600000,
+    onUploadProgress: (evt: any) => {
+      if (onProgress && evt?.total) {
+        onProgress(Math.min(99, Math.round((evt.loaded * 100) / evt.total)));
+      }
+    }
+  });
+};
+
+export const deleteNodeUpgradeBundle = (filename: string) =>
+  http.request<ApiEnvelope<{ deleted: string }>>(
+    "delete",
+    `/api/v1/system/node-upgrade/bundles/${encodeURIComponent(filename)}`
+  );
+
+export const listNodeUpgradeJobs = () =>
+  http.request<ApiEnvelope<NodeUpgradeBatchJob[]>>("get", "/api/v1/system/node-upgrade/jobs");
+
+export const startNodeUpgradeBatchJob = (data: {
+  bundle_filename: string;
+  node_ids: string[];
+  strategy: "serial" | "parallel";
+}) =>
+  http.request<ApiEnvelope<NodeUpgradeBatchJob>>("post", "/api/v1/system/node-upgrade/jobs", {
+    data
+  });
