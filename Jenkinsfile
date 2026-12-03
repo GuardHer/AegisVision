@@ -56,6 +56,7 @@ pipeline {
         stage('Checkout & Metadata') {
             steps {
                 checkout scm
+                sh 'git submodule update --init --recursive'
                 script {
                     def ver = params.VERSION_OVERRIDE?.trim()
                     if (!ver) {
