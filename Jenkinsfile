@@ -11,11 +11,25 @@ pipeline {
         buildDiscarder(logRotator(numToKeepStr: '20', artifactNumToKeepStr: '10'))
     }
 
+    triggers {
+        pollSCM('H/5 * * * *')
+    }
+
     parameters {
         booleanParam(
             name: 'PACK_UPGRADE',
             defaultValue: false,
-            description: 'Build and archive air-gapped upgrade bundle (aegisvision-<VERSION>-upgrade.tar.gz)'
+            description: 'Build and archive air-gapped platform upgrade bundle (aegisvision-<VERSION>-upgrade.tar.gz)'
+        )
+        booleanParam(
+            name: 'PACK_AGENT',
+            defaultValue: false,
+            description: 'Build and archive compute-node offline bundle (aegisvision-agent-<VERSION>-<cpu|gpu>.tar.gz)'
+        )
+        choice(
+            name: 'AGENT_VARIANT',
+            choices: ['cpu', 'gpu'],
+            description: 'Compute-node runtime variant when PACK_AGENT is enabled'
         )
         string(
             name: 'VERSION_OVERRIDE',
@@ -100,7 +114,10 @@ docker run --rm -i \
   -e "VITE_GIT_COMMIT=${GIT_SHORT_SHA}" \
   node:22-alpine sh -s <<'EOF'
 set -euo pipefail
-corepack enable && corepack prepare pnpm@10 --activate
+mkdir -p /tmp/bin
+export PATH="/tmp/bin:$PATH"
+corepack enable --install-directory /tmp/bin
+corepack prepare pnpm@10 --activate
 pnpm config set store-dir /var/jenkins_home/cache/aegisvision/pnpm-store
 pnpm install --frozen-lockfile
 pnpm typecheck
@@ -149,8 +166,24 @@ EOF
 set -euo pipefail
 rm -rf dist-upgrade
 GOPROXY="${GOPROXY_URL}" ./deploy/scripts/pack-upgrade.sh --version "${APP_VERSION}" --out-dir dist-upgrade
+(cd dist-upgrade && sha256sum *.tar.gz > SHA256SUMS.txt)
 '''
-                archiveArtifacts artifacts: 'dist-upgrade/aegisvision-*-upgrade.tar.gz', fingerprint: true
+                archiveArtifacts artifacts: 'dist-upgrade/aegisvision-*-upgrade.tar.gz,dist-upgrade/SHA256SUMS.txt', fingerprint: true
+            }
+        }
+
+        stage('Pack Compute-Node Bundle') {
+            when {
+                expression { params.PACK_AGENT == true }
+            }
+            steps {
+                sh '''
+set -euo pipefail
+mkdir -p dist-agent
+GOPROXY="${GOPROXY_URL}" ./deploy/scripts/pack-agent.sh --version "${APP_VERSION}" --"${AGENT_VARIANT}" --out-dir dist-agent
+(cd dist-agent && sha256sum *.tar.gz > SHA256SUMS.txt)
+'''
+                archiveArtifacts artifacts: 'dist-agent/aegisvision-agent-*.tar.gz,dist-agent/SHA256SUMS.txt', fingerprint: true
             }
         }
     }
