@@ -79,6 +79,7 @@ services:
     environment:
       AEGIS_SERVICE_NAME: aegis-scheduler
       AEGIS_HTTP_SCHEDULER_ADDR: ":8083"
+      AEGIS_PUBLIC_BASE_URL: ${AEGIS_PUBLIC_BASE_URL:-http://127.0.0.1}
       AEGIS_POSTGRES_DSN: postgres://${POSTGRES_USER:-aegis}:${POSTGRES_PASSWORD:-aegis_dev_change_me}@postgres:5432/${POSTGRES_DB:-aegisvision}?sslmode=disable
       AEGIS_REDIS_ADDR: redis:6379
       AEGIS_REDIS_PASSWORD: ${REDIS_PASSWORD:-aegis_redis_change_me}
