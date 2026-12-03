@@ -1,0 +1,16 @@
+.git
+.gitignore
+.github
+dist-upgrade
+dist-agent
+**/node_modules
+web/dist
+backend/bin
+backend/data
+backend/*.dev.yaml
+runtime/unified-runtime/.pytest_cache
+runtime/unified-runtime/*.egg-info
+**/__pycache__
+*.tar.gz
+*.zip
+*.log
