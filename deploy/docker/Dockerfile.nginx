@@ -11,7 +11,7 @@ ENV VITE_APP_VERSION=${AEGIS_VERSION} \
     VITE_BUILD_TIME=${BUILD_TIME}
 
 WORKDIR /src/web
-COPY web/package.json web/pnpm-lock.yaml ./
+COPY web/package.json web/pnpm-lock.yaml web/.npmrc ./
 RUN pnpm install --frozen-lockfile
 
 COPY web/ ./
