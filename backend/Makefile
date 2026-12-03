@@ -1,7 +1,7 @@
 .PHONY: proto sqlc lint test test-integration build-all tidy
 
 BIN_DIR := bin
-SERVICES := aegis-api aegis-scheduler aegis-ingest aegis-ws aegis-dispatcher aegis-agent
+SERVICES := aegis-api aegis-scheduler aegis-ingest aegis-ws aegis-dispatcher aegis-agent aegis-updater
 VERSION ?= $(shell tr -d ' \r\n' < ../VERSION 2>/dev/null || echo 0.1.0)
 GIT_COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
 BUILD_TIME ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)

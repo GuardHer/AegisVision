@@ -91,6 +91,7 @@ menus:
   aegisUsers: 用户与车间权限
   aegisAuditLogs: 操作审计日志
   aegisSettings: 系统配置与健康
+  aegisSystemUpgrade: 系统在线升级
 aegis:
   common:
     create: 新增
@@ -874,6 +875,54 @@ aegis:
     updateAvailableMsg: 前端已在线更新至 v{version}，点击立即刷新以加载最新界面（当前视频监控不会中断）。
     reloadNow: 立即刷新
     newVersionBadge: 新版本 v{version}，点击刷新
+  upgrade:
+    title: 系统在线升级与回滚
+    subtitle: 内网离线单包无感滚动升级，视频流与告警通道不中断
+    notConfiguredTitle: 宿主机升级代理未启用
+    notConfiguredDesc: 当前运行环境未配置 AEGIS_UPDATER_URL（通常为本地开发模式）。生产环境请先在宿主机安装并启动 aegis-updater 服务。
+    webVersion: 前端版本
+    apiVersion: 后端 API 版本
+    hostVersion: 宿主机当前版本
+    previousVersion: 上一版本
+    updaterStatus: 升级代理状态
+    connected: 已连接
+    disconnected: 未启用
+    uploadTitle: 上传离线升级包
+    uploadHint: 拖拽或点击选择由 pack-upgrade.sh 生成的 aegisvision-X.Y.Z-upgrade.tar.gz 文件
+    selectFile: 选择升级包
+    uploading: 正在上传并校验 SHA256 与 manifest.json...
+    uploadSuccess: 升级包上传并校验成功（v{version}）
+    uploadFailed: 升级包上传失败
+    invalidFileType: 仅支持 .tar.gz 格式的离线升级包
+    bundlesTitle: 已上传升级包
+    noBundles: 暂无已上传的离线升级包
+    colFilename: 文件名
+    colVersion: 版本号
+    colSize: 文件大小
+    colSha256: SHA256
+    colUploadedAt: 上传时间
+    colActions: 操作
+    applyBtn: 执行无感升级
+    deleteBtn: 删除
+    applyConfirm: 确认执行无感升级至 v{version}？升级期间 PostgreSQL / MediaMTX / Nginx 不会重启，实时视频与告警保持在线。
+    deleteConfirm: 确认删除升级包 {filename}？
+    applyStarted: 已开始无感升级至 v{version}，请查看下方实时日志
+    deleteSuccess: 升级包已删除
+    releasesTitle: 本地历史版本（一键回滚）
+    noReleases: 暂无可回滚的历史版本
+    currentBadge: 当前运行
+    rollbackBtn: 回滚到此版本
+    rollbackConfirm: 确认将平台无感回滚至历史版本 v{version}？
+    rollbackStarted: 已开始回滚至 v{version}，请查看下方实时日志
+    jobTitle: 升级任务与实时日志
+    noJob: 尚未执行过升级或回滚任务
+    jobActionUpgrade: 系统升级
+    jobActionRollback: 版本回滚
+    statusRunning: 执行中
+    statusSucceeded: 已完成
+    statusFailed: 失败
+    reloadHint: 升级/回滚已完成，点击刷新页面以加载最新前端资源。
+    reconnecting: 后端服务正在滚动切换，正在自动重连获取最新进度...
 status:
   pureLoad: 加载中...
   pureMessage: 消息

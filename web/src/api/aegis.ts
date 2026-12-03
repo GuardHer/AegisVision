@@ -1024,3 +1024,72 @@ export interface SystemVersionInfo {
 
 export const getSystemVersion = () =>
   http.request<SystemVersionInfo>("get", "/api/v1/system/version");
+
+export interface UpgradeBundleInfo {
+  filename: string;
+  version: string;
+  git_commit?: string;
+  built_at?: string;
+  size_bytes: number;
+  sha256: string;
+  uploaded_at: string;
+}
+
+export interface UpgradeJobState {
+  id: string;
+  action: "upgrade" | "rollback" | string;
+  target_version?: string;
+  bundle_file?: string;
+  status: "idle" | "running" | "succeeded" | "failed" | string;
+  started_at: string;
+  finished_at?: string;
+  error?: string;
+  logs: string[];
+}
+
+export interface UpgradeStatusPayload {
+  configured: boolean;
+  updater_version?: string;
+  current_version: string;
+  previous_version: string;
+  available_releases: string[];
+  uploaded_bundles: UpgradeBundleInfo[];
+  job: UpgradeJobState | null;
+}
+
+export const getSystemUpgradeStatus = () =>
+  http.request<ApiEnvelope<UpgradeStatusPayload>>("get", "/api/v1/system/upgrade/status");
+
+export const uploadSystemUpgradeBundle = (
+  file: File,
+  onProgress?: (percent: number) => void
+) => {
+  const form = new FormData();
+  form.append("file", file);
+  return http.request<ApiEnvelope<UpgradeBundleInfo>>("post", "/api/v1/system/upgrade/upload", {
+    data: form,
+    headers: { "Content-Type": "multipart/form-data" },
+    timeout: 600000,
+    onUploadProgress: (evt: any) => {
+      if (onProgress && evt?.total) {
+        onProgress(Math.min(99, Math.round((evt.loaded * 100) / evt.total)));
+      }
+    }
+  });
+};
+
+export const deleteSystemUpgradeBundle = (filename: string) =>
+  http.request<ApiEnvelope<{ deleted: string }>>(
+    "delete",
+    `/api/v1/system/upgrade/bundles/${encodeURIComponent(filename)}`
+  );
+
+export const applySystemUpgrade = (bundleFile: string) =>
+  http.request<ApiEnvelope<UpgradeJobState>>("post", "/api/v1/system/upgrade/apply", {
+    data: { bundle_file: bundleFile }
+  });
+
+export const rollbackSystemUpgrade = (targetVersion = "") =>
+  http.request<ApiEnvelope<UpgradeJobState>>("post", "/api/v1/system/upgrade/rollback", {
+    data: { target_version: targetVersion }
+  });

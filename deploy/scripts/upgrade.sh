@@ -279,14 +279,24 @@ EOF
 }
 
 cmd_rollback() {
-  [[ -f "${STATE_FILE}" ]] || die "No state file found at ${STATE_FILE}; cannot rollback."
-  # shellcheck disable=SC1090
-  source "${STATE_FILE}"
-  local target_ver="${PREVIOUS_VERSION:-}"
-  local cur_ver="${CURRENT_VERSION:-}"
-  [[ -n "${target_ver}" ]] || die "No previous version recorded in ${STATE_FILE}."
+  local requested_ver="${1:-}"
+  local cur_ver=""
+  local target_ver=""
 
-  log "Rolling back AegisVision from v${cur_ver} -> v${target_ver} (order: start-first)..."
+  if [[ -f "${STATE_FILE}" ]]; then
+    # shellcheck disable=SC1090
+    source "${STATE_FILE}"
+    cur_ver="${CURRENT_VERSION:-}"
+    target_ver="${PREVIOUS_VERSION:-}"
+  fi
+  if [[ -n "${requested_ver}" ]]; then
+    target_ver="${requested_ver}"
+  fi
+  [[ -n "${target_ver}" ]] || die "No target or previous version found; cannot rollback."
+
+  docker image inspect "aegisvision/aegis-api:${target_ver}" >/dev/null 2>&1 || die "Local Docker image aegisvision/aegis-api:${target_ver} not found; cannot rollback to v${target_ver}."
+
+  log "Rolling back AegisVision from v${cur_ver:-unknown} -> v${target_ver} (order: start-first)..."
   AEGIS_VERSION="${target_ver}" docker stack deploy --resolve-image never -c "${SWARM_DIR}/stack.app.yml" "${APP_STACK}"
   wait_stack_converged "${target_ver}" 180
 
@@ -304,6 +314,14 @@ CURRENT_VERSION=${target_ver}
 PREVIOUS_VERSION=${cur_ver}
 UPDATED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 EOF
+
+  if [[ -f "${ENV_FILE}" ]]; then
+    if grep -q '^AEGIS_VERSION=' "${ENV_FILE}"; then
+      sed -i "s/^AEGIS_VERSION=.*/AEGIS_VERSION=${target_ver}/" "${ENV_FILE}"
+    else
+      echo "AEGIS_VERSION=${target_ver}" >> "${ENV_FILE}"
+    fi
+  fi
   log "Rollback to AegisVision v${target_ver} completed!"
 }
 
@@ -312,13 +330,13 @@ case "${1:-}" in
     cmd_init_infra "${2:-}"
     ;;
   --rollback)
-    cmd_rollback
+    cmd_rollback "${2:-}"
     ;;
   ""|-h|--help)
     echo "Usage:"
-    echo "  $0 --init-infra"
+    echo "  $0 --init-infra [aegisvision-infra-offline.tar.gz]"
     echo "  $0 <aegisvision-X.Y.Z-upgrade.tar.gz>"
-    echo "  $0 --rollback"
+    echo "  $0 --rollback [target_version]"
     exit 0
     ;;
   *)

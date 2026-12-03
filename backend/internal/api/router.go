@@ -45,6 +45,8 @@ type RouterDeps struct {
 	Health          *telemetry.Health
 	Logger          *slog.Logger
 	RefreshTokenTTL time.Duration
+	UpdaterURL      string
+	UpdaterToken    string
 }
 
 type configEventPayload struct {
@@ -115,6 +117,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 	datasetsH := NewDatasetsHandler(deps.Store, deps.Storage, deps.Logger)
 	governanceH := NewGovernanceHandler(deps.Store, deps.Cache, deps.MediaMTX, deps.Storage, deps.Logger)
 	channelsH := NewChannelsHandler(deps.Store, deps.Publisher, nil, deps.Logger)
+	upgradeH := NewUpgradeHandler(deps.UpdaterURL, deps.UpdaterToken, deps.Logger)
 	evidenceH := NewEvidenceHandler(deps.Store.Queries(), deps.Storage, deps.Tokens, deps.Cache, deps.Signer)
 	evidenceH.SetScopeStore(deps.Store)
 
@@ -250,11 +253,16 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 	authed.POST("/channels/:id/test", adminOnly, channelsH.Test)
 	authed.POST("/channels/:id/reset", opRoles, channelsH.Reset)
 
-	// Governance: audit logs, global settings, and system health
+	// Governance: audit logs, global settings, system health, and air-gapped system upgrade
 	authed.GET("/audit-logs", adminOnly, governanceH.ListAuditLogs)
 	authed.GET("/settings", allRoles, governanceH.GetSettings)
 	authed.PUT("/settings", adminOnly, governanceH.UpdateSettings)
 	authed.GET("/system/health", adminOnly, governanceH.SystemHealth)
+	authed.GET("/system/upgrade/status", adminOnly, upgradeH.Status)
+	authed.POST("/system/upgrade/upload", adminOnly, upgradeH.Upload)
+	authed.DELETE("/system/upgrade/bundles/:filename", adminOnly, upgradeH.DeleteBundle)
+	authed.POST("/system/upgrade/apply", adminOnly, upgradeH.Apply)
+	authed.POST("/system/upgrade/rollback", adminOnly, upgradeH.Rollback)
 
 	return r
 }

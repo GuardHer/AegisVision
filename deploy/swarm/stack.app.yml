@@ -53,6 +53,8 @@ services:
       AEGIS_EVIDENCE_SIGN_SECRET: ${AEGIS_EVIDENCE_SIGN_SECRET:-aegis-dev-sign-secret-change-in-prod-32chars}
       AEGIS_AGENT_TOKEN: ${AEGIS_AGENT_TOKEN:-aegis-agent-cluster-token-change-me}
       AEGIS_INIT_ADMIN_PASSWORD: ${AEGIS_INIT_ADMIN_PASSWORD:-Admin@123456}
+      AEGIS_UPDATER_URL: ${AEGIS_UPDATER_URL:-}
+      AEGIS_UPDATER_TOKEN: ${AEGIS_UPDATER_TOKEN:-}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8081/readyz | grep -q ready"]
       interval: 5s

@@ -199,6 +199,17 @@ export default [
           roles: ["admin"],
           showParent: true
         }
+      },
+      {
+        path: "/system-upgrade/index",
+        name: "AegisSystemUpgrade",
+        component: () => import("@/views/system-upgrade/index.vue"),
+        meta: {
+          icon: "ep/upload-filled",
+          title: $t("menus.aegisSystemUpgrade"),
+          roles: ["admin"],
+          showParent: true
+        }
       }
     ]
   }

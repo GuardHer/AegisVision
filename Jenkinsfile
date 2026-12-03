@@ -76,7 +76,7 @@ set -euo pipefail
 go test ./...
 BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 LDFLAGS="-s -w -X aegisvision/backend/internal/version.Version=${APP_VERSION} -X aegisvision/backend/internal/version.GitCommit=${GIT_SHORT_SHA} -X aegisvision/backend/internal/version.BuildTime=${BUILD_TIME}"
-for svc in aegis-api aegis-scheduler aegis-ingest aegis-ws aegis-dispatcher aegis-agent; do
+for svc in aegis-api aegis-scheduler aegis-ingest aegis-ws aegis-dispatcher aegis-agent aegis-updater; do
   go build -trimpath -ldflags="${LDFLAGS}" -o /tmp/${svc} ./cmd/${svc}
   /tmp/${svc} -version
 done

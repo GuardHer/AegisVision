@@ -175,7 +175,11 @@ server {
    - `deploy/scripts/upgrade.sh` 切换软链时保留上一版 `static/` 哈希 chunk 防老页面 404；前端后台检测 `/version.json` 变化并弹出非侵入式刷新提示。
 4. **打包与现场升级命令**：
    - 公司侧打包增量升级包（仅含 5 个 Go 镜像 + `web-dist.tar.gz` + `manifest.json`）：`./deploy/scripts/pack-upgrade.sh`
-   - 现场首次初始化底座：`./deploy/scripts/upgrade.sh --init-infra`
+   - 现场首次初始化底座：`./deploy/scripts/upgrade.sh --init-infra [aegisvision-infra-offline.tar.gz]`
    - 现场无感升级：`./deploy/scripts/upgrade.sh aegisvision-<version>-upgrade.tar.gz`（含 SHA256 校验、`pg_dump` 备份、一次性 DB 迁移、Swarm 滚动收敛、前端软链原子切换）
-   - 现场一键无感回滚：`./deploy/scripts/upgrade.sh --rollback`
+   - 现场一键无感回滚：`./deploy/scripts/upgrade.sh --rollback [target_version]`
+5. **Web 端可视化在线升级（宿主机伴生守护进程 `aegis-updater`）**：
+   - 严禁向业务容器暴露 `/var/run/docker.sock`；如需管理员在浏览器完成离线升级包上传、无感滚动升级与历史版本一键回滚，在宿主机执行 `sudo ./deploy/scripts/install-updater.sh` 安装纯 Go 守护进程 `aegis-updater`（`systemd` 托管，默认监听 `:18090`，强制 `X-Updater-Token` 常量时间校验）；
+   - `aegis-api` 提供管理员专属（`RoleAdmin`）代理接口 `/api/v1/system/upgrade/{status,upload,bundles/:filename,apply,rollback}`，Nginx 为 `/api/v1/system/upgrade/upload` 开启 2GB 无缓冲流式上传；
+   - 升级执行完全异步托管在宿主机 `aegis-updater` 中，即使 `aegis-api` 在 Swarm 滚动期间平滑替换，升级任务与日志不中断，前端（`/system-upgrade/index`）自动静默重连轮询进度。
 
