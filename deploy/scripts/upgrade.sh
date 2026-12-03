@@ -77,7 +77,7 @@ wait_stack_converged() {
       local state
       state="$(docker service inspect --format '{{.UpdateStatus.State}}' "${full_svc}" 2>/dev/null || echo "")"
       local replicas
-      replicas="$(docker service ls --filter "name=^${full_svc}$" --format '{{.Replicas}}' 2>/dev/null || echo "0/1")"
+      replicas="$(docker service ls --format '{{.Name}} {{.Replicas}}' 2>/dev/null | awk -v s="${full_svc}" '$1==s {print $2}')"
       if [[ "${state}" == "rollback_completed" || "${state}" == "rollback_started" || "${state}" == "paused" ]]; then
         die "Service ${full_svc} entered failure/rollback state (${state}). Inspect with: docker service ps ${full_svc}"
       fi
