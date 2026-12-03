@@ -320,6 +320,9 @@ onMounted(loadData);
                   <el-tag v-if="row.meta?.agent_version" size="small" effect="plain" type="info">
                     Agent v{{ row.meta.agent_version }}
                   </el-tag>
+                  <el-tag v-if="row.meta?.runtime_version" size="small" effect="plain" type="info">
+                    Runtime v{{ row.meta.runtime_version }}
+                  </el-tag>
                 </div>
               </template>
             </el-table-column>

@@ -908,6 +908,7 @@ type RegisterRequest struct {
 	Hardware        *NodeHardwareProfile    `protobuf:"bytes,5,opt,name=hardware,proto3" json:"hardware,omitempty"`
 	LoadedOperators []*LoadedOperatorStatus `protobuf:"bytes,6,rep,name=loaded_operators,json=loadedOperators,proto3" json:"loaded_operators,omitempty"`
 	RuntimeStatus   string                  `protobuf:"bytes,7,opt,name=runtime_status,json=runtimeStatus,proto3" json:"runtime_status,omitempty"`
+	RuntimeVersion  string                  `protobuf:"bytes,8,opt,name=runtime_version,json=runtimeVersion,proto3" json:"runtime_version,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -987,6 +988,13 @@ func (x *RegisterRequest) GetLoadedOperators() []*LoadedOperatorStatus {
 func (x *RegisterRequest) GetRuntimeStatus() string {
 	if x != nil {
 		return x.RuntimeStatus
+	}
+	return ""
+}
+
+func (x *RegisterRequest) GetRuntimeVersion() string {
+	if x != nil {
+		return x.RuntimeVersion
 	}
 	return ""
 }
@@ -2230,7 +2238,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\theartbeat\x18\x02 \x01(\v2\x19.aegis.agent.v1.HeartbeatH\x00R\theartbeat\x12=\n" +
 	"\vcommand_ack\x18\x03 \x01(\v2\x1a.aegis.agent.v1.CommandAckH\x00R\n" +
 	"commandAckB\t\n" +
-	"\apayload\"\xbd\x02\n" +
+	"\apayload\"\xe6\x02\n" +
 	"\x0fRegisterRequest\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1a\n" +
 	"\bhostname\x18\x02 \x01(\tR\bhostname\x12\x17\n" +
@@ -2238,7 +2246,8 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\ragent_version\x18\x04 \x01(\tR\fagentVersion\x12?\n" +
 	"\bhardware\x18\x05 \x01(\v2#.aegis.agent.v1.NodeHardwareProfileR\bhardware\x12O\n" +
 	"\x10loaded_operators\x18\x06 \x03(\v2$.aegis.agent.v1.LoadedOperatorStatusR\x0floadedOperators\x12%\n" +
-	"\x0eruntime_status\x18\a \x01(\tR\rruntimeStatus\"\xd3\x02\n" +
+	"\x0eruntime_status\x18\a \x01(\tR\rruntimeStatus\x12'\n" +
+	"\x0fruntime_version\x18\b \x01(\tR\x0eruntimeVersion\"\xd3\x02\n" +
 	"\tHeartbeat\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12!\n" +
 	"\ftimestamp_ms\x18\x02 \x01(\x03R\vtimestampMs\x12>\n" +

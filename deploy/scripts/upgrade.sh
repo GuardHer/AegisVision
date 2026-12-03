@@ -144,6 +144,18 @@ deploy_web_atomic() {
 }
 
 cmd_init_infra() {
+  local infra_bundle="${1:-}"
+  if [[ -n "${infra_bundle}" ]]; then
+    [[ -f "${infra_bundle}" ]] || die "Infra offline bundle not found: ${infra_bundle}"
+    local tmp_dir
+    tmp_dir="$(mktemp -d)"
+    trap 'rm -rf "${tmp_dir}"' RETURN
+    log "Loading air-gapped infrastructure images from ${infra_bundle}..."
+    tar -xzf "${infra_bundle}" -C "${tmp_dir}"
+    [[ -f "${tmp_dir}/infra-images.tar.gz" ]] || die "Invalid infra bundle: missing infra-images.tar.gz"
+    docker load -i "${tmp_dir}/infra-images.tar.gz"
+  fi
+
   ensure_swarm_and_network
   mkdir -p "${AEGIS_WEB_ROOT}/releases/init" "${AEGIS_STATE_DIR}" "${AEGIS_BACKUP_DIR}"
   if [[ ! -e "${AEGIS_WEB_ROOT}/current" ]]; then
@@ -152,6 +164,36 @@ cmd_init_infra() {
   fi
   log "Deploying persistent infrastructure stack '${INFRA_STACK}'..."
   docker stack deploy -c "${SWARM_DIR}/stack.infra.yml" "${INFRA_STACK}"
+
+  log "Waiting for MinIO and Postgres to become healthy..."
+  for _ in $(seq 1 30); do
+    local pg_ok minio_ok
+    pg_ok="$(docker ps -q --filter "name=${INFRA_STACK}_postgres" --filter "health=healthy" | head -n 1 || true)"
+    minio_ok="$(docker ps -q --filter "name=${INFRA_STACK}_minio" --filter "health=healthy" | head -n 1 || true)"
+    if [[ -n "${pg_ok}" && -n "${minio_ok}" ]]; then
+      break
+    fi
+    sleep 2
+  done
+
+  if docker image inspect minio/mc:RELEASE.2025-04-16T18-13-26Z >/dev/null 2>&1 || docker pull minio/mc:RELEASE.2025-04-16T18-13-26Z >/dev/null 2>&1; then
+    log "Ensuring MinIO bucket '${S3_BUCKET:-aegis-evidence}' and lifecycle rules..."
+    docker run --rm --network aegis-net \
+      -e "MINIO_ROOT_USER=${MINIO_ROOT_USER:-aegis}" \
+      -e "MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:-aegis_minio_change_me}" \
+      -e "S3_BUCKET=${S3_BUCKET:-aegis-evidence}" \
+      -e "S3_IMAGES_RETENTION_DAYS=${S3_IMAGES_RETENTION_DAYS:-90}" \
+      -e "S3_VIDEOS_RETENTION_DAYS=${S3_VIDEOS_RETENTION_DAYS:-30}" \
+      --entrypoint /bin/sh \
+      minio/mc:RELEASE.2025-04-16T18-13-26Z -ec '
+        mc alias set local http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"
+        mc mb --ignore-existing "local/$S3_BUCKET"
+        mc anonymous set none "local/$S3_BUCKET"
+        EXISTING="$(mc ilm rule ls "local/$S3_BUCKET" 2>/dev/null || true)"
+        case "$EXISTING" in *"images/"*) ;; *) mc ilm rule add --prefix "images/" --expire-days "$S3_IMAGES_RETENTION_DAYS" "local/$S3_BUCKET" ;; esac
+        case "$EXISTING" in *"videos/"*) ;; *) mc ilm rule add --prefix "videos/" --expire-days "$S3_VIDEOS_RETENTION_DAYS" "local/$S3_BUCKET" ;; esac
+      ' || log "Warning: MinIO bucket init returned non-zero (check credentials or retry)."
+  fi
   log "Infrastructure stack deployed. Run './upgrade.sh <bundle.tar.gz>' to deploy application services."
 }
 
@@ -252,7 +294,7 @@ EOF
 
 case "${1:-}" in
   --init-infra)
-    cmd_init_infra
+    cmd_init_infra "${2:-}"
     ;;
   --rollback)
     cmd_rollback

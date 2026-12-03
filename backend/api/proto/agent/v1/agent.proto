@@ -115,6 +115,7 @@ message RegisterRequest {
   NodeHardwareProfile hardware = 5;
   repeated LoadedOperatorStatus loaded_operators = 6;
   string runtime_status = 7;
+  string runtime_version = 8;
 }
 
 message Heartbeat {

@@ -154,7 +154,11 @@ func (g *Gateway) ControlStream(stream grpc.BidiStreamingServer[agentv1.AgentUps
 			registerStream(reg.GetNodeId())
 			if g.repo != nil {
 				hw := reg.GetHardware()
-				metaBytes, _ := json.Marshal(map[string]any{"agent_version": reg.GetAgentVersion()})
+				metaMap := map[string]any{"agent_version": reg.GetAgentVersion()}
+				if rv := reg.GetRuntimeVersion(); rv != "" {
+					metaMap["runtime_version"] = rv
+				}
+				metaBytes, _ := json.Marshal(metaMap)
 				if err := g.repo.UpsertAgentNode(ctx, NodeRegistration{
 					NodeID:            reg.GetNodeId(),
 					Hostname:          reg.GetHostname(),

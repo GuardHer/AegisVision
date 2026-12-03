@@ -277,7 +277,7 @@ func (a *NodeAgent) Run(ctx context.Context) error {
 	}
 }
 
-func (a *NodeAgent) buildHardwareAndOperators(ctx context.Context) (*agentv1.NodeHardwareProfile, []*agentv1.LoadedOperatorStatus, string) {
+func (a *NodeAgent) buildHardwareAndOperators(ctx context.Context) (*agentv1.NodeHardwareProfile, []*agentv1.LoadedOperatorStatus, string, string) {
 	hw := &agentv1.NodeHardwareProfile{
 		Arch:              runtime.GOARCH,
 		Accelerator:       "cpu",
@@ -285,6 +285,7 @@ func (a *NodeAgent) buildHardwareAndOperators(ctx context.Context) (*agentv1.Nod
 		MaxVideoStreams:   int32(a.maxStreams), // #nosec G115 -- stream cap
 	}
 	runtimeStatus := "offline"
+	runtimeVersion := ""
 	var loaded []*agentv1.LoadedOperatorStatus
 
 	if a.runtimeClient != nil {
@@ -293,6 +294,7 @@ func (a *NodeAgent) buildHardwareAndOperators(ctx context.Context) (*agentv1.Nod
 			if h.GetReady() {
 				runtimeStatus = "ready"
 			}
+			runtimeVersion = h.GetRuntimeVersion()
 			if rhw := h.GetHardware(); rhw != nil {
 				if rhw.GetArch() != "" {
 					hw.Arch = rhw.GetArch()
@@ -317,7 +319,7 @@ func (a *NodeAgent) buildHardwareAndOperators(ctx context.Context) (*agentv1.Nod
 		}
 		cancel()
 	}
-	return hw, loaded, runtimeStatus
+	return hw, loaded, runtimeStatus, runtimeVersion
 }
 
 func (a *NodeAgent) runSession(ctx context.Context) error {
@@ -362,7 +364,7 @@ func (a *NodeAgent) runSession(ctx context.Context) error {
 	}
 
 	sendRegister := func() (string, error) {
-		hw, loadedOps, rtStatus := a.buildHardwareAndOperators(sessionCtx)
+		hw, loadedOps, rtStatus, rtVersion := a.buildHardwareAndOperators(sessionCtx)
 		if err := sendUpstream(&agentv1.AgentUpstream{
 			Payload: &agentv1.AgentUpstream_Register{
 				Register: &agentv1.RegisterRequest{
@@ -373,6 +375,7 @@ func (a *NodeAgent) runSession(ctx context.Context) error {
 					Hardware:        hw,
 					LoadedOperators: loadedOps,
 					RuntimeStatus:   rtStatus,
+					RuntimeVersion:  rtVersion,
 				},
 			},
 		}); err != nil {
@@ -416,7 +419,7 @@ func (a *NodeAgent) runSession(ctx context.Context) error {
 				a.log.Info("re-registered node after runtime became ready", "node_id", a.nodeID, "runtime_status", newStatus)
 			case <-ticker.C:
 				metrics := CollectHostMetrics(sessionCtx)
-				hwSnap, opsSnap, statusSnap := a.buildHardwareAndOperators(sessionCtx)
+				hwSnap, opsSnap, statusSnap, _ := a.buildHardwareAndOperators(sessionCtx)
 				if statusSnap == "ready" && lastRuntimeStatus != "ready" {
 					if _, regErr := sendRegister(); regErr != nil {
 						errCh <- fmt.Errorf("re-register on runtime recovery: %w", regErr)
