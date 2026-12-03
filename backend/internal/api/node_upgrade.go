@@ -584,20 +584,22 @@ func (h *NodeUpgradeHandler) loadNodeIndex(ctx context.Context) map[string]nodeV
 	if h.store == nil || h.store.Pool() == nil {
 		return out
 	}
-	rows, err := h.store.Pool().Query(ctx, `SELECT node_id, hostname, ip_addr, status, meta, last_heartbeat_at FROM nodes`)
+	nodes, err := h.store.Queries().ListAgentNodes(ctx)
 	if err != nil {
+		h.logger.Warn("load agent_nodes failed", "err", err)
 		return out
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var r nodeVersionRow
-		var nodeID string
-		var metaRaw []byte
-		if err := rows.Scan(&nodeID, &r.hostname, &r.ipAddr, &r.status, &metaRaw, &r.lastHeartbeat); err != nil {
-			continue
+	for _, n := range nodes {
+		r := nodeVersionRow{
+			hostname: n.Hostname,
+			ipAddr:   n.IpAddr,
+			status:   n.Status,
+		}
+		if n.LastHeartbeatAt != nil {
+			r.lastHeartbeat = *n.LastHeartbeatAt
 		}
 		var meta map[string]any
-		if len(metaRaw) > 0 && json.Unmarshal(metaRaw, &meta) == nil {
+		if len(n.Meta) > 0 && json.Unmarshal(n.Meta, &meta) == nil {
 			if v, ok := meta["agent_version"].(string); ok {
 				r.agentVersion = v
 			}
@@ -605,7 +607,7 @@ func (h *NodeUpgradeHandler) loadNodeIndex(ctx context.Context) map[string]nodeV
 				r.runtimeVersion = v
 			}
 		}
-		out[nodeID] = r
+		out[n.NodeID] = r
 	}
 	return out
 }
