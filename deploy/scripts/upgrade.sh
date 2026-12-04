@@ -28,6 +28,14 @@ fi
 AEGIS_WEB_ROOT="${AEGIS_WEB_ROOT:-/opt/aegis/web}"
 AEGIS_STATE_DIR="${AEGIS_STATE_DIR:-/opt/aegis/state}"
 AEGIS_BACKUP_DIR="${AEGIS_BACKUP_DIR:-/opt/aegis/backups}"
+AEGIS_HA_ENABLED="${AEGIS_HA_ENABLED:-false}"
+AEGIS_REGISTRY="${AEGIS_REGISTRY:-}"
+if [[ -n "${AEGIS_REGISTRY}" && "${AEGIS_REGISTRY}" != */ ]]; then
+  AEGIS_REGISTRY="${AEGIS_REGISTRY}/"
+fi
+export AEGIS_REGISTRY
+AEGIS_WEB_SYNC_HOSTS="${AEGIS_WEB_SYNC_HOSTS:-}"
+AEGIS_WEB_SYNC_USER="${AEGIS_WEB_SYNC_USER:-root}"
 STATE_FILE="${AEGIS_STATE_DIR}/version.state"
 APP_STACK="aegis-app"
 INFRA_STACK="aegis-infra"
@@ -71,6 +79,15 @@ ensure_swarm_and_network() {
   fi
 }
 
+replicas_converged() {
+  local spec="$1"
+  [[ "${spec}" == */* ]] || return 1
+  local running="${spec%%/*}"
+  local desired="${spec##*/}"
+  [[ "${running}" =~ ^[0-9]+$ && "${desired}" =~ ^[0-9]+$ ]] || return 1
+  (( desired > 0 && running == desired ))
+}
+
 wait_stack_converged() {
   local target_ver="$1"
   local timeout_s="${2:-180}"
@@ -89,7 +106,7 @@ wait_stack_converged() {
       if [[ "${state}" == "rollback_completed" || "${state}" == "rollback_started" || "${state}" == "paused" ]]; then
         die "Service ${full_svc} entered failure/rollback state (${state}). Inspect with: docker service ps ${full_svc}"
       fi
-      if [[ "${state}" == "updating" || "${replicas}" != "1/1" ]]; then
+      if [[ "${state}" == "updating" ]] || ! replicas_converged "${replicas}"; then
         all_ok=0
       fi
     done
@@ -106,13 +123,39 @@ wait_stack_converged() {
   done
 }
 
+push_images_to_registry() {
+  local target_ver="$1"
+  [[ -n "${AEGIS_REGISTRY}" ]] || return 0
+  log "Pushing 5 Go service images to internal registry '${AEGIS_REGISTRY}'..."
+  for svc in "${APP_SERVICES[@]}"; do
+    local src="aegisvision/${svc}:${target_ver}"
+    local dst="${AEGIS_REGISTRY}aegisvision/${svc}:${target_ver}"
+    docker tag "${src}" "${dst}"
+    docker push "${dst}" >/dev/null
+    log "  -> Pushed ${dst}"
+  done
+}
+
+deploy_app_stack() {
+  local target_ver="$1"
+  local compose_args=(-c "${SWARM_DIR}/stack.app.yml")
+  if [[ "${AEGIS_HA_ENABLED}" == "true" ]]; then
+    compose_args+=(-c "${SWARM_DIR}/stack.ha.yml")
+  fi
+  local resolve_args=()
+  if [[ -z "${AEGIS_REGISTRY}" ]]; then
+    resolve_args=(--resolve-image never)
+  fi
+  AEGIS_VERSION="${target_ver}" docker stack deploy "${resolve_args[@]}" "${compose_args[@]}" "${APP_STACK}"
+}
+
 backup_postgres() {
   local tag="$1"
   mkdir -p "${AEGIS_BACKUP_DIR}"
   local pg_cid
   pg_cid="$(docker ps -q --filter "name=${INFRA_STACK}_postgres" | head -n 1 || true)"
   if [[ -z "${pg_cid}" ]]; then
-    log "Postgres container not found in stack '${INFRA_STACK}'; skipping pre-upgrade dump."
+    log "Local Postgres container not found in stack '${INFRA_STACK}' (external or remote PG host='${POSTGRES_HOST:-postgres}'); skipping local pre-upgrade dump."
     return 0
   fi
   local dump_file="${AEGIS_BACKUP_DIR}/pg-${tag}-$(date +%Y%m%d-%H%M%S).sql.gz"
@@ -122,13 +165,54 @@ backup_postgres() {
 
 run_db_migrate() {
   local target_ver="$1"
-  local dsn="postgres://${POSTGRES_USER:-aegis}:${POSTGRES_PASSWORD:-aegis_dev_change_me}@postgres:5432/${POSTGRES_DB:-aegisvision}?sslmode=disable"
-  log "Running one-shot database migration using aegis-api:${target_ver}..."
+  local pg_host="${POSTGRES_HOST:-postgres}"
+  local pg_port="${POSTGRES_PORT:-5432}"
+  local dsn="postgres://${POSTGRES_USER:-aegis}:${POSTGRES_PASSWORD:-aegis_dev_change_me}@${pg_host}:${pg_port}/${POSTGRES_DB:-aegisvision}?sslmode=disable"
+  log "Running one-shot database migration using aegis-api:${target_ver} (pg=${pg_host}:${pg_port})..."
   docker run --rm \
     --network "${SWARM_NET}" \
     -e "AEGIS_POSTGRES_DSN=${dsn}" \
-    "${AEGIS_REGISTRY:-}aegisvision/aegis-api:${target_ver}" \
+    "aegisvision/aegis-api:${target_ver}" \
     migrate up
+}
+
+sync_web_to_peers() {
+  local target_ver="$1"
+  local web_tar="$2"
+  [[ -n "${AEGIS_WEB_SYNC_HOSTS}" ]] || return 0
+  for host in ${AEGIS_WEB_SYNC_HOSTS}; do
+    log "Syncing frontend v${target_ver} to peer edge host ${AEGIS_WEB_SYNC_USER}@${host}..."
+    ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new "${AEGIS_WEB_SYNC_USER}@${host}" \
+      "set -euo pipefail
+      RELEASE_DIR='${AEGIS_WEB_ROOT}/releases/${target_ver}'
+      TMP_DIR='${AEGIS_WEB_ROOT}/releases/.staging-${target_ver}-\$\$'
+      mkdir -p '${AEGIS_WEB_ROOT}/releases'
+      rm -rf \"\${TMP_DIR}\"
+      mkdir -p \"\${TMP_DIR}\"
+      tar -xzf - -C \"\${TMP_DIR}\"
+      if [[ -L '${AEGIS_WEB_ROOT}/current' ]]; then
+        PREV_DIR=\"\$(readlink -f '${AEGIS_WEB_ROOT}/current' || true)\"
+        if [[ -n \"\${PREV_DIR}\" && -d \"\${PREV_DIR}/static\" ]]; then
+          mkdir -p \"\${TMP_DIR}/static\"
+          cp -rn \"\${PREV_DIR}/static/.\" \"\${TMP_DIR}/static/\" 2>/dev/null || true
+        fi
+      fi
+      rm -rf \"\${RELEASE_DIR}\"
+      mv \"\${TMP_DIR}\" \"\${RELEASE_DIR}\"
+      ln -sfn 'releases/${target_ver}' '${AEGIS_WEB_ROOT}/current.next'
+      mv -Tf '${AEGIS_WEB_ROOT}/current.next' '${AEGIS_WEB_ROOT}/current'" < "${web_tar}"
+    log "  -> Synced frontend v${target_ver} on ${host}."
+  done
+}
+
+rollback_web_on_peers() {
+  local target_ver="$1"
+  [[ -n "${AEGIS_WEB_SYNC_HOSTS}" ]] || return 0
+  for host in ${AEGIS_WEB_SYNC_HOSTS}; do
+    log "Reverting frontend symlink to v${target_ver} on peer edge host ${AEGIS_WEB_SYNC_USER}@${host}..."
+    ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new "${AEGIS_WEB_SYNC_USER}@${host}" \
+      "set -euo pipefail; if [[ -d '${AEGIS_WEB_ROOT}/releases/${target_ver}' ]]; then ln -sfn 'releases/${target_ver}' '${AEGIS_WEB_ROOT}/current.next' && mv -Tf '${AEGIS_WEB_ROOT}/current.next' '${AEGIS_WEB_ROOT}/current'; fi"
+  done
 }
 
 deploy_web_atomic() {
@@ -251,15 +335,17 @@ cmd_upgrade() {
 
   log "Loading Go service images into local Docker daemon (zero impact on running services)..."
   docker load < "${work_dir}/images.tar.gz"
+  push_images_to_registry "${target_ver}"
 
   backup_postgres "${prev_ver:-initial}-to-${target_ver}"
   run_db_migrate "${target_ver}"
 
-  log "Rolling out application stack '${APP_STACK}' to v${target_ver} (order: start-first)..."
-  AEGIS_VERSION="${target_ver}" docker stack deploy --resolve-image never -c "${SWARM_DIR}/stack.app.yml" "${APP_STACK}"
+  log "Rolling out application stack '${APP_STACK}' to v${target_ver} (order: start-first, ha=${AEGIS_HA_ENABLED})..."
+  deploy_app_stack "${target_ver}"
   wait_stack_converged "${target_ver}" 180
 
   deploy_web_atomic "${target_ver}" "${work_dir}/web-dist.tar.gz"
+  sync_web_to_peers "${target_ver}" "${work_dir}/web-dist.tar.gz"
 
   cat > "${STATE_FILE}" <<EOF
 CURRENT_VERSION=${target_ver}
@@ -296,8 +382,8 @@ cmd_rollback() {
 
   docker image inspect "aegisvision/aegis-api:${target_ver}" >/dev/null 2>&1 || die "Local Docker image aegisvision/aegis-api:${target_ver} not found; cannot rollback to v${target_ver}."
 
-  log "Rolling back AegisVision from v${cur_ver:-unknown} -> v${target_ver} (order: start-first)..."
-  AEGIS_VERSION="${target_ver}" docker stack deploy --resolve-image never -c "${SWARM_DIR}/stack.app.yml" "${APP_STACK}"
+  log "Rolling back AegisVision from v${cur_ver:-unknown} -> v${target_ver} (order: start-first, ha=${AEGIS_HA_ENABLED})..."
+  deploy_app_stack "${target_ver}"
   wait_stack_converged "${target_ver}" 180
 
   local release_dir="${AEGIS_WEB_ROOT}/releases/${target_ver}"
@@ -308,6 +394,7 @@ cmd_rollback() {
   else
     log "Warning: previous web release directory ${release_dir} not found; frontend symlink unchanged."
   fi
+  rollback_web_on_peers "${target_ver}"
 
   cat > "${STATE_FILE}" <<EOF
 CURRENT_VERSION=${target_ver}
