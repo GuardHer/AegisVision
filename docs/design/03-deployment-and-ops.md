@@ -248,4 +248,44 @@ server {
   2. 停止主入口机 Nginx → 确认 5 秒内 VIP 漂移至备入口机，Web 与 API 正常访问；
   3. 停止某一台平台机上的 `aegis-api` 或 `aegis-scheduler` 容器 → 确认服务无中断且副本自动拉起。
 
+---
+
+## 附录 D：离线首次安装包与 `aegisctl` 运维脚手架交付指南
+
+Jenkins 支持直接构建 **3 类脱离源码仓库的离线交付包**（客户 Linux 主机仅需预装 Docker Engine）：
+
+| 交付包 | Jenkins 参数 | 用途 |
+| :--- | :--- | :--- |
+| `aegisvision-<ver>-platform-installer-linux-amd64.tar.gz` | `PACK_INSTALLER=true` | 平台首次完整安装（含 `aegisctl`、`aegis-updater`、全部编排脚本、基座镜像与当期应用升级包） |
+| `aegisvision-<ver>-upgrade.tar.gz` | `PACK_UPGRADE=true` | 已上线现场的轻量零中断升级（Web UI 上传或 `aegisctl upgrade`） |
+| `aegisvision-agent-<ver>-<cpu\|gpu>.tar.gz` | `PACK_AGENT=true` | 算力机一包两用（新机 `./install-agent.sh` 首次安装 + 老机 Web UI 批量远程升级） |
+
+### 1. 单机一键安装
+```bash
+tar -xzf aegisvision-0.1.5-platform-installer-linux-amd64.tar.gz
+cd aegisvision-0.1.5-platform-installer
+sudo ./install.sh --mode single --advertise-ip 192.168.0.114 --http-port 8088 --non-interactive
+```
+
+### 2. 双机 HA + 基座自由拆分（如 VM1 跑 DB/MQ/Redis，VM2 跑 MinIO/MediaMTX）
+1. **VM1（主管理节点）**：先初始化 Swarm、启动 `registry:3` 并推送全部基座镜像，暂缓启动业务栈：
+   ```bash
+   sudo ./install.sh --mode ha-primary --advertise-ip 192.168.0.114 --defer-stacks --non-interactive
+   ```
+2. **VM2（从节点）**：拷贝同一份安装包，执行 VM1 打印出的 `join` 命令（自动合并 `daemon.json`、加入 Swarm、安装从节点 `aegis-updater`）：
+   ```bash
+   sudo ./bin/aegisctl join --manager-ip 192.168.0.114 --join-token <TOKEN> --updater-token <UPDATER_TOKEN>
+   ```
+3. **VM1 按需分配基座落点并拉起集群**：编辑 `/opt/aegis/deploy/cluster.yaml`（参考 `deploy/cluster.yaml.example`，指定 `infra.placement` 与 `peer_updaters`），执行：
+   ```bash
+   sudo ./bin/aegisctl deploy --config /opt/aegis/deploy/cluster.yaml
+   ```
+
+### 3. 算力机首次一键安装
+```bash
+tar -xzf aegisvision-agent-0.1.5-cpu.tar.gz
+sudo ./install-agent.sh --platform-ip 192.168.0.114 --agent-token <AGENT_TOKEN> --node-id compute-01
+```
+
+
 

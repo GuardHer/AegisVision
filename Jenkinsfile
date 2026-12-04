@@ -17,6 +17,11 @@ pipeline {
 
     parameters {
         booleanParam(
+            name: 'PACK_INSTALLER',
+            defaultValue: false,
+            description: 'Build and archive full source-free offline platform installer (aegisvision-<VERSION>-platform-installer-linux-amd64.tar.gz)'
+        )
+        booleanParam(
             name: 'PACK_INFRA',
             defaultValue: false,
             description: 'Build and archive air-gapped infrastructure bootstrap bundle (aegisvision-infra-offline.tar.gz)'
@@ -124,10 +129,13 @@ set -euo pipefail
 go test ./...
 BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 LDFLAGS="-s -w -X aegisvision/backend/internal/version.Version=${APP_VERSION} -X aegisvision/backend/internal/version.GitCommit=${GIT_SHORT_SHA} -X aegisvision/backend/internal/version.BuildTime=${BUILD_TIME}"
-for svc in aegis-api aegis-scheduler aegis-ingest aegis-ws aegis-dispatcher aegis-agent aegis-updater; do
+for svc in aegis-api aegis-scheduler aegis-ingest aegis-ws aegis-dispatcher aegis-agent aegis-updater aegisctl; do
   go build -trimpath -ldflags="${LDFLAGS}" -o /tmp/${svc} ./cmd/${svc}
   /tmp/${svc} -version
 done
+mkdir -p ../dist-bin
+cp -f /tmp/aegisctl /tmp/aegis-updater ../dist-bin/
+chmod 0755 ../dist-bin/aegisctl ../dist-bin/aegis-updater
 EOF
 '''
                     }
@@ -238,7 +246,7 @@ GOPROXY="${GOPROXY_URL}" \
 NPM_REGISTRY="${NPM_REGISTRY_URL}" \
 ALPINE_MIRROR="${ALPINE_MIRROR}" \
 DOCKER_REGISTRY_MIRROR="${DOCKER_REGISTRY_MIRROR}" \
-  ./deploy/scripts/pack-upgrade.sh --version "${APP_VERSION}" --out-dir dist-upgrade
+  ./deploy/scripts/pack-upgrade.sh --version "${APP_VERSION}" --out-dir dist-upgrade --bin-dir dist-bin
 (cd dist-upgrade && sha256sum *.tar.gz > SHA256SUMS.txt)
 '''
                 archiveArtifacts artifacts: 'dist-upgrade/aegisvision-*-upgrade.tar.gz,dist-upgrade/SHA256SUMS.txt', fingerprint: true
@@ -259,10 +267,37 @@ PIP_INDEX_URL="${PIP_INDEX_URL}" \
 ALPINE_MIRROR="${ALPINE_MIRROR}" \
 APT_MIRROR="${APT_MIRROR}" \
 DOCKER_REGISTRY_MIRROR="${DOCKER_REGISTRY_MIRROR}" \
-  ./deploy/scripts/pack-agent.sh --version "${APP_VERSION}" --"${AGENT_VARIANT}" --out-dir dist-agent
+  ./deploy/scripts/pack-agent.sh --version "${APP_VERSION}" --"${AGENT_VARIANT}" --out-dir dist-agent --bin-dir dist-bin
 (cd dist-agent && sha256sum *.tar.gz > SHA256SUMS.txt)
 '''
                 archiveArtifacts artifacts: 'dist-agent/aegisvision-agent-*.tar.gz,dist-agent/SHA256SUMS.txt', fingerprint: true
+            }
+        }
+
+        stage('Pack Air-Gapped Platform Installer') {
+            when {
+                expression { params.PACK_INSTALLER == true }
+            }
+            steps {
+                sh '''
+set -euo pipefail
+rm -rf dist-installer
+mkdir -p dist-installer
+EXTRA_ARGS=(--version "${APP_VERSION}" --out-dir dist-installer --bin-dir dist-bin)
+if [ -f "dist-infra/aegisvision-infra-offline.tar.gz" ]; then
+  EXTRA_ARGS+=(--infra-bundle "dist-infra/aegisvision-infra-offline.tar.gz")
+fi
+if [ -f "dist-upgrade/aegisvision-${APP_VERSION}-upgrade.tar.gz" ]; then
+  EXTRA_ARGS+=(--upgrade-bundle "dist-upgrade/aegisvision-${APP_VERSION}-upgrade.tar.gz")
+fi
+GOPROXY="${GOPROXY_URL}" \
+NPM_REGISTRY="${NPM_REGISTRY_URL}" \
+ALPINE_MIRROR="${ALPINE_MIRROR}" \
+DOCKER_REGISTRY_MIRROR="${DOCKER_REGISTRY_MIRROR}" \
+  ./deploy/scripts/pack-installer.sh "${EXTRA_ARGS[@]}"
+(cd dist-installer && sha256sum *.tar.gz > SHA256SUMS.txt)
+'''
+                archiveArtifacts artifacts: 'dist-installer/aegisvision-*-platform-installer-linux-amd64.tar.gz,dist-installer/SHA256SUMS.txt', fingerprint: true
             }
         }
     }
