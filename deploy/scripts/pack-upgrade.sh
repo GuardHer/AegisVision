@@ -19,6 +19,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
 VERSION="$(tr -d ' \r\n' < "${REPO_ROOT}/VERSION" 2>/dev/null || echo "0.1.0")"
 OUT_DIR="${REPO_ROOT}/dist-upgrade"
+BIN_DIR=""
 GOPROXY_VAL="${GOPROXY:-https://goproxy.cn,direct}"
 NPM_REGISTRY_VAL="${NPM_REGISTRY:-https://registry.npmmirror.com}"
 ALPINE_MIRROR_VAL="${ALPINE_MIRROR:-mirrors.aliyun.com}"
@@ -51,6 +52,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --out-dir)
       OUT_DIR="$2"
+      shift 2
+      ;;
+    --bin-dir)
+      BIN_DIR="$2"
       shift 2
       ;;
     *)
@@ -143,8 +148,20 @@ cat > "${WORK_DIR}/manifest.json" <<EOF
 }
 EOF
 
+mkdir -p "${WORK_DIR}/deploy/swarm"
+cp -f "${REPO_ROOT}/deploy/swarm/stack.app.yml" "${REPO_ROOT}/deploy/swarm/stack.ha.yml" "${REPO_ROOT}/deploy/swarm/stack.infra.yml" "${WORK_DIR}/deploy/swarm/"
+EXTRA_TAR_ITEMS=(deploy)
+if [[ -n "${BIN_DIR}" && -f "${BIN_DIR}/aegis-updater" ]]; then
+  mkdir -p "${WORK_DIR}/bin"
+  cp -f "${BIN_DIR}/aegis-updater" "${WORK_DIR}/bin/aegis-updater"
+  if [[ -f "${BIN_DIR}/aegisctl" ]]; then
+    cp -f "${BIN_DIR}/aegisctl" "${WORK_DIR}/bin/aegisctl"
+  fi
+  EXTRA_TAR_ITEMS+=(bin)
+fi
+
 BUNDLE_PATH="${OUT_DIR}/aegisvision-${VERSION}-upgrade.tar.gz"
-tar -czf "${BUNDLE_PATH}" -C "${WORK_DIR}" manifest.json images.tar.gz web-dist.tar.gz
+tar -czf "${BUNDLE_PATH}" -C "${WORK_DIR}" manifest.json images.tar.gz web-dist.tar.gz "${EXTRA_TAR_ITEMS[@]}"
 
 echo "=== Done ==="
 ls -lh "${BUNDLE_PATH}"

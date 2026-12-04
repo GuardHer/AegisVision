@@ -13,6 +13,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 VERSION="$(tr -d ' \r\n' < "${REPO_ROOT}/VERSION" 2>/dev/null || echo "0.1.0")"
 OUT_DIR="${REPO_ROOT}/dist-upgrade"
 VARIANT="cpu"
+BIN_DIR=""
 GOPROXY_VAL="${GOPROXY:-https://goproxy.cn,direct}"
 PIP_INDEX_URL_VAL="${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}"
 ALPINE_MIRROR_VAL="${ALPINE_MIRROR:-mirrors.aliyun.com}"
@@ -54,6 +55,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --out-dir)
       OUT_DIR="$2"
+      shift 2
+      ;;
+    --bin-dir)
+      BIN_DIR="$2"
       shift 2
       ;;
     *)
@@ -106,9 +111,40 @@ docker build \
   -t "${RUNTIME_TAG}" \
   "${REPO_ROOT}/runtime/unified-runtime"
 
-echo "=== [3/3] Exporting agent-images.tar.gz & manifest ==="
+echo "=== [3/3] Exporting agent-images.tar.gz, installer scripts & manifest ==="
 docker save "${AGENT_TAG}" "${RUNTIME_TAG}" | gzip -c > "${WORK_DIR}/agent-images.tar.gz"
 IMG_SHA="$(sha256sum "${WORK_DIR}/agent-images.tar.gz" | awk '{print $1}')"
+
+# Embed first-time compute-node installer assets alongside root manifest.json & agent-images.tar.gz
+# (100% backward-compatible with upgrade-agent.sh & Web UI batch compute-node upgrades)
+mkdir -p "${WORK_DIR}/bin" "${WORK_DIR}/deploy/agent" "${WORK_DIR}/deploy/scripts"
+cp -f "${REPO_ROOT}/deploy/agent/docker-compose.yml" "${WORK_DIR}/deploy/agent/"
+cp -f "${REPO_ROOT}/deploy/agent/agent.yaml.example" "${WORK_DIR}/deploy/agent/"
+if [[ -f "${REPO_ROOT}/deploy/scripts/upgrade-agent.sh" ]]; then
+  cp -f "${REPO_ROOT}/deploy/scripts/upgrade-agent.sh" "${WORK_DIR}/deploy/scripts/"
+  chmod +x "${WORK_DIR}/deploy/scripts/upgrade-agent.sh"
+fi
+
+LDFLAGS="-s -w -X aegisvision/backend/internal/version.Version=${VERSION} -X aegisvision/backend/internal/version.GitCommit=${GIT_COMMIT} -X aegisvision/backend/internal/version.BuildTime=${BUILD_TIME}"
+if [[ -n "${BIN_DIR}" && -f "${BIN_DIR}/aegisctl" && -f "${BIN_DIR}/aegis-updater" ]]; then
+  cp -f "${BIN_DIR}/aegisctl" "${WORK_DIR}/bin/aegisctl"
+  cp -f "${BIN_DIR}/aegis-updater" "${WORK_DIR}/bin/aegis-updater"
+elif command -v go >/dev/null 2>&1; then
+  (
+    cd "${REPO_ROOT}/backend"
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOPROXY="${GOPROXY_VAL}" go build -trimpath -ldflags="${LDFLAGS}" -o "${WORK_DIR}/bin/aegisctl" ./cmd/aegisctl
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOPROXY="${GOPROXY_VAL}" go build -trimpath -ldflags="${LDFLAGS}" -o "${WORK_DIR}/bin/aegis-updater" ./cmd/aegis-updater
+  )
+fi
+chmod +x "${WORK_DIR}/bin/"* 2>/dev/null || true
+
+cat > "${WORK_DIR}/install-agent.sh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exec "${SCRIPT_DIR}/bin/aegisctl" agent-install --bundle-dir "${SCRIPT_DIR}" "$@"
+EOF
+chmod +x "${WORK_DIR}/install-agent.sh"
 
 cat > "${WORK_DIR}/manifest.json" <<EOF
 {
@@ -128,10 +164,10 @@ cat > "${WORK_DIR}/manifest.json" <<EOF
 EOF
 
 BUNDLE_PATH="${OUT_DIR}/aegisvision-agent-${VERSION}-${VARIANT}.tar.gz"
-tar -czf "${BUNDLE_PATH}" -C "${WORK_DIR}" manifest.json agent-images.tar.gz
+tar -czf "${BUNDLE_PATH}" -C "${WORK_DIR}" manifest.json agent-images.tar.gz install-agent.sh bin deploy
 
 echo "=== Done ==="
 ls -lh "${BUNDLE_PATH}"
-echo "On the target compute node, load images and start with:"
-echo "  tar -xOzf ${BUNDLE_PATH} agent-images.tar.gz | docker load"
-echo "  AEGIS_VERSION=${VERSION} docker compose -f deploy/agent/docker-compose.yml up -d"
+echo "First-time compute-node install:"
+echo "  tar -xzf ${BUNDLE_PATH} && sudo ./install-agent.sh --platform-ip <PLATFORM_IP> --agent-token <TOKEN>"
+echo "Or upload ${BUNDLE_PATH} directly in Web UI -> System Upgrade -> Compute Nodes Batch Upgrade."
