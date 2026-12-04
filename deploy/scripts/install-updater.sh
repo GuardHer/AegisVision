@@ -22,8 +22,12 @@ GIT_COMMIT="$(git -C "${REPO_ROOT}" rev-parse --short HEAD 2>/dev/null || echo d
 BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 LDFLAGS="-s -w -X aegisvision/backend/internal/version.Version=${APP_VERSION} -X aegisvision/backend/internal/version.GitCommit=${GIT_COMMIT} -X aegisvision/backend/internal/version.BuildTime=${BUILD_TIME}"
 
-echo "[1/4] Building static Linux binary /usr/local/bin/aegis-updater (v${APP_VERSION})..."
-if command -v go >/dev/null 2>&1; then
+echo "[1/4] Installing static Linux binary /usr/local/bin/aegis-updater (v${APP_VERSION})..."
+PREBUILT_BIN="${AEGIS_UPDATER_BIN:-${REPO_ROOT}/bin/aegis-updater}"
+if [[ -f "${PREBUILT_BIN}" ]]; then
+  echo "  -> Using prebuilt binary: ${PREBUILT_BIN}"
+  cp -f "${PREBUILT_BIN}" /usr/local/bin/aegis-updater.new
+elif command -v go >/dev/null 2>&1; then
   (
     cd "${REPO_ROOT}/backend"
     CGO_ENABLED=0 GOOS=linux GOPROXY="${GOPROXY:-https://goproxy.cn,direct}" go build -trimpath -ldflags="${LDFLAGS}" -o /usr/local/bin/aegis-updater.new ./cmd/aegis-updater

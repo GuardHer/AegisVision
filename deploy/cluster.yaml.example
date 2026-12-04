@@ -1,0 +1,29 @@
+# AegisVision Declarative Cluster Configuration Template (for `aegisctl init` / `aegisctl deploy`)
+#
+# Single-node example:
+#   mode: single
+#   advertise_ip: 192.168.0.114
+#   http_port: 8088
+#
+# Two-node HA + Split Base Infra example (VM1 hosts DB/MQ/Redis/Registry, VM2 hosts MinIO/MediaMTX):
+mode: ha-primary
+advertise_ip: 192.168.0.114
+http_port: 8088
+registry_port: 5000
+updater_port: 18090
+install_dir: /opt/aegis
+timezone: Asia/Shanghai
+
+# Peer host aegis-updater endpoints so /system-ops/index displays CPU/Mem/Disk of all platform servers
+peer_updaters:
+  - http://192.168.0.124:18090
+
+# Optional per-service placement constraints for aegis-infra (leave empty to keep all infra on manager)
+infra:
+  placement:
+    postgres: node.role==manager
+    redis: node.role==manager
+    rabbitmq: node.role==manager
+    nginx: node.role==manager
+    minio: node.hostname==ubuntu-server
+    mediamtx: node.hostname==ubuntu-server
