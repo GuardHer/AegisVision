@@ -202,7 +202,7 @@ func (e *Engine) Init(ctx context.Context, opts InitOptions) error {
 	}
 
 	// 8. Copy embedded upgrade bundle into /opt/aegis/bundles/
-	upgradeBundle, err := findUpgradeBundle(filepath.Join(opts.BundleDir, "bundles"))
+	upgradeBundle, err := findUpgradeBundle(filepath.Join(opts.BundleDir, "bundles"), cfg.Version)
 	if err != nil {
 		return err
 	}
@@ -286,9 +286,22 @@ func (e *Engine) DeployStacks(ctx context.Context, cfg ClusterConfig, envMap map
 		return fmt.Errorf("deploy aegis-infra: %w", err)
 	}
 
+	// Wait for aegis-infra_postgres to converge before running DB migrations in upgrade.sh
+	if !e.SkipSystemd {
+		fmt.Fprintf(e.Out, "Waiting for infrastructure services (postgres) to become ready...\n")
+		for i := 0; i < 45; i++ {
+			out, _ := e.Runner.Run(ctx, nil, "docker", "service", "ls", "--filter", "name=aegis-infra_postgres", "--format", "{{.Replicas}}")
+			if strings.TrimSpace(out) == "1/1" {
+				time.Sleep(2 * time.Second)
+				break
+			}
+			time.Sleep(2 * time.Second)
+		}
+	}
+
 	if upgradeBundle == "" {
 		var err error
-		upgradeBundle, err = findUpgradeBundle(filepath.Join(cfg.InstallDir, "bundles"))
+		upgradeBundle, err = findUpgradeBundle(filepath.Join(cfg.InstallDir, "bundles"), cfg.Version)
 		if err != nil {
 			return err
 		}
@@ -549,7 +562,13 @@ func (e *Engine) installUpdater(ctx context.Context, bundleDir, installDir, envF
 	return nil
 }
 
-func findUpgradeBundle(dir string) (string, error) {
+func findUpgradeBundle(dir, preferredVersion string) (string, error) {
+	if preferredVersion != "" {
+		exact := filepath.Join(dir, fmt.Sprintf("aegisvision-%s-upgrade.tar.gz", preferredVersion))
+		if _, err := os.Stat(exact); err == nil {
+			return exact, nil
+		}
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -557,12 +576,13 @@ func findUpgradeBundle(dir string) (string, error) {
 		}
 		return "", err
 	}
+	var latest string
 	for _, ent := range entries {
 		if !ent.IsDir() && strings.HasPrefix(ent.Name(), "aegisvision-") && strings.HasSuffix(ent.Name(), "-upgrade.tar.gz") {
-			return filepath.Join(dir, ent.Name()), nil
+			latest = filepath.Join(dir, ent.Name())
 		}
 	}
-	return "", nil
+	return latest, nil
 }
 
 func mapToEnvSlice(m map[string]string) []string {
