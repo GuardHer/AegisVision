@@ -4,12 +4,14 @@
 #   - failure_action: rollback (automatically reverts if new version fails readiness)
 #   - stop_grace_period: 15s (matches Go 10s graceful shutdown drain)
 #
-# Deploy / Upgrade:
+# Single-node deploy:
 #   set -a && source .env && set +a
-#   AEGIS_VERSION=0.1.0 docker stack deploy -c stack.app.yml aegis-app
+#   AEGIS_VERSION=0.1.3 docker stack deploy --resolve-image never -c stack.app.yml aegis-app
+#
+# Multi-node HA deploy (2-N platform nodes):
+#   AEGIS_VERSION=0.1.3 docker stack deploy -c stack.app.yml -c stack.ha.yml aegis-app
 
 x-rolling-deploy: &rolling_deploy
-  replicas: 1
   update_config:
     parallelism: 1
     delay: 5s
@@ -36,17 +38,17 @@ services:
       AEGIS_AUTO_MIGRATE: ${AEGIS_AUTO_MIGRATE:-false}
       AEGIS_HTTP_API_ADDR: ":8081"
       AEGIS_PUBLIC_BASE_URL: ${AEGIS_PUBLIC_BASE_URL:-http://127.0.0.1}
-      AEGIS_POSTGRES_DSN: postgres://${POSTGRES_USER:-aegis}:${POSTGRES_PASSWORD:-aegis_dev_change_me}@postgres:5432/${POSTGRES_DB:-aegisvision}?sslmode=disable
-      AEGIS_REDIS_ADDR: redis:6379
+      AEGIS_POSTGRES_DSN: postgres://${POSTGRES_USER:-aegis}:${POSTGRES_PASSWORD:-aegis_dev_change_me}@${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-aegisvision}?sslmode=disable
+      AEGIS_REDIS_ADDR: ${REDIS_HOST:-redis}:${REDIS_PORT:-6379}
       AEGIS_REDIS_PASSWORD: ${REDIS_PASSWORD:-aegis_redis_change_me}
-      AEGIS_RABBITMQ_URL: amqp://${RABBITMQ_USER:-aegis}:${RABBITMQ_PASSWORD:-aegis_mq_change_me}@rabbitmq:5672/
+      AEGIS_RABBITMQ_URL: amqp://${RABBITMQ_USER:-aegis}:${RABBITMQ_PASSWORD:-aegis_mq_change_me}@${RABBITMQ_HOST:-rabbitmq}:${RABBITMQ_PORT:-5672}/
       AEGIS_STORAGE_DRIVER: s3
-      AEGIS_S3_ENDPOINT: http://minio:9000
+      AEGIS_S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
       AEGIS_S3_BUCKET: ${S3_BUCKET:-aegis-evidence}
       AEGIS_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-aegis}
       AEGIS_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-aegis_minio_change_me}
-      AEGIS_MEDIAMTX_API_URL: http://mediamtx:9997
-      AEGIS_MEDIAMTX_RTSP_BASE_URL: rtsp://${MEDIAMTX_WEBRTC_ADDITIONAL_HOST:-mediamtx}:8554
+      AEGIS_MEDIAMTX_API_URL: ${MEDIAMTX_API_URL:-http://mediamtx:9997}
+      AEGIS_MEDIAMTX_RTSP_BASE_URL: rtsp://${MEDIAMTX_WEBRTC_ADDITIONAL_HOST:-mediamtx}:${MEDIAMTX_RTSP_PORT:-8554}
       AEGIS_MEDIAMTX_WHEP_BASE_URL: /whep
       AEGIS_MEDIAMTX_HLS_BASE_URL: /hls
       AEGIS_JWT_SECRET: ${AEGIS_JWT_SECRET:-aegis-dev-jwt-secret-change-in-prod-32chars}
@@ -63,7 +65,9 @@ services:
       start_period: 5s
     networks:
       - aegis-net
-    deploy: *rolling_deploy
+    deploy:
+      <<: *rolling_deploy
+      replicas: ${AEGIS_API_REPLICAS:-1}
 
   aegis-scheduler:
     image: ${AEGIS_REGISTRY:-}aegisvision/aegis-scheduler:${AEGIS_VERSION:-0.1.0}
@@ -72,15 +76,15 @@ services:
       AEGIS_SERVICE_NAME: aegis-scheduler
       AEGIS_HTTP_SCHEDULER_ADDR: ":8083"
       AEGIS_PUBLIC_BASE_URL: ${AEGIS_PUBLIC_BASE_URL:-http://127.0.0.1}
-      AEGIS_POSTGRES_DSN: postgres://${POSTGRES_USER:-aegis}:${POSTGRES_PASSWORD:-aegis_dev_change_me}@postgres:5432/${POSTGRES_DB:-aegisvision}?sslmode=disable
-      AEGIS_REDIS_ADDR: redis:6379
+      AEGIS_POSTGRES_DSN: postgres://${POSTGRES_USER:-aegis}:${POSTGRES_PASSWORD:-aegis_dev_change_me}@${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-aegisvision}?sslmode=disable
+      AEGIS_REDIS_ADDR: ${REDIS_HOST:-redis}:${REDIS_PORT:-6379}
       AEGIS_REDIS_PASSWORD: ${REDIS_PASSWORD:-aegis_redis_change_me}
-      AEGIS_RABBITMQ_URL: amqp://${RABBITMQ_USER:-aegis}:${RABBITMQ_PASSWORD:-aegis_mq_change_me}@rabbitmq:5672/
+      AEGIS_RABBITMQ_URL: amqp://${RABBITMQ_USER:-aegis}:${RABBITMQ_PASSWORD:-aegis_mq_change_me}@${RABBITMQ_HOST:-rabbitmq}:${RABBITMQ_PORT:-5672}/
       AEGIS_STORAGE_DRIVER: s3
-      AEGIS_S3_ENDPOINT: http://minio:9000
+      AEGIS_S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
       AEGIS_S3_BUCKET: ${S3_BUCKET:-aegis-evidence}
-      AEGIS_MEDIAMTX_API_URL: http://mediamtx:9997
-      AEGIS_MEDIAMTX_RTSP_BASE_URL: rtsp://${MEDIAMTX_WEBRTC_ADDITIONAL_HOST:-mediamtx}:8554
+      AEGIS_MEDIAMTX_API_URL: ${MEDIAMTX_API_URL:-http://mediamtx:9997}
+      AEGIS_MEDIAMTX_RTSP_BASE_URL: rtsp://${MEDIAMTX_WEBRTC_ADDITIONAL_HOST:-mediamtx}:${MEDIAMTX_RTSP_PORT:-8554}
       AEGIS_JWT_SECRET: ${AEGIS_JWT_SECRET:-aegis-dev-jwt-secret-change-in-prod-32chars}
       AEGIS_EVIDENCE_SIGN_SECRET: ${AEGIS_EVIDENCE_SIGN_SECRET:-aegis-dev-sign-secret-change-in-prod-32chars}
     healthcheck:
@@ -91,7 +95,9 @@ services:
       start_period: 5s
     networks:
       - aegis-net
-    deploy: *rolling_deploy
+    deploy:
+      <<: *rolling_deploy
+      replicas: ${AEGIS_SCHEDULER_REPLICAS:-1}
 
   aegis-ingest:
     image: ${AEGIS_REGISTRY:-}aegisvision/aegis-ingest:${AEGIS_VERSION:-0.1.0}
@@ -105,12 +111,12 @@ services:
       AEGIS_SERVICE_NAME: aegis-ingest
       AEGIS_GRPC_INGEST_ADDR: ":9090"
       AEGIS_HTTP_INGEST_ADDR: ":8085"
-      AEGIS_POSTGRES_DSN: postgres://${POSTGRES_USER:-aegis}:${POSTGRES_PASSWORD:-aegis_dev_change_me}@postgres:5432/${POSTGRES_DB:-aegisvision}?sslmode=disable
-      AEGIS_REDIS_ADDR: redis:6379
+      AEGIS_POSTGRES_DSN: postgres://${POSTGRES_USER:-aegis}:${POSTGRES_PASSWORD:-aegis_dev_change_me}@${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-aegisvision}?sslmode=disable
+      AEGIS_REDIS_ADDR: ${REDIS_HOST:-redis}:${REDIS_PORT:-6379}
       AEGIS_REDIS_PASSWORD: ${REDIS_PASSWORD:-aegis_redis_change_me}
-      AEGIS_RABBITMQ_URL: amqp://${RABBITMQ_USER:-aegis}:${RABBITMQ_PASSWORD:-aegis_mq_change_me}@rabbitmq:5672/
+      AEGIS_RABBITMQ_URL: amqp://${RABBITMQ_USER:-aegis}:${RABBITMQ_PASSWORD:-aegis_mq_change_me}@${RABBITMQ_HOST:-rabbitmq}:${RABBITMQ_PORT:-5672}/
       AEGIS_STORAGE_DRIVER: s3
-      AEGIS_S3_ENDPOINT: http://minio:9000
+      AEGIS_S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
       AEGIS_S3_BUCKET: ${S3_BUCKET:-aegis-evidence}
       AEGIS_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-aegis}
       AEGIS_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-aegis_minio_change_me}
@@ -125,7 +131,9 @@ services:
       start_period: 5s
     networks:
       - aegis-net
-    deploy: *rolling_deploy
+    deploy:
+      <<: *rolling_deploy
+      replicas: ${AEGIS_INGEST_REPLICAS:-1}
 
   aegis-ws:
     image: ${AEGIS_REGISTRY:-}aegisvision/aegis-ws:${AEGIS_VERSION:-0.1.0}
@@ -133,12 +141,12 @@ services:
     environment:
       AEGIS_SERVICE_NAME: aegis-ws
       AEGIS_HTTP_WS_ADDR: ":8082"
-      AEGIS_POSTGRES_DSN: postgres://${POSTGRES_USER:-aegis}:${POSTGRES_PASSWORD:-aegis_dev_change_me}@postgres:5432/${POSTGRES_DB:-aegisvision}?sslmode=disable
-      AEGIS_REDIS_ADDR: redis:6379
+      AEGIS_POSTGRES_DSN: postgres://${POSTGRES_USER:-aegis}:${POSTGRES_PASSWORD:-aegis_dev_change_me}@${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-aegisvision}?sslmode=disable
+      AEGIS_REDIS_ADDR: ${REDIS_HOST:-redis}:${REDIS_PORT:-6379}
       AEGIS_REDIS_PASSWORD: ${REDIS_PASSWORD:-aegis_redis_change_me}
-      AEGIS_RABBITMQ_URL: amqp://${RABBITMQ_USER:-aegis}:${RABBITMQ_PASSWORD:-aegis_mq_change_me}@rabbitmq:5672/
+      AEGIS_RABBITMQ_URL: amqp://${RABBITMQ_USER:-aegis}:${RABBITMQ_PASSWORD:-aegis_mq_change_me}@${RABBITMQ_HOST:-rabbitmq}:${RABBITMQ_PORT:-5672}/
       AEGIS_STORAGE_DRIVER: s3
-      AEGIS_S3_ENDPOINT: http://minio:9000
+      AEGIS_S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
       AEGIS_S3_BUCKET: ${S3_BUCKET:-aegis-evidence}
       AEGIS_JWT_SECRET: ${AEGIS_JWT_SECRET:-aegis-dev-jwt-secret-change-in-prod-32chars}
       AEGIS_EVIDENCE_SIGN_SECRET: ${AEGIS_EVIDENCE_SIGN_SECRET:-aegis-dev-sign-secret-change-in-prod-32chars}
@@ -150,7 +158,9 @@ services:
       start_period: 5s
     networks:
       - aegis-net
-    deploy: *rolling_deploy
+    deploy:
+      <<: *rolling_deploy
+      replicas: ${AEGIS_WS_REPLICAS:-1}
 
   aegis-dispatcher:
     image: ${AEGIS_REGISTRY:-}aegisvision/aegis-dispatcher:${AEGIS_VERSION:-0.1.0}
@@ -159,16 +169,16 @@ services:
       AEGIS_SERVICE_NAME: aegis-dispatcher
       AEGIS_HTTP_DISPATCHER_ADDR: ":8084"
       AEGIS_PUBLIC_BASE_URL: ${AEGIS_PUBLIC_BASE_URL:-http://127.0.0.1}
-      AEGIS_POSTGRES_DSN: postgres://${POSTGRES_USER:-aegis}:${POSTGRES_PASSWORD:-aegis_dev_change_me}@postgres:5432/${POSTGRES_DB:-aegisvision}?sslmode=disable
-      AEGIS_REDIS_ADDR: redis:6379
+      AEGIS_POSTGRES_DSN: postgres://${POSTGRES_USER:-aegis}:${POSTGRES_PASSWORD:-aegis_dev_change_me}@${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-aegisvision}?sslmode=disable
+      AEGIS_REDIS_ADDR: ${REDIS_HOST:-redis}:${REDIS_PORT:-6379}
       AEGIS_REDIS_PASSWORD: ${REDIS_PASSWORD:-aegis_redis_change_me}
-      AEGIS_RABBITMQ_URL: amqp://${RABBITMQ_USER:-aegis}:${RABBITMQ_PASSWORD:-aegis_mq_change_me}@rabbitmq:5672/
+      AEGIS_RABBITMQ_URL: amqp://${RABBITMQ_USER:-aegis}:${RABBITMQ_PASSWORD:-aegis_mq_change_me}@${RABBITMQ_HOST:-rabbitmq}:${RABBITMQ_PORT:-5672}/
       AEGIS_STORAGE_DRIVER: s3
-      AEGIS_S3_ENDPOINT: http://minio:9000
+      AEGIS_S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
       AEGIS_S3_BUCKET: ${S3_BUCKET:-aegis-evidence}
       AEGIS_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-aegis}
       AEGIS_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-aegis_minio_change_me}
-      AEGIS_MEDIAMTX_RTSP_BASE_URL: rtsp://mediamtx:8554
+      AEGIS_MEDIAMTX_RTSP_BASE_URL: ${MEDIAMTX_INTERNAL_RTSP_URL:-rtsp://mediamtx:8554}
       AEGIS_MEDIAMTX_RECORDINGS_DIR: /recordings
       AEGIS_JWT_SECRET: ${AEGIS_JWT_SECRET:-aegis-dev-jwt-secret-change-in-prod-32chars}
       AEGIS_EVIDENCE_SIGN_SECRET: ${AEGIS_EVIDENCE_SIGN_SECRET:-aegis-dev-sign-secret-change-in-prod-32chars}
@@ -182,7 +192,9 @@ services:
       start_period: 5s
     networks:
       - aegis-net
-    deploy: *rolling_deploy
+    deploy:
+      <<: *rolling_deploy
+      replicas: ${AEGIS_DISPATCHER_REPLICAS:-1}
 
 volumes:
   aegis_mediamtx_recordings:

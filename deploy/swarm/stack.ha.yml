@@ -1,0 +1,69 @@
+# AegisVision Multi-Node Swarm High Availability Overlay (2-N Platform Servers)
+#
+# Usage (automatically enabled by upgrade.sh when AEGIS_HA_ENABLED=true in .env):
+#   docker stack deploy -c stack.app.yml -c stack.ha.yml aegis-app
+#
+# Notes:
+#   - Scales all 5 Go platform services to 2+ replicas (configurable via AEGIS_*_REPLICAS)
+#     and spreads them evenly across all platform nodes (2, 3, 4, ...).
+#   - Runs an air-gapped internal Docker Registry (registry:3) so upgrade.sh can push
+#     offline images once and Swarm worker/manager nodes pull them automatically.
+#   - Base services (PostgreSQL, Redis, RabbitMQ, MinIO, MediaMTX) can be freely pinned
+#     to specific Swarm nodes via node labels or pointed to external HA clusters via .env.
+
+x-ha-spread: &ha_spread
+  placement:
+    preferences:
+      - spread: node.id
+
+services:
+  aegis-api:
+    deploy:
+      <<: *ha_spread
+      replicas: ${AEGIS_API_REPLICAS:-2}
+
+  aegis-scheduler:
+    deploy:
+      <<: *ha_spread
+      replicas: ${AEGIS_SCHEDULER_REPLICAS:-2}
+
+  aegis-ingest:
+    deploy:
+      <<: *ha_spread
+      replicas: ${AEGIS_INGEST_REPLICAS:-2}
+
+  aegis-ws:
+    deploy:
+      <<: *ha_spread
+      replicas: ${AEGIS_WS_REPLICAS:-2}
+
+  aegis-dispatcher:
+    deploy:
+      <<: *ha_spread
+      replicas: ${AEGIS_DISPATCHER_REPLICAS:-2}
+
+  registry:
+    image: registry:3
+    ports:
+      - target: 5000
+        published: ${AEGIS_REGISTRY_PORT:-5000}
+        protocol: tcp
+        mode: ingress
+    environment:
+      REGISTRY_STORAGE_DELETE_ENABLED: "true"
+    volumes:
+      - aegis_registry_data:/var/lib/registry
+    networks:
+      - aegis-net
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: any
+        delay: 5s
+
+volumes:
+  aegis_registry_data:
+    name: aegis_registry_data
