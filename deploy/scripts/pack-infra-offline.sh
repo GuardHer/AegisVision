@@ -44,13 +44,14 @@ INFRA_IMAGES=(
   "minio/minio:RELEASE.2025-04-22T22-12-26Z"
   "minio/mc:RELEASE.2025-04-16T18-13-26Z"
   "bluenviron/mediamtx:1.12.2"
+  "registry:3"
 )
 
 mkdir -p "${OUT_DIR}"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "${WORK_DIR}"' EXIT
 
-echo "=== [1/3] Ensuring all 7 infrastructure images exist locally ==="
+echo "=== [1/3] Ensuring all ${#INFRA_IMAGES[@]} infrastructure images exist locally ==="
 for img in "${INFRA_IMAGES[@]}"; do
   if docker image inspect "${img}" >/dev/null 2>&1; then
     echo "  -> Cached locally: ${img}"
@@ -86,7 +87,8 @@ cat > "${WORK_DIR}/manifest.json" <<EOF
     "rabbitmq:3.13-management-alpine",
     "minio/minio:RELEASE.2025-04-22T22-12-26Z",
     "minio/mc:RELEASE.2025-04-16T18-13-26Z",
-    "bluenviron/mediamtx:1.12.2"
+    "bluenviron/mediamtx:1.12.2",
+    "registry:3"
   ],
   "sha256": {
     "infra-images.tar.gz": "${INFRA_SHA}"

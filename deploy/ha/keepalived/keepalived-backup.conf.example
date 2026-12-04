@@ -1,0 +1,47 @@
+# Keepalived BACKUP configuration template for AegisVision Edge/Platform Node 2 (or 3, 4, ...)
+# Install to: /etc/keepalived/keepalived.conf
+# Replace eth0, 192.168.10.12, peer IPs, and VIP 192.168.10.100/24 with your LAN settings.
+# For Node 3 / Node 4, set descending priorities (e.g. 95, 90) and unique router_id.
+
+global_defs {
+    router_id AEGIS_EDGE_02
+    enable_script_security
+    script_user root
+}
+
+vrrp_script chk_aegis_edge {
+    script "/etc/keepalived/check_aegis_edge.sh"
+    interval 2
+    timeout 3
+    fall 2
+    rise 2
+    weight -30
+}
+
+vrrp_instance VI_AEGIS {
+    state BACKUP
+    interface eth0
+    virtual_router_id 51
+    priority 100
+    advert_int 1
+
+    unicast_src_ip 192.168.10.12
+    unicast_peer {
+        192.168.10.11
+        # Add more edge nodes when scaling to 3-N servers:
+        # 192.168.10.13
+    }
+
+    authentication {
+        auth_type PASS
+        auth_pass aegis_vrrp_change_me
+    }
+
+    virtual_ipaddress {
+        192.168.10.100/24
+    }
+
+    track_script {
+        chk_aegis_edge
+    }
+}
