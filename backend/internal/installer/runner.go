@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -429,6 +430,9 @@ func (e *Engine) configureInsecureRegistry(ctx context.Context, regAddr string) 
 	if err != nil {
 		return err
 	}
+	if bytes.Equal(bytes.TrimSpace(existing), bytes.TrimSpace(merged)) {
+		return nil
+	}
 	if err := os.MkdirAll(filepath.Dir(e.DaemonJSONPath), 0o755); err != nil {
 		return err
 	}
@@ -439,7 +443,7 @@ func (e *Engine) configureInsecureRegistry(ctx context.Context, regAddr string) 
 		if _, err := e.Runner.Run(ctx, nil, "systemctl", "restart", "docker"); err != nil {
 			return fmt.Errorf("restart docker after daemon.json update: %w", err)
 		}
-		time.Sleep(2 * time.Second)
+		time.Sleep(3 * time.Second)
 	}
 	return nil
 }
@@ -457,8 +461,25 @@ func (e *Engine) bootstrapRegistryAndPushInfra(ctx context.Context, regAddr stri
 		if err != nil {
 			return fmt.Errorf("start internal registry:3 service: %w", err)
 		}
-		if !e.SkipSystemd {
-			time.Sleep(3 * time.Second)
+	}
+
+	if !e.SkipSystemd {
+		client := &http.Client{Timeout: 2 * time.Second}
+		url := fmt.Sprintf("http://127.0.0.1:%d/v2/", regPort)
+		ready := false
+		for i := 0; i < 30; i++ {
+			resp, err := client.Get(url)
+			if err == nil {
+				_ = resp.Body.Close()
+				if resp.StatusCode == http.StatusOK {
+					ready = true
+					break
+				}
+			}
+			time.Sleep(1 * time.Second)
+		}
+		if !ready {
+			return fmt.Errorf("internal registry:3 at %s did not become ready within 30s", url)
 		}
 	}
 
