@@ -187,3 +187,65 @@ server {
    - 平台经现有 gRPC 双向控制流下发 `UpgradeNodeCommand`（附带 HMAC 签名下载链接与 SHA256），算力机 `aegis-agent` 流式下载校验落盘至 `/var/lib/aegis/upgrades` 后，调用算力机宿主机 `aegis-updater` 的 `/internal/updater/apply-node` 执行 `deploy/scripts/upgrade-agent.sh`（`docker load` + `docker compose up -d`）；
    - 重启后新版 `aegis-agent` 与 `aegis-runtime` 自动重连上报新版本号并无感重放已部署算子与摄像头任务，无需在平台侧保存任何 SSH 凭据。
 
+---
+
+## 附录 C：多服务器高可用部署与运维手册（2~N 台平台机 + N 台算力机）
+
+本方案与单机部署共用同一套代码与离线升级包，支持从 1 台平台机平滑演进至 2、3、4+ 台平台机与 N 台算力机，并内置只读「服务器运维监控」页面（`/system-ops/index`）。
+
+### 1. 支持的拓扑与 Swarm Manager 原则
+- **应用与入口层（支持 2~N 台水平扩展）**：
+  - `Nginx`（Keepalived VIP 主备或外部 LB 多活）+ 5 个 Go 服务（`aegis-api`、`aegis-ws`、`aegis-ingest`、`aegis-dispatcher` 多活负载均衡；`aegis-scheduler` 多副本基于 Redis 锁自动 Active-Standby 选主）。
+  - Docker Swarm Manager 数量遵循奇数原则：2 台时 1 Manager + 1 Worker；3 台时 3 Manager；4 台时 3 Manager + 1 Worker。
+- **基座服务自由分配 / 外接外部 HA 集群**：
+  - `deploy/swarm/stack.app.yml` 已将 `POSTGRES_HOST`、`REDIS_HOST`、`RABBITMQ_HOST`、`S3_ENDPOINT`、`MEDIAMTX_API_URL`、`MEDIAMTX_INTERNAL_RTSP_URL` 全部参数化；
+  - 既可通过 `.env` 直接对接客户机房已有的高可用数据库/对象存储，也可在 2 台平台机间通过 Swarm 节点标签自由固定分配（推荐：节点 1 跑 `PostgreSQL + Redis + RabbitMQ + registry:3`，节点 2 跑 `MinIO + MediaMTX`）。
+- **算力层（N 台独立 GPU/CPU 机）**：
+  - 全部算力机 `.env` 将 `AEGIS_INGEST_ADDR` 指向平台统一 VIP（`<VIP>:9090`）；
+  - 任意算力机失联超过 `NodeTimeout`（默认 30s），`aegis-scheduler` 自动将其标为 `offline` 并将摄像头推理任务漂移至其他在线且显存充足的算力机。
+
+### 2. 防火墙端口矩阵
+
+| 端口 / 协议 | 用途 | 放通方向 |
+| :--- | :--- | :--- |
+| `80/tcp` (或 `443/tcp`) | Web / API / WS / WHEP 统一入口（经 VIP） | 客户端浏览器 → 平台入口机 |
+| `9090/tcp` | `aegis-ingest` gRPC 双向流（经 VIP） | 算力机 → 平台机 |
+| `8554/tcp`、`8189/tcp+udp` | MediaMTX RTSP 拉流与 WebRTC ICE 媒体端口 | 算力机 / 浏览器 → 流媒体机 |
+| `2377/tcp`、`7946/tcp+udp`、`4789/udp` | Docker Swarm 控制面与 Overlay 网络 | 平台机之间内网互通 |
+| `IP Protocol 112 (VRRP)` | Keepalived VIP 心跳（单播兼容） | 平台入口机之间内网互通 |
+| `5000/tcp` | 内网私有镜像仓库 `registry:3` | 平台机之间内网互通 |
+| `18090/tcp` | 宿主机 `aegis-updater`（强制 `X-Updater-Token`） | 平台 `aegis-api` / 主管理机 → 宿主机 |
+
+### 3. 多机离线初始化与跨机零停机升级步骤
+1. **导入底座包（含 `registry:3`）**：在所有平台机加载由 `pack-infra-offline.sh` 生成的 `aegisvision-infra-offline.tar.gz`，在主管理机执行 `docker swarm init`，其余平台机 `docker swarm join`。
+2. **配置 Keepalived VIP**：将 `deploy/ha/keepalived/check_aegis_edge.sh` 与 `keepalived-master.conf.example` / `keepalived-backup.conf.example` 拷贝至各入口机 `/etc/keepalived/`，替换网卡名、本机 IP、对端 IP 与 VIP 并启动 `keepalived`。
+3. **配置 `.env` 启用 HA 模式**：
+   ```env
+   AEGIS_HA_ENABLED=true
+   AEGIS_REGISTRY=192.168.10.11:5000/
+   AEGIS_PUBLIC_BASE_URL=http://192.168.10.100
+   MEDIAMTX_WEBRTC_ADDITIONAL_HOST=192.168.10.100
+   AEGIS_API_REPLICAS=2
+   AEGIS_SCHEDULER_REPLICAS=2
+   AEGIS_INGEST_REPLICAS=2
+   AEGIS_WS_REPLICAS=2
+   AEGIS_DISPATCHER_REPLICAS=2
+   AEGIS_WEB_SYNC_HOSTS="192.168.10.12"
+   AEGIS_PEER_UPDATER_URLS="http://192.168.10.12:18090"
+   ```
+   （各节点 `/etc/docker/daemon.json` 需将 `192.168.10.11:5000` 加入 `insecure-registries`。）
+4. **跨机零停机升级与回滚**：
+   - 在主管理机执行 `./deploy/scripts/upgrade.sh aegisvision-<ver>-upgrade.tar.gz`（或通过 Web 端「系统在线升级」触发），脚本自动完成 `docker load` → 推送内网 `registry:3` → `stack.app.yml + stack.ha.yml` 多副本滚动收敛（动态校验 `N/M`）→ 本机及 `AEGIS_WEB_SYNC_HOSTS` 所有入口机原子切换前端目录。
+   - 回滚执行 `./deploy/scripts/upgrade.sh --rollback [target_ver]`，同样同步回切所有入口机。
+
+### 4. 服务器运维监控（`/system-ops/index`）与故障演练清单
+- 管理员登录控制台进入 **「系统治理 → 服务器运维监控」**，可只读查看：
+  - 全部平台 Swarm 节点角色（Leader / Manager / Worker）、Ready/Down 状态、节点标签、CPU / 内存 / 磁盘使用率与运行时长；
+  - `aegis-app` 与 `aegis-infra` 各服务实时副本健康度（`2/2` / `1/2` / `0/2`）与镜像版本；
+  - 核心基座连通性延迟与算力节点在线汇总（每 10 秒自动刷新）。
+- **验收演练建议**：
+  1. 停止任一算力机容器 → 确认 45 秒内 `/system-ops/index` 与 `/nodes/index` 标记其 offline 且摄像头任务自动迁移到另一台健康算力机；
+  2. 停止主入口机 Nginx → 确认 5 秒内 VIP 漂移至备入口机，Web 与 API 正常访问；
+  3. 停止某一台平台机上的 `aegis-api` 或 `aegis-scheduler` 容器 → 确认服务无中断且副本自动拉起。
+
+
