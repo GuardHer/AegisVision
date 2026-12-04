@@ -985,6 +985,7 @@ aegis:
     swarmNodesTitle: Platform Servers (Docker Swarm Nodes)
     noSwarmNodes: No Swarm platform nodes detected
     colHostAddr: Hostname / IP
+    colNodeId: Node ID
     colRole: Role
     colStatus: Status
     colLabels: Node Labels

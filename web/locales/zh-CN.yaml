@@ -985,6 +985,7 @@ aegis:
     swarmNodesTitle: 平台服务器状态（Docker Swarm Nodes）
     noSwarmNodes: 暂未检测到 Swarm 平台节点
     colHostAddr: 主机名 / IP
+    colNodeId: 节点 ID
     colRole: 节点角色
     colStatus: 状态
     colLabels: 节点标签

@@ -542,7 +542,7 @@ function goNodesPage() {
           stripe
           size="small"
         >
-          <el-table-column prop="node_id" :label="t('aegis.systemUpgrade.nodeColId')" min-width="120" />
+          <el-table-column prop="node_id" :label="t('aegis.systemOps.colNodeId')" min-width="120" />
           <el-table-column :label="t('aegis.systemOps.colStatus')" width="90">
             <template #default="{ row }">
               <el-tag
