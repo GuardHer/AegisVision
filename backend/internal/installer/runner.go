@@ -334,6 +334,16 @@ func (e *Engine) Join(ctx context.Context, opts JoinOptions) error {
 		return fmt.Errorf("docker swarm join: %w", err)
 	}
 
+	// Stage deploy/ config files (mediamtx.yml, nginx.conf, etc.) on worker so split-infra bind mounts work out of the box
+	if opts.BundleDir != "" {
+		bundleDeploy := filepath.Join(opts.BundleDir, "deploy")
+		if info, err := os.Stat(bundleDeploy); err == nil && info.IsDir() {
+			if err := copyDir(bundleDeploy, "/opt/aegis/deploy"); err != nil {
+				return fmt.Errorf("stage deploy configs on worker: %w", err)
+			}
+		}
+	}
+
 	if opts.UpdaterToken != "" {
 		if err := e.installUpdater(ctx, opts.BundleDir, "/opt/aegis", "", opts.UpdaterToken, opts.UpdaterPort, ""); err != nil {
 			return err
