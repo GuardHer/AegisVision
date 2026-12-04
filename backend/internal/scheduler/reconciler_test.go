@@ -16,11 +16,12 @@ import (
 )
 
 type memStateStore struct {
-	mu          sync.Mutex
-	snap        Snapshot
-	savedTasks  []ExistingPipelineTaskInfo
-	stoppedIDs  []uuid.UUID
-	autoDeploys []AutoDeployRequest
+	mu           sync.Mutex
+	snap         Snapshot
+	savedTasks   []ExistingPipelineTaskInfo
+	stoppedIDs   []uuid.UUID
+	autoDeploys  []AutoDeployRequest
+	offlineNodes []string
 }
 
 func (m *memStateStore) LoadSnapshot(context.Context) (Snapshot, error) {
@@ -28,7 +29,17 @@ func (m *memStateStore) LoadSnapshot(context.Context) (Snapshot, error) {
 	defer m.mu.Unlock()
 	return m.snap, nil
 }
-func (m *memStateStore) MarkNodeOffline(context.Context, string) error              { return nil }
+func (m *memStateStore) MarkNodeOffline(_ context.Context, nodeID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.offlineNodes = append(m.offlineNodes, nodeID)
+	for i := range m.snap.Nodes {
+		if m.snap.Nodes[i].NodeID == nodeID {
+			m.snap.Nodes[i].Status = domain.NodeStatusOffline
+		}
+	}
+	return nil
+}
 func (m *memStateStore) UpdateCameraStatus(context.Context, uuid.UUID, string) error { return nil }
 func (m *memStateStore) UpsertAutoDeployment(_ context.Context, nodeID string, opVerID uuid.UUID) error {
 	m.mu.Lock()
@@ -172,5 +183,94 @@ func TestReconciler_DispatchesDeployAndUpsertPipelineAndHotUpdates(t *testing.T)
 	}
 	if len(bus.cmds) != 2 || bus.cmds[1].UpsertPipeline.ConfigVersion != 2 {
 		t.Fatalf("expected hot-update upsert_pipeline v2, got %+v", bus.cmds)
+	}
+}
+
+func TestReconciler_FailoverMigratesTaskWhenNodeTimesOut(t *testing.T) {
+	now := time.Now().UTC()
+	camID := uuid.Must(uuid.NewV7())
+	taskID := uuid.Must(uuid.NewV7())
+	opPerson := uuid.Must(uuid.NewV7())
+
+	state := &memStateStore{
+		snap: Snapshot{
+			Cameras: []CameraInfo{
+				{ID: camID, Name: "Cam HA", StreamPath: "cam_1", SourceURL: "rtsp://src/1", Enabled: true, Status: "online"},
+			},
+			OperatorVersions: []OperatorVersionInfo{
+				{ID: opPerson, OperatorKey: "person_det", Version: "v1.0.0", Arch: "amd64", Accelerator: "cpu", ArtifactSHA256: "abc123", Status: "active"},
+			},
+			Nodes: []NodeInfo{
+				{NodeID: "node-a", Status: domain.NodeStatusOnline, Arch: "amd64", Accelerator: "cpu", MaxVideoStreams: 8, LastHeartbeatAt: now.Add(-2 * time.Minute)},
+				{NodeID: "node-b", Status: domain.NodeStatusOnline, Arch: "amd64", Accelerator: "cpu", MaxVideoStreams: 8, LastHeartbeatAt: now},
+			},
+			Deployments: []NodeDeploymentInfo{
+				{NodeID: "node-a", OperatorVersionID: opPerson, DesiredState: "loaded", ActualState: domain.DeployStateLoaded},
+				{NodeID: "node-b", OperatorVersionID: opPerson, DesiredState: "loaded", ActualState: domain.DeployStateLoaded},
+			},
+			Pipelines: []CameraPipelineInfo{
+				{
+					CameraID:                   camID,
+					DAGSpec:                    []byte(`{"target_fps":5,"nodes":[{"node_id":"n1"}]}`),
+					RequiredOperatorVersionIDs: []uuid.UUID{opPerson},
+					ConfigVersion:              1,
+					Enabled:                    true,
+				},
+			},
+			Tasks: []ExistingPipelineTaskInfo{
+				{
+					ID:             taskID,
+					CameraID:       camID,
+					AssignedNodeID: "node-a",
+					DesiredState:   "running",
+					ActualState:    "running",
+					ConfigVersion:  1,
+					LeaseID:        uuid.NullUUID{UUID: uuid.Must(uuid.NewV7()), Valid: true},
+				},
+			},
+		},
+	}
+
+	bus := &fakeCommandBus{}
+	rec := NewReconciler(ReconcilerDeps{
+		InstanceID:     "sched-ha-1",
+		PublicBaseURL:  "http://192.168.10.100",
+		ArtifactSigner: auth.NewEvidenceSigner("0123456789abcdef0123456789abcdef"),
+		State:          state,
+		Redis:          &fakeRedisCoord{},
+		Bus:            bus,
+		MediaMTX:       &fakeMediaMTX{},
+		NodeTimeout:    30 * time.Second,
+		NowFunc:        func() time.Time { return now },
+	})
+
+	if err := rec.ReconcileOnce(context.Background()); err != nil {
+		t.Fatalf("ReconcileOnce failover: %v", err)
+	}
+
+	if len(state.offlineNodes) != 1 || state.offlineNodes[0] != "node-a" {
+		t.Fatalf("expected node-a marked offline, got %+v", state.offlineNodes)
+	}
+
+	migrated := false
+	for _, task := range state.savedTasks {
+		if task.CameraID == camID && task.AssignedNodeID == "node-b" {
+			migrated = true
+			break
+		}
+	}
+	if !migrated {
+		t.Fatalf("expected camera task migrated to node-b, savedTasks=%+v", state.savedTasks)
+	}
+
+	dispatchedToB := false
+	for _, cmd := range bus.cmds {
+		if cmd.CommandType == CmdUpsertPipeline && cmd.NodeID == "node-b" {
+			dispatchedToB = true
+			break
+		}
+	}
+	if !dispatchedToB {
+		t.Fatalf("expected upsert_pipeline dispatched to node-b, cmds=%+v", bus.cmds)
 	}
 }

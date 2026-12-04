@@ -250,3 +250,11 @@ func TestRecorderSnapshotFallbackUploadsAndPreservesVideoStatusOnFailure(t *test
 		t.Fatalf("snapshot failure must leave video_status and imageKey untouched, got (%q, %q)", failRepo.status, failRepo.imageKey)
 	}
 }
+
+func TestFindRecordingSegments_ReturnsNilWhenCrossHostRecordingsDirMissing(t *testing.T) {
+	missingDir := t.TempDir() + "/does-not-exist-on-worker-host"
+	segs := evidence.FindRecordingSegments(missingDir, "cam_cross_host_01", time.Now().UTC(), 5, 5)
+	if len(segs) != 0 {
+		t.Fatalf("expected nil/empty segments when recordings dir is missing on cross-host worker, got %v", segs)
+	}
+}
