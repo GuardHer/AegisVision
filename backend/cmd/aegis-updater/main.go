@@ -46,6 +46,15 @@ func main() {
 		log.Warn("AEGIS_UPDATER_TOKEN is empty; all updater API requests will be rejected")
 	}
 
+	var peerURLs []string
+	if rawPeers := strings.TrimSpace(os.Getenv("AEGIS_PEER_UPDATER_URLS")); rawPeers != "" {
+		for _, p := range strings.Split(rawPeers, ",") {
+			if u := strings.TrimSpace(p); u != "" {
+				peerURLs = append(peerURLs, u)
+			}
+		}
+	}
+
 	svc, err := updater.NewService(updater.Config{
 		Token:              token,
 		BundlesDir:         *bundlesDir,
@@ -54,6 +63,7 @@ func main() {
 		UpgradeScript:      *upgradeScript,
 		AgentUpgradesDir:   *agentUpgradesDir,
 		AgentUpgradeScript: *agentUpgradeScript,
+		PeerUpdaterURLs:    peerURLs,
 		Logger:             log,
 	})
 	if err != nil {

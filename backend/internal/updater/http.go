@@ -38,6 +38,8 @@ func (s *Service) Handler() http.Handler {
 	})
 
 	mux.HandleFunc("GET /internal/updater/status", s.requireAuth(s.handleStatus))
+	mux.HandleFunc("GET /internal/updater/cluster-status", s.requireAuth(s.handleClusterStatus))
+	mux.HandleFunc("GET /internal/updater/host-metrics", s.requireAuth(s.handleHostMetrics))
 	mux.HandleFunc("POST /internal/updater/upload", s.requireAuth(s.handleUpload))
 	mux.HandleFunc("DELETE /internal/updater/bundles/{filename}", s.requireAuth(s.handleDeleteBundle))
 	mux.HandleFunc("POST /internal/updater/apply", s.requireAuth(s.handleApply))
@@ -64,6 +66,14 @@ func (s *Service) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 
 func (s *Service) handleStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.Status())
+}
+
+func (s *Service) handleClusterStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.CollectClusterStatus(r.Context()))
+}
+
+func (s *Service) handleHostMetrics(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, collectHostMetrics())
 }
 
 func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {

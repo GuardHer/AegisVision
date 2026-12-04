@@ -201,6 +201,17 @@ export default [
         }
       },
       {
+        path: "/system-ops/index",
+        name: "AegisSystemOps",
+        component: () => import("@/views/system-ops/index.vue"),
+        meta: {
+          icon: "ep/data-analysis",
+          title: $t("menus.aegisSystemOps"),
+          roles: ["admin"],
+          showParent: true
+        }
+      },
+      {
         path: "/system-upgrade/index",
         name: "AegisSystemUpgrade",
         component: () => import("@/views/system-upgrade/index.vue"),

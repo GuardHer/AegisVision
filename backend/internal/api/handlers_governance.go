@@ -220,19 +220,20 @@ type SystemComponentHealth struct {
 	Latency int64  `json:"latency_ms"`
 }
 
-// SystemHealth reports live middleware connectivity and cluster capacity (admin only).
-func (h *GovernanceHandler) SystemHealth(c *gin.Context) {
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
-	defer cancel()
-
+// ProbeComponents checks live connectivity for PostgreSQL, Redis, MediaMTX, and object storage.
+func (h *GovernanceHandler) ProbeComponents(ctx context.Context) []SystemComponentHealth {
 	components := make([]SystemComponentHealth, 0, 4)
 
 	// 1. PostgreSQL
-	pgStart := time.Now()
-	if err := h.store.Ping(ctx); err != nil {
-		components = append(components, SystemComponentHealth{Name: "postgresql", Status: "degraded", Detail: "unreachable", Latency: time.Since(pgStart).Milliseconds()})
+	if h.store != nil {
+		pgStart := time.Now()
+		if err := h.store.Ping(ctx); err != nil {
+			components = append(components, SystemComponentHealth{Name: "postgresql", Status: "degraded", Detail: "unreachable", Latency: time.Since(pgStart).Milliseconds()})
+		} else {
+			components = append(components, SystemComponentHealth{Name: "postgresql", Status: "healthy", Detail: "connected", Latency: time.Since(pgStart).Milliseconds()})
+		}
 	} else {
-		components = append(components, SystemComponentHealth{Name: "postgresql", Status: "healthy", Detail: "connected", Latency: time.Since(pgStart).Milliseconds()})
+		components = append(components, SystemComponentHealth{Name: "postgresql", Status: "not_configured", Detail: "store disabled"})
 	}
 
 	// 2. Redis
@@ -265,6 +266,16 @@ func (h *GovernanceHandler) SystemHealth(c *gin.Context) {
 	} else {
 		components = append(components, SystemComponentHealth{Name: "storage", Status: "not_configured", Detail: "storage disabled"})
 	}
+
+	return components
+}
+
+// SystemHealth reports live middleware connectivity and cluster capacity (admin only).
+func (h *GovernanceHandler) SystemHealth(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+
+	components := h.ProbeComponents(ctx)
 
 	nodeHealth, _ := h.store.Queries().GetDashboardNodeHealth(ctx)
 	camHealth, _ := h.store.Queries().GetDashboardCameraHealth(ctx, nil)

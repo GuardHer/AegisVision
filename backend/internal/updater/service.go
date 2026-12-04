@@ -61,6 +61,7 @@ type Config struct {
 	UpgradeScript      string
 	AgentUpgradesDir   string
 	AgentUpgradeScript string
+	PeerUpdaterURLs    []string
 	Logger             *slog.Logger
 	Runner             CommandRunner
 	JobTimeout         time.Duration

@@ -91,6 +91,7 @@ menus:
   aegisUsers: 用户与车间权限
   aegisAuditLogs: 操作审计日志
   aegisSettings: 系统配置与健康
+  aegisSystemOps: 服务器运维监控
   aegisSystemUpgrade: 系统在线升级
 aegis:
   common:
@@ -971,6 +972,45 @@ aegis:
     nodeColAddr: 主机 / IP
     nodeColStatus: 在线状态
     nodeColVersions: 当前版本（Agent / Runtime）
+  systemOps:
+    title: 服务器运维监控
+    subtitle: 只读查看平台服务器（Docker Swarm）、服务副本健康度、核心基座连通性与算力集群状态
+    autoRefresh: 10 秒自动刷新
+    lastUpdated: 最近刷新
+    updaterDisconnectedTip: 未连接到宿主机 aegis-updater（{error}）。当前仅展示中间件连通性与算力集群状态；部署并配置 AEGIS_UPDATER_URL 后可查看平台服务器与 Swarm 服务副本监控。
+    kpiPlatformServers: 平台服务器（在线 / 总数）
+    kpiServiceReplicas: 服务副本健康度
+    kpiComponents: 核心基座组件
+    kpiComputeNodes: 算力集群节点
+    swarmNodesTitle: 平台服务器状态（Docker Swarm Nodes）
+    noSwarmNodes: 暂未检测到 Swarm 平台节点
+    colHostAddr: 主机名 / IP
+    colRole: 节点角色
+    colStatus: 状态
+    colLabels: 节点标签
+    colCpu: CPU
+    colMem: 内存
+    colDisk: 根分区磁盘
+    colUptime: 运行时长
+    roleLeader: Manager (Leader)
+    roleManager: Manager
+    roleWorker: Worker
+    specOnly: 仅规格（未配置对端 updater）
+    servicesTitle: 平台与基座服务副本状态
+    noServices: 暂未检测到运行中的 Swarm 服务
+    stackApp: 平台应用服务（aegis-app）
+    stackInfra: 核心基座服务（aegis-infra）
+    stackOther: 其他服务
+    colServiceName: 服务名称
+    colReplicas: 副本数
+    colImage: 镜像与版本
+    componentsTitle: 核心基座连通性
+    computeTitle: 算力节点简报
+    goComputeNodes: 前往算力节点管理
+    noComputeNodes: 暂无已注册算力节点
+    colLatency: 响应延迟
+    colStreams: 视频流路数
+    colVram: 显存使用
 status:
   pureLoad: 加载中...
   pureMessage: 消息

@@ -1171,3 +1171,85 @@ export const startNodeUpgradeBatchJob = (data: {
   http.request<ApiEnvelope<NodeUpgradeBatchJob>>("post", "/api/v1/system/node-upgrade/jobs", {
     data
   });
+
+export interface HostMetricsPayload {
+  hostname: string;
+  cpu_cores: number;
+  cpu_usage_percent: number;
+  mem_total_mb: number;
+  mem_used_mb: number;
+  mem_usage_percent: number;
+  disk_total_gb: number;
+  disk_used_gb: number;
+  disk_usage_percent: number;
+  uptime_seconds: number;
+  load_avg_1m: number;
+}
+
+export interface SwarmNodeStatusItem {
+  id: string;
+  hostname: string;
+  addr: string;
+  role: string;
+  manager_status?: string;
+  is_leader: boolean;
+  status: string;
+  availability: string;
+  engine_version?: string;
+  cpu_cores: number;
+  memory_mb: number;
+  labels?: Record<string, string>;
+  host_metrics?: HostMetricsPayload;
+}
+
+export interface SwarmServiceStatusItem {
+  id: string;
+  name: string;
+  stack: string;
+  mode: string;
+  replicas_running: number;
+  replicas_desired: number;
+  image: string;
+  healthy: boolean;
+}
+
+export interface ComputeNodeBriefItem {
+  node_id: string;
+  hostname: string;
+  status: string;
+  accelerator: string;
+  agent_version?: string;
+  runtime_version?: string;
+  cpu_usage_percent: number;
+  mem_usage_percent: number;
+  vram_total_mb: number;
+  vram_used_mb: number;
+  running_streams: number;
+  max_video_streams: number;
+  last_heartbeat_at?: string;
+}
+
+export interface ComputeClusterSummaryPayload {
+  total_nodes: number;
+  online_nodes: number;
+  offline_nodes: number;
+  running_streams: number;
+  max_video_streams: number;
+  vram_total_mb: number;
+  vram_used_mb: number;
+}
+
+export interface ClusterOpsPayload {
+  collected_at: string;
+  updater_connected: boolean;
+  updater_error?: string;
+  host?: HostMetricsPayload;
+  swarm_nodes: SwarmNodeStatusItem[];
+  swarm_services: SwarmServiceStatusItem[];
+  components: SystemHealthPayload["components"];
+  compute_summary: ComputeClusterSummaryPayload;
+  compute_nodes: ComputeNodeBriefItem[];
+}
+
+export const getClusterStatus = () =>
+  http.request<ApiEnvelope<ClusterOpsPayload>>("get", "/api/v1/system/cluster-status");

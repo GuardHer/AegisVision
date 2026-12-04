@@ -91,6 +91,7 @@ menus:
   aegisUsers: Users & Permissions
   aegisAuditLogs: Audit Logs
   aegisSettings: Settings & Health
+  aegisSystemOps: Server Operations
   aegisSystemUpgrade: System Upgrade
 aegis:
   common:
@@ -971,6 +972,45 @@ aegis:
     nodeColAddr: Host / IP
     nodeColStatus: Status
     nodeColVersions: Active Versions (Agent / Runtime)
+  systemOps:
+    title: Server Operations Monitor
+    subtitle: Read-only overview of platform Swarm servers, service replica health, middleware connectivity, and compute cluster status
+    autoRefresh: Auto-refresh (10s)
+    lastUpdated: Last updated
+    updaterDisconnectedTip: Host aegis-updater is not connected ({error}). Showing middleware connectivity and compute cluster status only; configure AEGIS_UPDATER_URL to view platform server and Swarm telemetry.
+    kpiPlatformServers: Platform Servers (Ready / Total)
+    kpiServiceReplicas: Service Replica Health
+    kpiComponents: Core Middleware
+    kpiComputeNodes: Compute Cluster Nodes
+    swarmNodesTitle: Platform Servers (Docker Swarm Nodes)
+    noSwarmNodes: No Swarm platform nodes detected
+    colHostAddr: Hostname / IP
+    colRole: Role
+    colStatus: Status
+    colLabels: Node Labels
+    colCpu: CPU
+    colMem: Memory
+    colDisk: Root Disk
+    colUptime: Uptime
+    roleLeader: Manager (Leader)
+    roleManager: Manager
+    roleWorker: Worker
+    specOnly: Spec only (peer updater unset)
+    servicesTitle: Platform & Infrastructure Service Replicas
+    noServices: No running Swarm services detected
+    stackApp: Application Services (aegis-app)
+    stackInfra: Infrastructure Services (aegis-infra)
+    stackOther: Other Services
+    colServiceName: Service
+    colReplicas: Replicas
+    colImage: Image & Tag
+    componentsTitle: Core Middleware Connectivity
+    computeTitle: Compute Nodes Brief
+    goComputeNodes: Manage Compute Nodes
+    noComputeNodes: No registered compute nodes
+    colLatency: Latency
+    colStreams: Streams
+    colVram: VRAM
 status:
   pureLoad: Loading...
   pureMessage: Message
