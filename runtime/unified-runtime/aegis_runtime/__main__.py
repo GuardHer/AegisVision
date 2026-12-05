@@ -2,16 +2,12 @@
 
 from __future__ import annotations
 
-import logging
-
+from aegis_runtime.core.logging_json import configure_logging
 from aegis_runtime.core.server import UnifiedRuntimeServer
 
 
 def main() -> None:
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
-    )
+    configure_logging()
     UnifiedRuntimeServer().serve_forever()
 
 

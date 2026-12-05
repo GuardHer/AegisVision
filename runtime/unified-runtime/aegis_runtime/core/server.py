@@ -16,6 +16,7 @@ from aegis_runtime.contract.models import Point, ROI
 from aegis_runtime.core.config import RuntimeConfig
 from aegis_runtime.core.dag_compiler import DAGEdgeSpec, DAGNodeSpec, PipelineSpec
 from aegis_runtime.core.gpu_monitor import sample_hardware_profile
+from aegis_runtime.core.logging_json import TraceIDServerInterceptor
 from aegis_runtime.core.operator_pool import OperatorPool
 from aegis_runtime.core.pipeline_manager import CameraPipelineManager
 from aegis_runtime.core.result_bus import ResultBus
@@ -250,7 +251,8 @@ class UnifiedRuntimeServer:
 
     def start(self) -> str:
         self._grpc_server = grpc.server(
-            futures.ThreadPoolExecutor(max_workers=self.config.max_workers)
+            futures.ThreadPoolExecutor(max_workers=self.config.max_workers),
+            interceptors=[TraceIDServerInterceptor()],
         )
         servicer = _RuntimeServicer(
             config=self.config,
