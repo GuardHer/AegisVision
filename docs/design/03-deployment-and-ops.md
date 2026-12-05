@@ -289,3 +289,12 @@ sudo ./install-agent.sh --platform-ip 192.168.0.114 --agent-token <AGENT_TOKEN> 
 
 
 
+
+---
+
+## 附录 E：VictoriaLogs + Vector 集中日志与轮转运维
+
+- **零额外对外端口**：`aegis-infra_victorialogs` 仅监听 `aegis-net:9428`，不映射宿主机端口；浏览器经 Nginx `/ops-logs/`（`admin` Cookie 鉴权）访问内置 `vmui`，算力节点经 Nginx `/internal/logs/insert/jsonline`（`X-Agent-Token` 鉴权）回传日志。
+- **基座分机调度**：`cluster.yaml` 支持 `infra.placement.victorialogs` 指定调度节点；`aegisctl logs victorialogs` / `aegisctl logs vector` 可直接查看其日志。
+- **在线策略调整**：在 Web「平台运维 → 日志中心 → 日志策略配置」修改保留天数、磁盘上限等 7 项参数后，`aegis-updater` 自动更新 `.env` 并滚动更新 `aegis-infra_victorialogs`（约 1~2s，期间 Vector 缓冲不丢日志）。
+- **Docker 日志轮转**：全部平台与算力容器统一采用 `json-file`（`max-size: 50m`, `max-file: 5`, `compress: true`, `mode: non-blocking`, `max-buffer-size: 4m`）。

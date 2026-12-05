@@ -145,3 +145,11 @@
 - 为保持 6 个服务业务包（`api`、`scheduler`、`ingest`、`ws`、`notifier`/`evidence`、`agent`）彼此零直接 `import` 铁律：
   - 将标准模式 DAG 共享基础算子去重编译与有向无环图/端口类型校验抽离为无副作用纯逻辑包 **`backend/internal/dagcompiler`**，供 `internal/api`（保存/编译预览）与 `internal/scheduler` 共同调用；
   - 将 `.aegisop.tar.gz` 安全解压（路径穿越、符号链接、文件数/大小上限）与 `operator.yaml` 校验抽离至 **`backend/internal/platform/oparchive`**，供 `internal/api` 与 `internal/agent` 复用。
+
+---
+
+## 附录：全链路 `trace_id` 日志规范
+
+- 统一使用 `internal/platform/logger` 提供的 `WithTraceID` / `TraceIDFromContext` / `EnsureTraceID` / `WithContext`。
+- `logger.New(...)` 已内置 `traceContextHandler`：凡使用 `InfoContext(ctx, ...)`、`WarnContext(ctx, ...)`、`ErrorContext(ctx, ...)` 打印日志时，均会自动注入 `"trace_id"` 字段，无需在业务代码中重复手写。
+- RabbitMQ 发布/消费与 HTTP/gRPC 入口均已自动传播 `trace_id`；新增异步任务或出站客户端时，必须透传 `ctx` 并在出站头附加 `X-Trace-Id`。

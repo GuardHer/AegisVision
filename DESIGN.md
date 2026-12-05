@@ -49,3 +49,12 @@
 | [`docs/design/02-protocols-and-apis.md`](./docs/design/02-protocols-and-apis.md) | `agent.proto`、`runtime.proto`、算子/管道 REST API、RBAC 矩阵、WS、RabbitMQ、Redis 规范 |
 | [`docs/design/03-deployment-and-ops.md`](./docs/design/03-deployment-and-ops.md) | 端口规划、Nginx/MediaMTX 配置、Unified Runtime 常驻部署与离线交付手册 |
 | [`docs/design/04-go-coding-standards.md`](./docs/design/04-go-coding-standards.md) | `backend/` 单模块目录结构、包隔离铁律（含 `internal/dagcompiler`）、`log/slog`、`buf` 与 Lint 门禁 |
+
+---
+
+## 集中日志平台与全链路 `trace_id`（2026-12-05 增补）
+
+- **集中日志引擎**：`aegis-infra` 新增内部常驻服务 `victorialogs`（`victoriametrics/victoria-logs`，仅内网 `aegis-net` 可见，**不对外暴露 9428 端口**，通过 `-http.pathPrefix=/ops-logs` 对接 Nginx 反代）；
+- **全栈采集器**：平台侧 Swarm `global` 模式运行 `timberio/vector`（采集全部容器 + 宿主机 `aegis-updater` `journald`）；算力节点 `vector-agent` 通过 Nginx `/internal/logs/insert/jsonline`（`X-Agent-Token` 鉴权）回传 `aegis-agent` 与 `aegis-runtime`（统一 JSON 格式）日志；全栈容器开启 `json-file` 轮转（`50m × 5` + gzip 压缩 + `non-blocking`）；
+- **Web 控制台与安全鉴权**：前端「平台运维 → 日志中心」（`/system-logs/index`）通过 `POST /api/v1/system/ops-session` 签发 `HttpOnly` 短期签名 Cookie，Nginx `/ops-logs/` 前置 `auth_request` 校验后内嵌原生 `vmui`；同时开放 7 项 VictoriaLogs 运维策略参数（保留天数、磁盘配额、时钟超前容忍、内存占比上限、查询超时、查询并发度、自身日志级别）经 `aegis-updater` 持久化到 `.env` 并秒级滚动生效；
+- **全链路 `trace_id`**：Go `slog`（`traceContextHandler`）、HTTP（`X-Trace-Id`）、RabbitMQ（AMQP `Headers["x-trace-id"]`）、gRPC（metadata `x-trace-id`）与 Python `aegis-runtime`（`contextvars`）自动传播 `trace_id`。详细设计见 [`docs/superpowers/specs/2026-12-05-victorialogs-vector-traceid-design.md`](./docs/superpowers/specs/2026-12-05-victorialogs-vector-traceid-design.md)。

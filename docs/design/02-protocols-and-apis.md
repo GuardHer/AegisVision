@@ -245,3 +245,16 @@ service AlgorithmRuntime {
    - 摄像头管道：`GET/PUT /api/v1/cameras/:id/pipeline`、`POST /api/v1/cameras/:id/pipeline/compile-preview`。
    - 算力节点算子生命周期：`PATCH /api/v1/nodes/:node_id`（`auto_deploy_operators`）、`GET /api/v1/nodes/:node_id/operators`、`POST /api/v1/nodes/:node_id/operators/deploy`、`POST /api/v1/nodes/:node_id/operators/unload`（引用计数 > 0 返回 409）、`GET /api/v1/nodes/compatibility?operator_version_ids=...`。
    - 统计分析与误报样本集同步更新为 `operator_precision` 与 `operator_version_id`/`operator_name`/`operator_version`。
+
+---
+
+## 附录：集中日志鉴权、策略配置与全链路 `trace_id` 协议
+
+| 接口 / 路径 | 权限 | 说明 |
+| :--- | :--- | :--- |
+| `POST /api/v1/system/ops-session` | `admin` (JWT) | 签发 `aegis_ops_session`（`HttpOnly; SameSite=Lax; Path=/ops-logs; Max-Age=7200`）HMAC Cookie，用于访问内嵌 `vmui` |
+| `GET /internal/ops-auth` | 内部（Nginx `auth_request`） | 校验 `aegis_ops_session` Cookie 签名、过期时间与 `admin` 角色，合法返回 `204`，否则 `401` |
+| `GET /internal/agent-auth` | 内部（Nginx `auth_request`） | 恒定时间校验 `X-Agent-Token`，用于算力节点 Vector 推送 `/internal/logs/insert/jsonline` |
+| `GET /api/v1/system/log-policy` | `admin` (JWT) | 读取当前 VictoriaLogs 7 项运维策略参数（保留天数、磁盘上限、时钟容忍、内存占比、查询超时、并发度、日志级别） |
+| `PUT /api/v1/system/log-policy` | `admin` (JWT) | 白名单校验后经 `aegis-updater` 写入 `.env` 并滚动更新 `aegis-infra_victorialogs`，自动记录审计日志 |
+| `X-Trace-Id` / `x-trace-id` | 全链路 | HTTP 请求/响应头、AMQP `Headers["x-trace-id"]`、gRPC metadata `x-trace-id` 统一传播；合法字符 `^[A-Za-z0-9._-]{8,64}$`，非法值自动替换为新 UUIDv7 |
