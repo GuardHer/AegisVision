@@ -137,9 +137,11 @@ func main() {
 		Health:          health,
 		Logger:          log,
 		RefreshTokenTTL: cfg.Auth.RefreshTokenTTL,
-		PublicBaseURL:   cfg.HTTP.PublicBaseURL,
-		UpdaterURL:      os.Getenv("AEGIS_UPDATER_URL"),
-		UpdaterToken:    os.Getenv("AEGIS_UPDATER_TOKEN"),
+		PublicBaseURL:    cfg.HTTP.PublicBaseURL,
+		UpdaterURL:       os.Getenv("AEGIS_UPDATER_URL"),
+		UpdaterToken:     os.Getenv("AEGIS_UPDATER_TOKEN"),
+		OpsSessionSecret: cfg.Auth.JWTSecret,
+		AgentToken:       os.Getenv("AEGIS_AGENT_TOKEN"),
 	})
 
 	srv := &http.Server{
