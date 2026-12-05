@@ -142,3 +142,45 @@ func TestTelemetryCacheReturnsClonedSnapshotImmediately(t *testing.T) {
 		t.Fatalf("unexpected cached host metrics: %+v", host)
 	}
 }
+
+func TestCollectClusterStatusSkipsSwarmQueriesOnWorker(t *testing.T) {
+	tmp := t.TempDir()
+	probeCalls := 0
+	nodesCalls := 0
+	servicesCalls := 0
+
+	svc, err := NewService(Config{
+		Token:      "secret-token",
+		BundlesDir: tmp + "/bundles",
+		StateDir:   tmp + "/state",
+		WebRoot:    tmp + "/web",
+	})
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	svc.swarmManagerProbe = func(ctx context.Context) bool {
+		probeCalls++
+		return false
+	}
+	svc.swarmNodesInspector = func(ctx context.Context) []SwarmNodeStatus {
+		nodesCalls++
+		return []SwarmNodeStatus{{ID: "should-not-be-called"}}
+	}
+	svc.swarmServicesLister = func(ctx context.Context) []SwarmServiceStatus {
+		servicesCalls++
+		return []SwarmServiceStatus{{ID: "should-not-be-called"}}
+	}
+
+	got1 := svc.CollectClusterStatus(context.Background())
+	got2 := svc.CollectClusterStatus(context.Background())
+
+	if probeCalls != 1 {
+		t.Fatalf("expected swarmManagerProbe to be cached across rapid calls (1 call), got %d", probeCalls)
+	}
+	if nodesCalls != 0 || servicesCalls != 0 {
+		t.Fatalf("expected worker node to skip swarm node/service queries, got nodesCalls=%d servicesCalls=%d", nodesCalls, servicesCalls)
+	}
+	if len(got1.SwarmNodes) != 0 || len(got1.SwarmServices) != 0 || len(got2.SwarmNodes) != 0 {
+		t.Fatalf("expected empty swarm slices on worker node, got %+v / %+v", got1, got2)
+	}
+}

@@ -65,7 +65,10 @@ type ClusterStatus struct {
 	SwarmServices []SwarmServiceStatus `json:"swarm_services"`
 }
 
-const defaultTelemetryCacheTTL = 15 * time.Second
+const (
+	defaultTelemetryCacheTTL = 15 * time.Second
+	defaultSwarmRoleCacheTTL = 60 * time.Second
+)
 
 // StartTelemetryLoop warms up and periodically refreshes cached host & cluster telemetry in the background.
 // The loop stops cleanly when ctx is canceled.
@@ -170,31 +173,44 @@ func (s *Service) CollectClusterStatus(ctx context.Context) ClusterStatus {
 	probeCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 
+	isManager := s.isSwarmManager(probeCtx)
+
 	var (
 		host     HostMetrics
-		nodes    []SwarmNodeStatus
-		services []SwarmServiceStatus
+		nodes    = []SwarmNodeStatus{}
+		services = []SwarmServiceStatus{}
 		peers    []HostMetrics
 		wg       sync.WaitGroup
 	)
 
-	wg.Add(4)
+	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		host = collectHostMetrics()
 	}()
-	go func() {
-		defer wg.Done()
-		nodes = s.inspectSwarmNodes(probeCtx)
-	}()
-	go func() {
-		defer wg.Done()
-		services = s.listSwarmServices(probeCtx)
-	}()
-	go func() {
-		defer wg.Done()
-		peers = s.collectPeerHostMetrics(probeCtx)
-	}()
+	if isManager {
+		wg.Add(3)
+		go func() {
+			defer wg.Done()
+			if s.swarmNodesInspector != nil {
+				nodes = s.swarmNodesInspector(probeCtx)
+			} else {
+				nodes = s.inspectSwarmNodes(probeCtx)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			if s.swarmServicesLister != nil {
+				services = s.swarmServicesLister(probeCtx)
+			} else {
+				services = s.listSwarmServices(probeCtx)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			peers = s.collectPeerHostMetrics(probeCtx)
+		}()
+	}
 	wg.Wait()
 
 	metricsByHost := map[string]HostMetrics{}
@@ -264,6 +280,37 @@ func (s *Service) collectPeerHostMetrics(ctx context.Context) []HostMetrics {
 	}
 	wg.Wait()
 	return out
+}
+
+func (s *Service) isSwarmManager(ctx context.Context) bool {
+	s.telemetryMu.RLock()
+	if s.swarmRoleKnown && time.Since(s.swarmRoleCheckedAt) < defaultSwarmRoleCacheTTL {
+		isMgr := s.swarmIsManager
+		s.telemetryMu.RUnlock()
+		return isMgr
+	}
+	s.telemetryMu.RUnlock()
+
+	probe := s.swarmManagerProbe
+	if probe == nil {
+		probe = defaultSwarmManagerProbe
+	}
+	isMgr := probe(ctx)
+
+	s.telemetryMu.Lock()
+	s.swarmRoleKnown = true
+	s.swarmIsManager = isMgr
+	s.swarmRoleCheckedAt = time.Now()
+	s.telemetryMu.Unlock()
+	return isMgr
+}
+
+func defaultSwarmManagerProbe(ctx context.Context) bool {
+	out, err := exec.CommandContext(ctx, "docker", "info", "--format", "{{.Swarm.ControlAvailable}}").Output()
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(string(out)), "true")
 }
 
 func (s *Service) inspectSwarmNodes(ctx context.Context) []SwarmNodeStatus {

@@ -72,6 +72,7 @@ GIT_COMMIT="$(git -C "${REPO_ROOT}" rev-parse --short HEAD 2>/dev/null || echo "
 BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 AGENT_TAG="aegisvision/aegis-agent:${VERSION}"
+VECTOR_AGENT_IMAGE="timberio/vector:0.46.1-alpine"
 if [[ "${VARIANT}" == "gpu" ]]; then
   RUNTIME_DOCKERFILE="${REPO_ROOT}/runtime/unified-runtime/Dockerfile.gpu"
   RUNTIME_TAG="aegisvision/aegis-runtime:${VERSION}-gpu"
@@ -112,14 +113,18 @@ docker build \
   "${REPO_ROOT}/runtime/unified-runtime"
 
 echo "=== [3/3] Exporting agent-images.tar.gz, installer scripts & manifest ==="
-docker save "${AGENT_TAG}" "${RUNTIME_TAG}" | gzip -c > "${WORK_DIR}/agent-images.tar.gz"
+ensure_image "${VECTOR_AGENT_IMAGE}"
+docker save "${AGENT_TAG}" "${RUNTIME_TAG}" "${VECTOR_AGENT_IMAGE}" | gzip -c > "${WORK_DIR}/agent-images.tar.gz"
 IMG_SHA="$(sha256sum "${WORK_DIR}/agent-images.tar.gz" | awk '{print $1}')"
 
 # Embed first-time compute-node installer assets alongside root manifest.json & agent-images.tar.gz
 # (100% backward-compatible with upgrade-agent.sh & Web UI batch compute-node upgrades)
-mkdir -p "${WORK_DIR}/bin" "${WORK_DIR}/deploy/agent" "${WORK_DIR}/deploy/scripts"
+mkdir -p "${WORK_DIR}/bin" "${WORK_DIR}/deploy/agent" "${WORK_DIR}/deploy/scripts" "${WORK_DIR}/deploy/vector"
 cp -f "${REPO_ROOT}/deploy/agent/docker-compose.yml" "${WORK_DIR}/deploy/agent/"
 cp -f "${REPO_ROOT}/deploy/agent/agent.yaml.example" "${WORK_DIR}/deploy/agent/"
+if [[ -f "${REPO_ROOT}/deploy/vector/vector-agent.yaml" ]]; then
+  cp -f "${REPO_ROOT}/deploy/vector/vector-agent.yaml" "${WORK_DIR}/deploy/vector/"
+fi
 if [[ -f "${REPO_ROOT}/deploy/scripts/upgrade-agent.sh" ]]; then
   cp -f "${REPO_ROOT}/deploy/scripts/upgrade-agent.sh" "${WORK_DIR}/deploy/scripts/"
   chmod +x "${WORK_DIR}/deploy/scripts/upgrade-agent.sh"
@@ -155,7 +160,8 @@ cat > "${WORK_DIR}/manifest.json" <<EOF
   "build_time": "${BUILD_TIME}",
   "images": [
     "${AGENT_TAG}",
-    "${RUNTIME_TAG}"
+    "${RUNTIME_TAG}",
+    "${VECTOR_AGENT_IMAGE}"
   ],
   "sha256": {
     "agent-images.tar.gz": "${IMG_SHA}"

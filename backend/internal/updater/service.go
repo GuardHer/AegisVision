@@ -130,10 +130,17 @@ type Service struct {
 	running     bool
 	bundleCache map[string]cachedBundle
 
-	telemetryMu       sync.RWMutex
-	cachedCluster     *ClusterStatus
-	cachedHost        *HostMetrics
-	cachedHostAt      time.Time
+	telemetryMu        sync.RWMutex
+	cachedCluster      *ClusterStatus
+	cachedHost         *HostMetrics
+	cachedHostAt       time.Time
+	swarmRoleKnown     bool
+	swarmIsManager     bool
+	swarmRoleCheckedAt time.Time
+
+	swarmManagerProbe   func(ctx context.Context) bool
+	swarmNodesInspector func(ctx context.Context) []SwarmNodeStatus
+	swarmServicesLister func(ctx context.Context) []SwarmServiceStatus
 }
 
 // NewService constructs and initializes the updater Service.
