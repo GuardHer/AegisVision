@@ -19,18 +19,23 @@ transforms:
     inputs:
       - docker_logs
     source: |
-      .node_id = get_env_var("AEGIS_NODE_ID") ?? "compute-node"
+      node_env, _ = get_env_var("AEGIS_NODE_ID")
+      if is_string(node_env) && node_env != "" {
+        .node_id = node_env
+      } else {
+        .node_id = "compute-node"
+      }
       .node_host = .node_id
       .stack = "compute-node"
-      .container_name = string!(.container_name)
-      raw_msg = string!(.message)
+      .container_name = to_string(.container_name) ?? "unknown"
+      raw_msg = to_string(.message) ?? ""
 
       parsed, err = parse_json(raw_msg)
       if err == null && is_object(parsed) {
-        . = merge(., parsed)
-        ._msg = string(.msg) ?? raw_msg
+        . = merge!(., parsed)
+        ._msg = to_string(.msg) ?? raw_msg
         if exists(.time) {
-          ._time = string!(.time)
+          ._time = to_string(.time) ?? format_timestamp!(.timestamp, "%+")
         }
       } else {
         ._msg = raw_msg
@@ -48,7 +53,7 @@ transforms:
       if !exists(.level) || .level == "" {
         .level = "INFO"
       } else {
-        .level = upcase(string!(.level))
+        .level = upcase(to_string(.level) ?? "INFO")
       }
       del(.message)
       del(.label)

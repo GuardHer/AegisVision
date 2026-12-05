@@ -21,17 +21,22 @@ transforms:
     inputs:
       - docker_logs
     source: |
-      .node_host = get_env_var("NODE_HOSTNAME") ?? .host ?? "unknown"
-      .container_name = string!(.container_name)
-      svc = string(.label."com.docker.swarm.service.name") ?? .container_name
-      .stack = string(.label."com.docker.stack.namespace") ?? "other"
-      raw_msg = string!(.message)
+      node_env, _ = get_env_var("NODE_HOSTNAME")
+      if is_string(node_env) && node_env != "" {
+        .node_host = node_env
+      } else {
+        .node_host = to_string(.host) ?? "unknown"
+      }
+      .container_name = to_string(.container_name) ?? "unknown"
+      svc = to_string(.label."com.docker.swarm.service.name") ?? .container_name
+      .stack = to_string(.label."com.docker.stack.namespace") ?? "other"
+      raw_msg = to_string(.message) ?? ""
 
       parsed, err = parse_json(raw_msg)
       if err == null && is_object(parsed) {
-        . = merge(., parsed)
+        . = merge!(., parsed)
         if exists(.msg) {
-          ._msg = string!(.msg)
+          ._msg = to_string(.msg) ?? raw_msg
         } else {
           ._msg = raw_msg
         }
@@ -39,7 +44,7 @@ transforms:
           .service = svc
         }
         if exists(.time) {
-          ._time = string!(.time)
+          ._time = to_string(.time) ?? format_timestamp!(.timestamp, "%+")
         }
       } else {
         ._msg = raw_msg
@@ -51,7 +56,7 @@ transforms:
       if !exists(.level) || .level == "" {
         .level = "INFO"
       } else {
-        .level = upcase(string!(.level))
+        .level = upcase(to_string(.level) ?? "INFO")
       }
       del(.message)
       del(.label)
@@ -61,15 +66,20 @@ transforms:
     inputs:
       - journald_updater
     source: |
-      .node_host = get_env_var("NODE_HOSTNAME") ?? .host ?? "unknown"
+      node_env, _ = get_env_var("NODE_HOSTNAME")
+      if is_string(node_env) && node_env != "" {
+        .node_host = node_env
+      } else {
+        .node_host = to_string(.host) ?? "unknown"
+      }
       .stack = "host"
-      raw_msg = string!(.message)
+      raw_msg = to_string(.message) ?? ""
       parsed, err = parse_json(raw_msg)
       if err == null && is_object(parsed) {
-        . = merge(., parsed)
-        ._msg = string(.msg) ?? raw_msg
+        . = merge!(., parsed)
+        ._msg = to_string(.msg) ?? raw_msg
         if exists(.time) {
-          ._time = string!(.time)
+          ._time = to_string(.time) ?? format_timestamp!(.timestamp, "%+")
         }
       } else {
         ._msg = raw_msg
@@ -81,7 +91,7 @@ transforms:
       if !exists(.level) || .level == "" {
         .level = "INFO"
       } else {
-        .level = upcase(string!(.level))
+        .level = upcase(to_string(.level) ?? "INFO")
       }
       del(.message)
 
