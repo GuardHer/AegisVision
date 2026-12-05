@@ -165,7 +165,7 @@ services:
   # Internal-only VictoriaLogs engine + built-in vmui (NEVER publishes host port 9428;
   # browser access goes through Nginx /ops-logs/ with admin auth_request cookie).
   victorialogs:
-    image: ${AEGIS_INFRA_REGISTRY:-}victoriametrics/victoria-logs:v1.23.0-victorialogs
+    image: ${AEGIS_INFRA_REGISTRY:-}victoriametrics/victoria-logs:v1.55.0
     logging: *default_logging
     command:
       - "-storageDataPath=/victoria-logs-data"

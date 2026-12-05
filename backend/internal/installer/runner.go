@@ -25,7 +25,7 @@ var InfraImages = []string{
 	"minio/minio:RELEASE.2025-04-22T22-12-26Z",
 	"minio/mc:RELEASE.2025-04-16T18-13-26Z",
 	"bluenviron/mediamtx:1.12.2",
-	"victoriametrics/victoria-logs:v1.23.0-victorialogs",
+	"victoriametrics/victoria-logs:v1.55.0",
 	"timberio/vector:0.46.1-alpine",
 	"registry:3",
 }
