@@ -21,6 +21,8 @@ import EpOdometer from "~icons/ep/odometer?raw";
 import EpOperation from "~icons/ep/operation?raw";
 import EpLock from "~icons/ep/lock?raw";
 import EpUploadFilled from "~icons/ep/upload-filled?raw";
+import EpTools from "~icons/ep/tools?raw";
+import EpTickets from "~icons/ep/tickets?raw";
 
 // Remix Icons
 import RiSearchLine from "~icons/ri/search-line?raw";
@@ -45,6 +47,8 @@ const icons = [
   ["ep/operation", EpOperation],
   ["ep/lock", EpLock],
   ["ep/upload-filled", EpUploadFilled],
+  ["ep/tools", EpTools],
+  ["ep/tickets", EpTickets],
   ["ri/search-line", RiSearchLine],
   ["ri/information-line", RiInformationLine]
 ];

@@ -52,6 +52,26 @@ RETURNING *;
 -- name: GetOperatorVersionByID :one
 SELECT * FROM operator_versions WHERE id = $1;
 
+-- name: GetOperatorVersionByUniqueKey :one
+SELECT * FROM operator_versions
+WHERE operator_id = $1 AND version = $2 AND arch = $3 AND accelerator = $4;
+
+-- name: UpdateOperatorVersionArtifact :one
+UPDATE operator_versions
+SET runtime_api_version = $2,
+    artifact_object_key = $3,
+    artifact_sha256 = $4,
+    artifact_size_bytes = $5,
+    manifest_json = $6,
+    params_schema = $7,
+    default_params = $8,
+    base_vram_mb = $9,
+    per_stream_vram_mb = $10,
+    status = $11,
+    updated_at = NOW()
+WHERE id = $1
+RETURNING *;
+
 -- name: ListOperatorVersionsByOperator :many
 SELECT * FROM operator_versions
 WHERE operator_id = $1

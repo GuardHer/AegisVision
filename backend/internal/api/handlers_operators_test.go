@@ -260,3 +260,70 @@ params_schema:
 		t.Fatalf("expected 200 for valid DAG, got %d body=%s", wValid.Code, wValid.Body.String())
 	}
 }
+
+func buildOperatorZipForTest(t *testing.T, opKey, version string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	manifest := "schema_version: \"1.0\"\n" +
+		"operator_key: " + opKey + "\n" +
+		"name: " + opKey + "\n" +
+		"version: " + version + "\n" +
+		"role: base_ai\n" +
+		"arch: any\n" +
+		"accelerator: cpu\n" +
+		"runtime_api_version: \"1.0\"\n" +
+		"entrypoint: main:Op\n" +
+		"io_spec:\n" +
+		"  inputs:\n" +
+		"    - name: frame\n" +
+		"      type: image\n" +
+		"      required: true\n" +
+		"  outputs:\n" +
+		"    - name: detections\n" +
+		"      type: detections\n" +
+		"      labels: [person]\n"
+	w1, _ := zw.Create("operator.yaml")
+	_, _ = w1.Write([]byte(manifest))
+	w2, _ := zw.Create("main.py")
+	_, _ = w2.Write([]byte("class Op: pass\n"))
+	_ = zw.Close()
+	return buf.Bytes()
+}
+
+func TestOperatorUploadPreviewBundleAndDuplicates(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	h := api.NewOperatorsHandler(nil, nil, nil, nil, nil)
+	router := gin.New()
+	router.POST("/api/v1/operators/upload/preview", h.PreviewUploadPackages)
+
+	// Build a multi-operator bundle containing 2 valid unique packages + 1 duplicate + 1 invalid package.
+	var bundleBuf bytes.Buffer
+	zw := zip.NewWriter(&bundleBuf)
+	bw, _ := zw.Create("bundle.yaml")
+	_, _ = bw.Write([]byte("schema_version: \"1.0\"\n"))
+	p1, _ := zw.Create("person_det_1.0.0.zip")
+	_, _ = p1.Write(buildOperatorZipForTest(t, "person_det", "1.0.0"))
+	p2, _ := zw.Create("helmet_cls_1.0.1.zip")
+	_, _ = p2.Write(buildOperatorZipForTest(t, "helmet_cls", "1.0.1"))
+	pDup, _ := zw.Create("person_det_1.0.0_copy.zip")
+	_, _ = pDup.Write(buildOperatorZipForTest(t, "person_det", "1.0.0"))
+	pBad, _ := zw.Create("broken.zip")
+	_, _ = pBad.Write([]byte("corrupted"))
+	_ = zw.Close()
+
+	rec := doMultipartUpload(t, router, "/api/v1/operators/upload/preview", "", "aegis-operators-bundle.zip", bundleBuf.Bytes())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	var parsed struct {
+		Data api.OperatorUploadPreviewResponse `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &parsed); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if parsed.Data.Total != 4 || parsed.Data.NewCount != 2 || parsed.Data.InvalidCount != 2 {
+		t.Fatalf("unexpected preview counts: %+v", parsed.Data)
+	}
+}

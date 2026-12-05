@@ -635,9 +635,30 @@ aegis:
     noParams: No configurable parameters
     advancedParams: Advanced Parameters
     uploadPackage: Upload Package (.aegisop.tar.gz / .zip)
-    uploadTitle: Upload & Register Operator Package
-    uploadHint: Drop .aegisop.tar.gz or .zip here or click to select. The platform validates root operator.yaml, extracts params_schema, and stores it in Object Storage.
+    uploadTitle: Upload & Register Operator Packages (Batch / Bundle)
+    uploadHint: Drop or select multiple single operator archives (.zip / .aegisop.tar.gz) or a combined Jenkins operator bundle (aegis-operators-bundle-*.zip). Packages are validated first and shown in a checklist before importing.
     uploadSuccess: Operator package uploaded and registered
+    uploadPreviewLoading: Parsing operator archives and checking version conflicts...
+    uploadChecklistTitle: Operator Import Checklist
+    uploadSummary: Parsed {total} package(s) — {newCount} new, {sameCount} identical (skip), {conflictCount} conflict, {invalidCount} invalid
+    uploadOverwriteUnused: Overwrite unused same-version packages (only allowed when not used by any camera or online node)
+    uploadConfirmImport: Confirm Import ({count})
+    uploadReselect: Select Files Again
+    uploadBatchResultTitle: Batch Import Summary
+    uploadBatchSummary: Import complete — {imported} imported, {skipped} skipped, {failed} failed
+    uploadStatusNew: New
+    uploadStatusSame: Exists (Skip)
+    uploadStatusConflictUnused: Conflict (Unused)
+    uploadStatusConflictInUse: Conflict (In Use)
+    uploadStatusInvalid: Invalid
+    uploadActionCreated: Imported
+    uploadActionOverwritten: Overwritten
+    uploadActionSkipped: Skipped
+    uploadActionFailed: Failed
+    uploadColSource: Source File
+    uploadColSize: Size
+    uploadColStatus: Check Status
+    uploadColReason: Details
     deployToNodes: Deploy to Nodes
     rolloutToCameras: Rollout to Cameras
     rolloutDialogTitle: Operator Version Rollout Preview & Canary Selection

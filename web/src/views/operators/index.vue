@@ -2,11 +2,12 @@
 import { computed, onMounted, reactive, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
-import type { UploadRawFile } from "element-plus";
+import type { UploadFile } from "element-plus";
 import {
   listOperators,
   listOperatorVersions,
-  uploadOperatorPackage,
+  previewOperatorPackages,
+  uploadOperatorPackagesBatch,
   updateOperatorVersion,
   deleteOperatorVersion,
   getOperatorVersionRolloutPreview,
@@ -22,6 +23,9 @@ import {
   type OperatorItem,
   type OperatorRole,
   type OperatorVersionItem,
+  type OperatorUploadPreviewItem,
+  type OperatorUploadPreviewResponse,
+  type OperatorBatchUploadResponse,
   type BehaviorTemplateItem,
   type NodeCompatibilityItem,
   type RolloutPreviewResponse
@@ -233,32 +237,211 @@ async function handleDeleteVersion(opId: string, ver: OperatorVersionItem) {
   }
 }
 
-// --- Upload .aegisop.tar.gz dialog ---
+// --- Batch / Bundle Upload with Checklist Confirmation Dialog ---
 const uploadDialogVisible = ref(false);
-const uploading = ref(false);
-const uploadedPreview = ref<{ operator: OperatorItem; version: OperatorVersionItem } | null>(null);
+const uploadPreviewing = ref(false);
+const uploadCommitting = ref(false);
+const selectedUploadFiles = ref<File[]>([]);
+const uploadPreview = ref<OperatorUploadPreviewResponse | null>(null);
+const uploadSelectedKeys = ref<string[]>([]);
+const uploadOverwriteUnused = ref(false);
+const uploadBatchResult = ref<OperatorBatchUploadResponse | null>(null);
+let uploadBatchCollectTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingRawFiles: File[] = [];
+
+function resetUploadState() {
+  if (uploadBatchCollectTimer) {
+    clearTimeout(uploadBatchCollectTimer);
+    uploadBatchCollectTimer = null;
+  }
+  pendingRawFiles = [];
+  selectedUploadFiles.value = [];
+  uploadPreview.value = null;
+  uploadSelectedKeys.value = [];
+  uploadOverwriteUnused.value = false;
+  uploadBatchResult.value = null;
+  uploadPreviewing.value = false;
+  uploadCommitting.value = false;
+}
 
 function openUploadDialog() {
-  uploadedPreview.value = null;
+  resetUploadState();
   uploadDialogVisible.value = true;
 }
 
-async function handlePackageBeforeUpload(rawFile: UploadRawFile) {
-  uploading.value = true;
+function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return "-";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function isPreviewItemSelectable(item: OperatorUploadPreviewItem): boolean {
+  if (item.status === "new") return true;
+  if (item.status === "conflict_unused" && uploadOverwriteUnused.value) return true;
+  return false;
+}
+
+function previewStatusTagType(
+  status: OperatorUploadPreviewItem["status"]
+): "success" | "info" | "warning" | "danger" {
+  switch (status) {
+    case "new":
+      return "success";
+    case "exists_same":
+      return "info";
+    case "conflict_unused":
+      return "warning";
+    default:
+      return "danger";
+  }
+}
+
+function previewStatusLabel(status: OperatorUploadPreviewItem["status"]): string {
+  switch (status) {
+    case "new":
+      return t("aegis.operators.uploadStatusNew");
+    case "exists_same":
+      return t("aegis.operators.uploadStatusSame");
+    case "conflict_unused":
+      return t("aegis.operators.uploadStatusConflictUnused");
+    case "conflict_in_use":
+      return t("aegis.operators.uploadStatusConflictInUse");
+    default:
+      return t("aegis.operators.uploadStatusInvalid");
+  }
+}
+
+function batchActionTagType(
+  action: "created" | "overwritten" | "skipped_same" | "failed"
+): "success" | "warning" | "info" | "danger" {
+  switch (action) {
+    case "created":
+      return "success";
+    case "overwritten":
+      return "warning";
+    case "skipped_same":
+      return "info";
+    default:
+      return "danger";
+  }
+}
+
+function batchActionLabel(action: "created" | "overwritten" | "skipped_same" | "failed"): string {
+  switch (action) {
+    case "created":
+      return t("aegis.operators.uploadActionCreated");
+    case "overwritten":
+      return t("aegis.operators.uploadActionOverwritten");
+    case "skipped_same":
+      return t("aegis.operators.uploadActionSkipped");
+    default:
+      return t("aegis.operators.uploadActionFailed");
+  }
+}
+
+function handleUploadFileChange(file: UploadFile) {
+  if (!file.raw) return;
+  pendingRawFiles.push(file.raw);
+  if (uploadBatchCollectTimer) {
+    clearTimeout(uploadBatchCollectTimer);
+  }
+  uploadBatchCollectTimer = setTimeout(() => {
+    const batch = [...pendingRawFiles];
+    pendingRawFiles = [];
+    uploadBatchCollectTimer = null;
+    void runUploadPreview(batch);
+  }, 60);
+}
+
+async function runUploadPreview(files: File[]) {
+  if (files.length === 0) return;
+  selectedUploadFiles.value = files;
+  uploadPreview.value = null;
+  uploadBatchResult.value = null;
+  uploadSelectedKeys.value = [];
+  uploadOverwriteUnused.value = false;
+  uploadPreviewing.value = true;
   try {
-    const res = await uploadOperatorPackage(rawFile);
-    uploadedPreview.value = res.data;
-    ElMessage.success(t("aegis.operators.uploadSuccess"));
-    await fetchOperators();
-    if (res.data?.operator?.id) {
-      await refreshVersions(res.data.operator.id);
+    const res = await previewOperatorPackages(files);
+    const data = res.data;
+    uploadPreview.value = data;
+    uploadSelectedKeys.value = (data?.items ?? [])
+      .filter(it => it.status === "new")
+      .map(it => it.package_key);
+  } catch (e) {
+    ElMessage.error(extractErrorMessage(e, t("aegis.common.loadFailed")));
+    selectedUploadFiles.value = [];
+  } finally {
+    uploadPreviewing.value = false;
+  }
+}
+
+function handleOverwriteUnusedToggle(val: boolean | string | number) {
+  const enabled = Boolean(val);
+  uploadOverwriteUnused.value = enabled;
+  if (!uploadPreview.value) return;
+  const unusedKeys = uploadPreview.value.items
+    .filter(it => it.status === "conflict_unused")
+    .map(it => it.package_key);
+  if (enabled) {
+    const merged = new Set([...uploadSelectedKeys.value, ...unusedKeys]);
+    uploadSelectedKeys.value = Array.from(merged);
+  } else {
+    const removeSet = new Set(unusedKeys);
+    uploadSelectedKeys.value = uploadSelectedKeys.value.filter(k => !removeSet.has(k));
+  }
+}
+
+function togglePreviewItemSelection(item: OperatorUploadPreviewItem, checked: boolean | string | number) {
+  const isChecked = Boolean(checked);
+  if (isChecked) {
+    if (!uploadSelectedKeys.value.includes(item.package_key)) {
+      uploadSelectedKeys.value = [...uploadSelectedKeys.value, item.package_key];
     }
+  } else {
+    uploadSelectedKeys.value = uploadSelectedKeys.value.filter(k => k !== item.package_key);
+  }
+}
+
+async function confirmBatchImport() {
+  if (selectedUploadFiles.value.length === 0 || uploadSelectedKeys.value.length === 0) return;
+  uploadCommitting.value = true;
+  try {
+    const res = await uploadOperatorPackagesBatch(selectedUploadFiles.value, {
+      selectedKeys: uploadSelectedKeys.value,
+      overwriteUnused: uploadOverwriteUnused.value
+    });
+    const result = res.data;
+    uploadBatchResult.value = result;
+    if (result.failed_count === 0) {
+      ElMessage.success(
+        t("aegis.operators.uploadBatchSummary", {
+          imported: result.imported_count,
+          skipped: result.skipped_count,
+          failed: result.failed_count
+        })
+      );
+    } else {
+      ElMessage.warning(
+        t("aegis.operators.uploadBatchSummary", {
+          imported: result.imported_count,
+          skipped: result.skipped_count,
+          failed: result.failed_count
+        })
+      );
+    }
+    await fetchOperators();
+    const touchedOpIds = new Set<string>();
+    for (const item of result.items ?? []) {
+      if (item.operator?.id) touchedOpIds.add(item.operator.id);
+    }
+    await Promise.all(Array.from(touchedOpIds).map(id => refreshVersions(id)));
   } catch (e) {
     ElMessage.error(extractErrorMessage(e, t("aegis.common.loadFailed")));
   } finally {
-    uploading.value = false;
+    uploadCommitting.value = false;
   }
-  return false;
 }
 
 // --- Deploy to Nodes Drawer ---
@@ -888,43 +1071,198 @@ onMounted(fetchOperators);
       </div>
     </el-card>
 
-    <!-- Upload Operator Package Dialog -->
+    <!-- Upload Operator Package Dialog (Batch / Bundle with Checklist Confirmation) -->
     <el-dialog
       v-model="uploadDialogVisible"
       :title="t('aegis.operators.uploadTitle')"
-      width="580px"
+      width="860px"
+      :close-on-click-modal="false"
     >
-      <el-upload
-        drag
-        :show-file-list="false"
-        :before-upload="handlePackageBeforeUpload"
-        accept=".gz,.tgz,.zip"
-        :disabled="uploading"
-      >
-        <div class="py-4">
-          <div class="text-base font-medium mb-1">{{ t("aegis.operators.uploadPackage") }}</div>
-          <div class="text-xs text-gray-500 px-6">{{ t("aegis.operators.uploadHint") }}</div>
-        </div>
-      </el-upload>
-
-      <div v-if="uploadedPreview" class="mt-4 p-3 border rounded bg-gray-50 dark:bg-neutral-900">
-        <div class="font-medium mb-2">
-          {{ uploadedPreview.operator.name }} v{{ uploadedPreview.version.version }}
-          <el-tag size="small" class="ml-2" :type="roleTagType(uploadedPreview.operator.role)">
-            {{ formatOperatorRole(uploadedPreview.operator.role, t) }}
-          </el-tag>
-        </div>
-        <div class="text-xs text-gray-500 mb-2">
-          {{ t("aegis.operators.paramsSchema") }}:
-        </div>
-        <OperatorParamsForm
-          :schema="uploadedPreview.version.params_schema"
-          :model-value="uploadedPreview.version.default_params"
-          :locale="uiLocale"
-          disabled
-          compact
-        />
+      <!-- Step 1: Dropzone (shown before preview or when re-selecting) -->
+      <div v-if="!uploadPreview && !uploadBatchResult" v-loading="uploadPreviewing" :element-loading-text="t('aegis.operators.uploadPreviewLoading')">
+        <el-upload
+          drag
+          multiple
+          :auto-upload="false"
+          :show-file-list="false"
+          :on-change="handleUploadFileChange"
+          accept=".gz,.tgz,.zip"
+          :disabled="uploadPreviewing"
+        >
+          <div class="py-6">
+            <div class="text-base font-medium mb-1">{{ t("aegis.operators.uploadPackage") }}</div>
+            <div class="text-xs text-gray-500 px-8">{{ t("aegis.operators.uploadHint") }}</div>
+          </div>
+        </el-upload>
       </div>
+
+      <!-- Step 2: Checklist Confirmation -->
+      <div v-else-if="uploadPreview && !uploadBatchResult" class="space-y-3">
+        <el-alert
+          :type="uploadPreview.invalid_count > 0 || uploadPreview.conflict_in_use_count > 0 ? 'warning' : 'info'"
+          :title="
+            t('aegis.operators.uploadSummary', {
+              total: uploadPreview.total,
+              newCount: uploadPreview.new_count,
+              sameCount: uploadPreview.exists_same_count,
+              conflictCount: uploadPreview.conflict_unused_count + uploadPreview.conflict_in_use_count,
+              invalidCount: uploadPreview.invalid_count
+            })
+          "
+          show-icon
+          :closable="false"
+        />
+
+        <div v-if="uploadPreview.conflict_unused_count > 0" class="px-1">
+          <el-checkbox
+            :model-value="uploadOverwriteUnused"
+            @change="handleOverwriteUnusedToggle"
+          >
+            <span class="text-xs text-amber-600 dark:text-amber-400">
+              {{ t("aegis.operators.uploadOverwriteUnused") }}
+            </span>
+          </el-checkbox>
+        </div>
+
+        <el-table :data="uploadPreview.items" border size="small" max-height="380">
+          <el-table-column width="48" align="center">
+            <template #default="{ row }">
+              <el-checkbox
+                :model-value="uploadSelectedKeys.includes(row.package_key)"
+                :disabled="!isPreviewItemSelectable(row)"
+                @change="val => togglePreviewItemSelection(row, val)"
+              />
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('aegis.operators.name')" min-width="180">
+            <template #default="{ row }">
+              <div v-if="row.operator_key">
+                <div class="font-medium">{{ row.operator_name || row.operator_key }}</div>
+                <div class="text-xs text-gray-400 font-mono">{{ row.operator_key }}</div>
+              </div>
+              <div v-else class="text-xs text-gray-400 font-mono">{{ row.source_filename }}</div>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('aegis.operators.version')" width="110">
+            <template #default="{ row }">
+              <span v-if="row.version" class="font-mono">v{{ row.version }}</span>
+              <span v-else>-</span>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('aegis.operators.role')" width="105">
+            <template #default="{ row }">
+              <el-tag v-if="row.role" size="small" :type="roleTagType(row.role)">
+                {{ formatOperatorRole(row.role, t) }}
+              </el-tag>
+              <span v-else>-</span>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('aegis.operators.arch')" width="130">
+            <template #default="{ row }">
+              <span v-if="row.arch" class="text-xs font-mono">
+                {{ row.arch }} / {{ formatAccelerator(row.accelerator, t) }}
+              </span>
+              <span v-else>-</span>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('aegis.operators.uploadColSize')" width="85">
+            <template #default="{ row }">
+              <span class="text-xs">{{ formatBytes(row.size_bytes) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('aegis.operators.uploadColStatus')" width="145">
+            <template #default="{ row }">
+              <el-tag size="small" :type="previewStatusTagType(row.status)">
+                {{ previewStatusLabel(row.status) }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('aegis.operators.uploadColReason')" min-width="180" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span class="text-xs text-gray-500">{{ row.reason || "-" }}</span>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+
+      <!-- Step 3: Batch Import Result -->
+      <div v-else-if="uploadBatchResult" class="space-y-3">
+        <el-alert
+          :type="uploadBatchResult.failed_count > 0 ? 'warning' : 'success'"
+          :title="
+            t('aegis.operators.uploadBatchSummary', {
+              imported: uploadBatchResult.imported_count,
+              skipped: uploadBatchResult.skipped_count,
+              failed: uploadBatchResult.failed_count
+            })
+          "
+          show-icon
+          :closable="false"
+        />
+
+        <el-table :data="uploadBatchResult.items" border size="small" max-height="380">
+          <el-table-column :label="t('aegis.operators.name')" min-width="180">
+            <template #default="{ row }">
+              <div v-if="row.operator_key">
+                <div class="font-medium">{{ row.operator_name || row.operator_key }}</div>
+                <div class="text-xs text-gray-400 font-mono">{{ row.operator_key }}</div>
+              </div>
+              <div v-else class="text-xs text-gray-400 font-mono">{{ row.source_filename }}</div>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('aegis.operators.version')" width="110">
+            <template #default="{ row }">
+              <span v-if="row.version" class="font-mono">v{{ row.version }}</span>
+              <span v-else>-</span>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('aegis.operators.uploadColSource')" min-width="160" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span class="text-xs font-mono">{{ row.source_filename }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('aegis.operators.uploadColStatus')" width="110">
+            <template #default="{ row }">
+              <el-tag size="small" :type="batchActionTagType(row.action)">
+                {{ batchActionLabel(row.action) }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('aegis.operators.uploadColReason')" min-width="180" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span class="text-xs text-gray-500">{{ row.reason || "-" }}</span>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+
+      <template #footer>
+        <div class="flex items-center justify-between w-full">
+          <div>
+            <el-button
+              v-if="uploadPreview || uploadBatchResult"
+              :disabled="uploadCommitting"
+              @click="resetUploadState"
+            >
+              {{ t("aegis.operators.uploadReselect") }}
+            </el-button>
+          </div>
+          <div class="flex items-center gap-2">
+            <el-button :disabled="uploadCommitting" @click="uploadDialogVisible = false">
+              {{ t("aegis.common.cancel") }}
+            </el-button>
+            <el-button
+              v-if="uploadPreview && !uploadBatchResult"
+              type="primary"
+              :loading="uploadCommitting"
+              :disabled="uploadSelectedKeys.length === 0"
+              @click="confirmBatchImport"
+            >
+              {{ t("aegis.operators.uploadConfirmImport", { count: uploadSelectedKeys.length }) }}
+            </el-button>
+          </div>
+        </div>
+      </template>
     </el-dialog>
 
     <!-- Deploy to Nodes Drawer -->

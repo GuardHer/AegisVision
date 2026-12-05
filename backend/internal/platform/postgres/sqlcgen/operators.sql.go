@@ -223,6 +223,48 @@ func (q *Queries) GetOperatorVersionByID(ctx context.Context, id uuid.UUID) (Ope
 	return i, err
 }
 
+const getOperatorVersionByUniqueKey = `-- name: GetOperatorVersionByUniqueKey :one
+SELECT id, operator_id, version, arch, accelerator, runtime_api_version, artifact_object_key, artifact_sha256, artifact_size_bytes, manifest_json, params_schema, default_params, base_vram_mb, per_stream_vram_mb, status, created_at, updated_at FROM operator_versions
+WHERE operator_id = $1 AND version = $2 AND arch = $3 AND accelerator = $4
+`
+
+type GetOperatorVersionByUniqueKeyParams struct {
+	OperatorID  uuid.UUID `json:"operator_id"`
+	Version     string    `json:"version"`
+	Arch        string    `json:"arch"`
+	Accelerator string    `json:"accelerator"`
+}
+
+func (q *Queries) GetOperatorVersionByUniqueKey(ctx context.Context, arg GetOperatorVersionByUniqueKeyParams) (OperatorVersion, error) {
+	row := q.db.QueryRow(ctx, getOperatorVersionByUniqueKey,
+		arg.OperatorID,
+		arg.Version,
+		arg.Arch,
+		arg.Accelerator,
+	)
+	var i OperatorVersion
+	err := row.Scan(
+		&i.ID,
+		&i.OperatorID,
+		&i.Version,
+		&i.Arch,
+		&i.Accelerator,
+		&i.RuntimeApiVersion,
+		&i.ArtifactObjectKey,
+		&i.ArtifactSha256,
+		&i.ArtifactSizeBytes,
+		&i.ManifestJson,
+		&i.ParamsSchema,
+		&i.DefaultParams,
+		&i.BaseVramMb,
+		&i.PerStreamVramMb,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const listActiveOperatorVersionsByKey = `-- name: ListActiveOperatorVersionsByKey :many
 SELECT ov.id, ov.operator_id, ov.version, ov.arch, ov.accelerator, ov.runtime_api_version, ov.artifact_object_key, ov.artifact_sha256, ov.artifact_size_bytes, ov.manifest_json, ov.params_schema, ov.default_params, ov.base_vram_mb, ov.per_stream_vram_mb, ov.status, ov.created_at, ov.updated_at
 FROM operator_versions ov
@@ -545,6 +587,74 @@ type UpdateOperatorVersionParams struct {
 
 func (q *Queries) UpdateOperatorVersion(ctx context.Context, arg UpdateOperatorVersionParams) (OperatorVersion, error) {
 	row := q.db.QueryRow(ctx, updateOperatorVersion, arg.ID, arg.Status, arg.DefaultParams)
+	var i OperatorVersion
+	err := row.Scan(
+		&i.ID,
+		&i.OperatorID,
+		&i.Version,
+		&i.Arch,
+		&i.Accelerator,
+		&i.RuntimeApiVersion,
+		&i.ArtifactObjectKey,
+		&i.ArtifactSha256,
+		&i.ArtifactSizeBytes,
+		&i.ManifestJson,
+		&i.ParamsSchema,
+		&i.DefaultParams,
+		&i.BaseVramMb,
+		&i.PerStreamVramMb,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const updateOperatorVersionArtifact = `-- name: UpdateOperatorVersionArtifact :one
+UPDATE operator_versions
+SET runtime_api_version = $2,
+    artifact_object_key = $3,
+    artifact_sha256 = $4,
+    artifact_size_bytes = $5,
+    manifest_json = $6,
+    params_schema = $7,
+    default_params = $8,
+    base_vram_mb = $9,
+    per_stream_vram_mb = $10,
+    status = $11,
+    updated_at = NOW()
+WHERE id = $1
+RETURNING id, operator_id, version, arch, accelerator, runtime_api_version, artifact_object_key, artifact_sha256, artifact_size_bytes, manifest_json, params_schema, default_params, base_vram_mb, per_stream_vram_mb, status, created_at, updated_at
+`
+
+type UpdateOperatorVersionArtifactParams struct {
+	ID                uuid.UUID       `json:"id"`
+	RuntimeApiVersion string          `json:"runtime_api_version"`
+	ArtifactObjectKey string          `json:"artifact_object_key"`
+	ArtifactSha256    string          `json:"artifact_sha256"`
+	ArtifactSizeBytes int64           `json:"artifact_size_bytes"`
+	ManifestJson      json.RawMessage `json:"manifest_json"`
+	ParamsSchema      json.RawMessage `json:"params_schema"`
+	DefaultParams     json.RawMessage `json:"default_params"`
+	BaseVramMb        int32           `json:"base_vram_mb"`
+	PerStreamVramMb   int32           `json:"per_stream_vram_mb"`
+	Status            string          `json:"status"`
+}
+
+func (q *Queries) UpdateOperatorVersionArtifact(ctx context.Context, arg UpdateOperatorVersionArtifactParams) (OperatorVersion, error) {
+	row := q.db.QueryRow(ctx, updateOperatorVersionArtifact,
+		arg.ID,
+		arg.RuntimeApiVersion,
+		arg.ArtifactObjectKey,
+		arg.ArtifactSha256,
+		arg.ArtifactSizeBytes,
+		arg.ManifestJson,
+		arg.ParamsSchema,
+		arg.DefaultParams,
+		arg.BaseVramMb,
+		arg.PerStreamVramMb,
+		arg.Status,
+	)
 	var i OperatorVersion
 	err := row.Scan(
 		&i.ID,

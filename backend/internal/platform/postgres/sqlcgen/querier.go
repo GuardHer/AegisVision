@@ -91,6 +91,7 @@ type Querier interface {
 	GetOperatorByID(ctx context.Context, id uuid.UUID) (Operator, error)
 	GetOperatorByKey(ctx context.Context, operatorKey string) (Operator, error)
 	GetOperatorVersionByID(ctx context.Context, id uuid.UUID) (OperatorVersion, error)
+	GetOperatorVersionByUniqueKey(ctx context.Context, arg GetOperatorVersionByUniqueKeyParams) (OperatorVersion, error)
 	GetRefreshTokenByHash(ctx context.Context, tokenHash string) (RefreshToken, error)
 	GetSystemSettingByKey(ctx context.Context, key string) (SystemSetting, error)
 	GetTopZonesByAlarms(ctx context.Context, arg GetTopZonesByAlarmsParams) ([]GetTopZonesByAlarmsRow, error)
@@ -166,6 +167,7 @@ type Querier interface {
 	UpdateNodeOperatorActualState(ctx context.Context, arg UpdateNodeOperatorActualStateParams) error
 	UpdateOperator(ctx context.Context, arg UpdateOperatorParams) (Operator, error)
 	UpdateOperatorVersion(ctx context.Context, arg UpdateOperatorVersionParams) (OperatorVersion, error)
+	UpdateOperatorVersionArtifact(ctx context.Context, arg UpdateOperatorVersionArtifactParams) (OperatorVersion, error)
 	UpdateUser(ctx context.Context, arg UpdateUserParams) (User, error)
 	UpdateUserAllZonesAccess(ctx context.Context, arg UpdateUserAllZonesAccessParams) error
 	UpdateUserLastLogin(ctx context.Context, id uuid.UUID) error

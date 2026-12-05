@@ -644,6 +644,61 @@ export const listOperatorVersions = (operatorId: string) =>
   );
 export const listAllOperatorVersions = () =>
   http.request<ApiEnvelope<OperatorVersionItem[]>>("get", "/api/v1/operator-versions");
+export interface OperatorUploadPreviewItem {
+  package_key: string;
+  source_filename: string;
+  operator_key: string;
+  operator_name: string;
+  version: string;
+  role: OperatorRole;
+  category: string;
+  arch: string;
+  accelerator: string;
+  base_vram_mb: number;
+  per_stream_vram_mb: number;
+  size_bytes: number;
+  sha256: string;
+  status: "new" | "exists_same" | "conflict_unused" | "conflict_in_use" | "invalid";
+  can_overwrite: boolean;
+  existing_version_id?: string;
+  reason?: string;
+  params_schema?: ParamSpec[];
+  default_params?: Record<string, any>;
+}
+
+export interface OperatorUploadPreviewResponse {
+  total: number;
+  new_count: number;
+  exists_same_count: number;
+  conflict_unused_count: number;
+  conflict_in_use_count: number;
+  invalid_count: number;
+  items: OperatorUploadPreviewItem[];
+}
+
+export interface OperatorBatchUploadResultItem {
+  package_key: string;
+  source_filename: string;
+  operator_key: string;
+  operator_name: string;
+  version: string;
+  role: OperatorRole;
+  arch: string;
+  accelerator: string;
+  action: "created" | "overwritten" | "skipped_same" | "failed";
+  reason?: string;
+  operator?: OperatorItem;
+  version_record?: OperatorVersionItem;
+}
+
+export interface OperatorBatchUploadResponse {
+  total: number;
+  imported_count: number;
+  skipped_count: number;
+  failed_count: number;
+  items: OperatorBatchUploadResultItem[];
+}
+
 export const uploadOperatorPackage = (file: File) => {
   const fd = new FormData();
   fd.append("file", file);
@@ -654,6 +709,47 @@ export const uploadOperatorPackage = (file: File) => {
     headers: { "Content-Type": "multipart/form-data" },
     timeout: 180000
   });
+};
+
+export const previewOperatorPackages = (files: File[]) => {
+  const fd = new FormData();
+  for (const f of files) {
+    fd.append("files", f);
+  }
+  return http.request<ApiEnvelope<OperatorUploadPreviewResponse>>(
+    "post",
+    "/api/v1/operators/upload/preview",
+    {
+      data: fd,
+      headers: { "Content-Type": "multipart/form-data" },
+      timeout: 300000
+    }
+  );
+};
+
+export const uploadOperatorPackagesBatch = (
+  files: File[],
+  options: { selectedKeys?: string[]; overwriteUnused?: boolean } = {}
+) => {
+  const fd = new FormData();
+  for (const f of files) {
+    fd.append("files", f);
+  }
+  if (options.selectedKeys) {
+    fd.append("selected_keys", JSON.stringify(options.selectedKeys));
+  }
+  if (options.overwriteUnused) {
+    fd.append("overwrite_unused", "true");
+  }
+  return http.request<ApiEnvelope<OperatorBatchUploadResponse>>(
+    "post",
+    "/api/v1/operators/upload/batch",
+    {
+      data: fd,
+      headers: { "Content-Type": "multipart/form-data" },
+      timeout: 600000
+    }
+  );
 };
 export const updateOperatorVersion = (
   versionId: string,

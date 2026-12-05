@@ -635,9 +635,30 @@ aegis:
     noParams: 该算子无可调参数
     advancedParams: 高级参数
     uploadPackage: 上传算子包 (.aegisop.tar.gz / .zip)
-    uploadTitle: 上传并注册标准算子包
-    uploadHint: 拖拽 .aegisop.tar.gz 或 .zip 到此处，或点击选择文件。平台将自动校验根目录 operator.yaml、提取参数表单定义并存入对象存储。
+    uploadTitle: 上传并注册标准算子包（支持批量 / 合包）
+    uploadHint: 支持一次拖拽或选择多个单算子包（.zip / .aegisop.tar.gz），或直接上传 Jenkins 生成的算子合包（aegis-operators-bundle-*.zip）。上传后将先解析校验并展示导入清单供确认。
     uploadSuccess: 算子包上传并注册成功
+    uploadPreviewLoading: 正在解析算子包并检查版本冲突...
+    uploadChecklistTitle: 待导入算子清单确认
+    uploadSummary: 共解析 {total} 个算子：新增 {newCount}，相同跳过 {sameCount}，冲突 {conflictCount}，校验失败 {invalidCount}
+    uploadOverwriteUnused: 覆盖未使用的同版本（仅当该版本未被任何摄像头规则或在线算力节点使用时生效）
+    uploadConfirmImport: 确认导入 ({count})
+    uploadReselect: 重新选择文件
+    uploadBatchResultTitle: 批量导入结果
+    uploadBatchSummary: 本次导入完成：成功 {imported}，跳过 {skipped}，失败 {failed}
+    uploadStatusNew: 新增导入
+    uploadStatusSame: 已存在（跳过）
+    uploadStatusConflictUnused: 版本冲突（未使用）
+    uploadStatusConflictInUse: 版本冲突（使用中）
+    uploadStatusInvalid: 校验失败
+    uploadActionCreated: 已导入
+    uploadActionOverwritten: 已覆盖
+    uploadActionSkipped: 已跳过
+    uploadActionFailed: 失败
+    uploadColSource: 来源文件
+    uploadColSize: 大小
+    uploadColStatus: 检查状态
+    uploadColReason: 说明
     deployToNodes: 一键部署到节点
     rolloutToCameras: 一键升级摄像头
     rolloutDialogTitle: 算子版本升级预检与灰度切流

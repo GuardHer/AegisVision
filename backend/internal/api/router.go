@@ -174,6 +174,8 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 	authed.GET("/operators/:id/versions", allRoles, opsH.ListVersions)
 	authed.GET("/operator-versions", allRoles, opsH.ListAllVersions)
 	authed.POST("/operators/upload", adminOnly, opsH.UploadPackage)
+	authed.POST("/operators/upload/preview", adminOnly, opsH.PreviewUploadPackages)
+	authed.POST("/operators/upload/batch", adminOnly, opsH.BatchUploadPackages)
 	authed.PATCH("/operator-versions/:version_id", adminOnly, opsH.UpdateVersion)
 	authed.DELETE("/operator-versions/:version_id", adminOnly, opsH.DeleteVersion)
 	authed.GET("/operator-versions/:version_id/rollout-preview", adminOnly, opsH.RolloutPreview)
