@@ -285,7 +285,7 @@ DOCKER_REGISTRY_MIRROR="${DOCKER_REGISTRY_MIRROR}" \
 set -euo pipefail
 rm -rf dist-installer
 mkdir -p dist-installer
-set -- --version "${APP_VERSION}" --out-dir dist-installer --bin-dir dist-bin
+set -- --version "${APP_VERSION}" --out-dir dist-installer --bin-dir dist-bin --web-dist-dir web/dist
 if [ -f "dist-infra/aegisvision-infra-offline.tar.gz" ]; then
   set -- "$@" --infra-bundle "dist-infra/aegisvision-infra-offline.tar.gz"
 fi

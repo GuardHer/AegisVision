@@ -72,7 +72,11 @@ for img in "${INFRA_IMAGES[@]}"; do
 done
 
 echo "=== [2/3] Exporting infra-images.tar.gz ==="
-docker save "${INFRA_IMAGES[@]}" | gzip -c > "${WORK_DIR}/infra-images.tar.gz"
+if command -v pigz >/dev/null 2>&1; then
+  docker save "${INFRA_IMAGES[@]}" | pigz -c > "${WORK_DIR}/infra-images.tar.gz"
+else
+  docker save "${INFRA_IMAGES[@]}" | gzip -c > "${WORK_DIR}/infra-images.tar.gz"
+fi
 
 echo "=== [3/3] Generating manifest & final archive ==="
 INFRA_SHA="$(sha256sum "${WORK_DIR}/infra-images.tar.gz" | awk '{print $1}')"

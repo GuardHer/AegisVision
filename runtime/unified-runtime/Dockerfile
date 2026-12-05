@@ -5,14 +5,12 @@ ARG DOCKER_REGISTRY_MIRROR=
 ARG BASE_IMAGE=${DOCKER_REGISTRY_MIRROR}python:3.11-slim
 FROM ${BASE_IMAGE}
 
-ARG AEGIS_VERSION=0.1.0
 ARG APT_MIRROR=mirrors.tuna.tsinghua.edu.cn
 ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_INDEX_URL=${PIP_INDEX_URL} \
-    AEGIS_RUNTIME_VERSION=${AEGIS_VERSION} \
     AEGIS_RUNTIME_ADDR=0.0.0.0:50051 \
     AEGIS_RUNTIME_DEVICE=cpu \
     AEGIS_RUNTIME_WORK_DIR=/var/lib/aegis/runtime-work
@@ -35,6 +33,11 @@ RUN pip install --upgrade pip && pip install -r requirements-base.txt
 
 COPY aegis_runtime ./aegis_runtime
 RUN pip install --no-deps .
+
+ARG AEGIS_VERSION=0.1.0
+ENV AEGIS_RUNTIME_VERSION=${AEGIS_VERSION}
+LABEL org.opencontainers.image.title="AegisVision Unified Operator Runtime (CPU)" \
+      org.opencontainers.image.version="${AEGIS_VERSION}"
 
 EXPOSE 50051
 

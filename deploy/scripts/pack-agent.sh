@@ -86,17 +86,50 @@ WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "${WORK_DIR}"' EXIT
 
 echo "=== [1/3] Building ${AGENT_TAG} (commit=${GIT_COMMIT}) ==="
-ensure_image "golang:1.26-alpine"
 ensure_image "alpine:3.23"
-docker build \
-  -f "${REPO_ROOT}/deploy/agent/Dockerfile.agent" \
-  --build-arg "AEGIS_VERSION=${VERSION}" \
-  --build-arg "GIT_COMMIT=${GIT_COMMIT}" \
-  --build-arg "BUILD_TIME=${BUILD_TIME}" \
-  --build-arg "GOPROXY=${GOPROXY_VAL}" \
-  --build-arg "ALPINE_MIRROR=${ALPINE_MIRROR_VAL}" \
-  -t "${AGENT_TAG}" \
-  "${REPO_ROOT}"
+if [[ -n "${BIN_DIR}" && -x "${BIN_DIR}/aegis-agent" ]]; then
+  echo "  -> Packaging pre-built binary for ${AGENT_TAG} (fast path)"
+  AGENT_CTX="${WORK_DIR}/ctx-agent"
+  mkdir -p "${AGENT_CTX}"
+  cp -f "${BIN_DIR}/aegis-agent" "${AGENT_CTX}/aegis-agent"
+  chmod 0755 "${AGENT_CTX}/aegis-agent"
+  cat > "${AGENT_CTX}/Dockerfile" <<'EOF'
+ARG DOCKER_REGISTRY_MIRROR=
+FROM ${DOCKER_REGISTRY_MIRROR}alpine:3.23 AS runtime
+ARG ALPINE_MIRROR=mirrors.aliyun.com
+RUN if [ -n "${ALPINE_MIRROR}" ]; then sed -i "s|dl-cdn.alpinelinux.org|${ALPINE_MIRROR}|g" /etc/apk/repositories; fi && \
+    apk add --no-cache ca-certificates tzdata && \
+    adduser -D -u 10001 aegis && \
+    mkdir -p /data /var/lib/aegis/operators && \
+    chown -R aegis:aegis /data /var/lib/aegis
+ARG AEGIS_VERSION=0.1.0
+LABEL org.opencontainers.image.title="AegisVision Compute Agent" \
+      org.opencontainers.image.version="${AEGIS_VERSION}"
+WORKDIR /app
+COPY aegis-agent /app/aegis-agent
+USER aegis
+VOLUME ["/data", "/var/lib/aegis/operators"]
+ENTRYPOINT ["/app/aegis-agent"]
+CMD ["-config", "/etc/aegis/agent.yaml"]
+EOF
+  docker build \
+    --build-arg "ALPINE_MIRROR=${ALPINE_MIRROR_VAL}" \
+    --build-arg "AEGIS_VERSION=${VERSION}" \
+    -t "${AGENT_TAG}" \
+    "${AGENT_CTX}"
+  rm -rf "${AGENT_CTX}"
+else
+  ensure_image "golang:1.26-alpine"
+  docker build \
+    -f "${REPO_ROOT}/deploy/agent/Dockerfile.agent" \
+    --build-arg "AEGIS_VERSION=${VERSION}" \
+    --build-arg "GIT_COMMIT=${GIT_COMMIT}" \
+    --build-arg "BUILD_TIME=${BUILD_TIME}" \
+    --build-arg "GOPROXY=${GOPROXY_VAL}" \
+    --build-arg "ALPINE_MIRROR=${ALPINE_MIRROR_VAL}" \
+    -t "${AGENT_TAG}" \
+    "${REPO_ROOT}"
+fi
 
 echo "=== [2/3] Building ${RUNTIME_TAG} (${VARIANT}) ==="
 if [[ "${VARIANT}" == "gpu" ]]; then
@@ -114,7 +147,11 @@ docker build \
 
 echo "=== [3/3] Exporting agent-images.tar.gz, installer scripts & manifest ==="
 ensure_image "${VECTOR_AGENT_IMAGE}"
-docker save "${AGENT_TAG}" "${RUNTIME_TAG}" "${VECTOR_AGENT_IMAGE}" | gzip -c > "${WORK_DIR}/agent-images.tar.gz"
+if command -v pigz >/dev/null 2>&1; then
+  docker save "${AGENT_TAG}" "${RUNTIME_TAG}" "${VECTOR_AGENT_IMAGE}" | pigz -c > "${WORK_DIR}/agent-images.tar.gz"
+else
+  docker save "${AGENT_TAG}" "${RUNTIME_TAG}" "${VECTOR_AGENT_IMAGE}" | gzip -c > "${WORK_DIR}/agent-images.tar.gz"
+fi
 IMG_SHA="$(sha256sum "${WORK_DIR}/agent-images.tar.gz" | awk '{print $1}')"
 
 # Embed first-time compute-node installer assets alongside root manifest.json & agent-images.tar.gz

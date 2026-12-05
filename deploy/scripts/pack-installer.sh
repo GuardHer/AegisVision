@@ -20,6 +20,7 @@ OUT_DIR="${REPO_ROOT}/dist-installer"
 INFRA_BUNDLE=""
 UPGRADE_BUNDLE=""
 BIN_DIR=""
+WEB_DIST_DIR=""
 GOPROXY_VAL="${GOPROXY:-https://goproxy.cn,direct}"
 NPM_REGISTRY_VAL="${NPM_REGISTRY:-https://registry.npmmirror.com}"
 ALPINE_MIRROR_VAL="${ALPINE_MIRROR:-mirrors.aliyun.com}"
@@ -35,6 +36,7 @@ while [[ $# -gt 0 ]]; do
     --infra-bundle) INFRA_BUNDLE="$2"; shift 2 ;;
     --upgrade-bundle) UPGRADE_BUNDLE="$2"; shift 2 ;;
     --bin-dir) BIN_DIR="$2"; shift 2 ;;
+    --web-dist-dir) WEB_DIST_DIR="$2"; shift 2 ;;
     *) echo "Unknown argument: $1" >&2; exit 1 ;;
   esac
 done
@@ -113,7 +115,7 @@ trap 'rm -rf "${WORK_DIR}"' EXIT
 
 PKG_NAME="aegisvision-${VERSION}-platform-installer"
 STAGE="${WORK_DIR}/${PKG_NAME}"
-mkdir -p "${STAGE}/bin" "${STAGE}/bundles" "${STAGE}/deploy/swarm" "${STAGE}/deploy/nginx" "${STAGE}/deploy/mediamtx" "${STAGE}/deploy/ha/keepalived" "${STAGE}/deploy/scripts"
+mkdir -p "${STAGE}/bin" "${STAGE}/bundles" "${STAGE}/deploy/swarm" "${STAGE}/deploy/nginx" "${STAGE}/deploy/mediamtx" "${STAGE}/deploy/vector" "${STAGE}/deploy/ha/keepalived" "${STAGE}/deploy/scripts"
 
 echo "=== [1/5] Building static Linux host binaries (aegisctl, aegis-updater) ==="
 build_host_binaries "${STAGE}/bin"
@@ -132,11 +134,15 @@ tar -xzf "${INFRA_BUNDLE}" -C "${STAGE}/bundles" infra-images.tar.gz
 echo "=== [3/5] Preparing application upgrade bundle (v${VERSION}) ==="
 if [[ -z "${UPGRADE_BUNDLE}" || ! -f "${UPGRADE_BUNDLE}" ]]; then
   UPG_TMP_DIR="${WORK_DIR}/upg-build"
+  UPG_EXTRA_ARGS=(--bin-dir "${BIN_DIR:-${STAGE}/bin}")
+  if [[ -n "${WEB_DIST_DIR}" ]]; then
+    UPG_EXTRA_ARGS+=(--web-dist-dir "${WEB_DIST_DIR}")
+  fi
   GOPROXY="${GOPROXY_VAL}" \
   NPM_REGISTRY="${NPM_REGISTRY_VAL}" \
   ALPINE_MIRROR="${ALPINE_MIRROR_VAL}" \
   DOCKER_REGISTRY_MIRROR="${DOCKER_REGISTRY_MIRROR_VAL%/}" \
-    "${SCRIPT_DIR}/pack-upgrade.sh" --version "${VERSION}" --out-dir "${UPG_TMP_DIR}" --bin-dir "${STAGE}/bin"
+    "${SCRIPT_DIR}/pack-upgrade.sh" --version "${VERSION}" --out-dir "${UPG_TMP_DIR}" "${UPG_EXTRA_ARGS[@]}"
   UPGRADE_BUNDLE="${UPG_TMP_DIR}/aegisvision-${VERSION}-upgrade.tar.gz"
 else
   echo "  -> Reusing existing upgrade bundle: ${UPGRADE_BUNDLE}"
@@ -151,6 +157,9 @@ cp -f "${REPO_ROOT}/deploy/swarm/stack.ha.yml" "${STAGE}/deploy/swarm/"
 cp -f "${REPO_ROOT}/deploy/swarm/.env.example" "${STAGE}/deploy/swarm/"
 cp -f "${REPO_ROOT}/deploy/nginx/nginx.conf" "${STAGE}/deploy/nginx/"
 cp -f "${REPO_ROOT}/deploy/mediamtx/mediamtx.yml" "${STAGE}/deploy/mediamtx/"
+if [[ -f "${REPO_ROOT}/deploy/vector/vector-platform.yaml" ]]; then
+  cp -f "${REPO_ROOT}/deploy/vector/vector-platform.yaml" "${STAGE}/deploy/vector/"
+fi
 cp -f "${REPO_ROOT}/deploy/ha/keepalived/"* "${STAGE}/deploy/ha/keepalived/"
 cp -f "${REPO_ROOT}/deploy/scripts/upgrade.sh" "${STAGE}/deploy/scripts/"
 cp -f "${REPO_ROOT}/deploy/scripts/install-updater.sh" "${STAGE}/deploy/scripts/"
