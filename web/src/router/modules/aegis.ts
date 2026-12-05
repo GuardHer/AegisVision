@@ -2,11 +2,12 @@ import { $t } from "@/plugins/i18n";
 const Layout = () => import("@/layout/index.vue");
 
 /**
- * AegisVision 企业控制台 4 大业务域分组导航（首页「运营态势总览」见 home.ts rank: 0）：
- * 1. 监控与告警 (/ops)       — 实时值班中心、告警处置台、统计分析报表
- * 2. 点位与布防 (/assets)    — 厂区点位管理（含点位智能配置）、布防排班模板
- * 3. 算法与算力 (/ai)        — 算法仓库、误报样本集、算力集群与任务
- * 4. 系统治理 (/system)      — 联动通知通道、用户与车间权限、操作审计日志、系统配置与健康
+ * AegisVision 企业控制台 5 大业务域分组导航（首页「运营态势总览」见 home.ts rank: 0）：
+ * 1. 监控与告警 (/ops)          — 实时值班中心、告警处置台、统计分析报表
+ * 2. 点位与布防 (/assets)       — 厂区点位管理（含点位智能配置）、布防排班模板
+ * 3. 算法与算力 (/ai)           — 算子与行为模板、误报样本集、算力集群与任务
+ * 4. 系统治理 (/system)         — 联动通知通道、用户与车间权限、操作审计日志、系统配置与健康
+ * 5. 平台运维 (/platform-ops)   — 服务器运维监控、系统在线升级
  *
  * 所有子路由保留原有绝对路径，确保页面内跳转与书签 100% 兼容。
  */
@@ -199,7 +200,19 @@ export default [
           roles: ["admin"],
           showParent: true
         }
-      },
+      }
+    ]
+  },
+  {
+    path: "/platform-ops",
+    component: Layout,
+    redirect: "/system-ops/index",
+    meta: {
+      icon: "ep/tools",
+      title: $t("menus.aegisGroupPlatformOps"),
+      rank: 5
+    },
+    children: [
       {
         path: "/system-ops/index",
         name: "AegisSystemOps",

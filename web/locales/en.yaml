@@ -77,6 +77,7 @@ menus:
   aegisGroupAssets: Assets & Arming
   aegisGroupAI: AI & Compute
   aegisGroupSystem: System Governance
+  aegisGroupPlatformOps: Platform Ops
   aegisMonitor: Duty Monitor Center
   aegisAlarms: Alarm Console
   aegisAnalytics: Analytics & Reports
