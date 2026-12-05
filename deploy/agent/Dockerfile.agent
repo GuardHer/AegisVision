@@ -4,9 +4,6 @@
 ARG DOCKER_REGISTRY_MIRROR=
 FROM ${DOCKER_REGISTRY_MIRROR}golang:1.26-alpine AS go-builder
 
-ARG AEGIS_VERSION=0.1.0
-ARG GIT_COMMIT=dev
-ARG BUILD_TIME=unknown
 ARG GOPROXY=https://goproxy.cn,direct
 ENV GOPROXY=${GOPROXY}
 ENV GOTOOLCHAIN=local
@@ -17,22 +14,26 @@ COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 
 COPY backend/ ./
+
+ARG AEGIS_VERSION=0.1.0
+ARG GIT_COMMIT=dev
+ARG BUILD_TIME=unknown
 RUN go build -trimpath \
     -ldflags="-s -w -X aegisvision/backend/internal/version.Version=${AEGIS_VERSION} -X aegisvision/backend/internal/version.GitCommit=${GIT_COMMIT} -X aegisvision/backend/internal/version.BuildTime=${BUILD_TIME}" \
     -o /out/aegis-agent ./cmd/aegis-agent
 
 FROM ${DOCKER_REGISTRY_MIRROR}alpine:3.23 AS runtime
 
-ARG AEGIS_VERSION=0.1.0
 ARG ALPINE_MIRROR=mirrors.aliyun.com
-LABEL org.opencontainers.image.title="AegisVision Compute Agent" \
-      org.opencontainers.image.version="${AEGIS_VERSION}"
-
 RUN if [ -n "${ALPINE_MIRROR}" ]; then sed -i "s|dl-cdn.alpinelinux.org|${ALPINE_MIRROR}|g" /etc/apk/repositories; fi && \
     apk add --no-cache ca-certificates tzdata && \
     adduser -D -u 10001 aegis && \
     mkdir -p /data /var/lib/aegis/operators && \
     chown -R aegis:aegis /data /var/lib/aegis
+
+ARG AEGIS_VERSION=0.1.0
+LABEL org.opencontainers.image.title="AegisVision Compute Agent" \
+      org.opencontainers.image.version="${AEGIS_VERSION}"
 
 WORKDIR /app
 COPY --from=go-builder /out/aegis-agent /app/aegis-agent

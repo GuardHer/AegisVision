@@ -9,6 +9,12 @@ ENV COREPACK_NPM_REGISTRY=${NPM_REGISTRY} \
 
 RUN corepack enable && corepack prepare pnpm@10 --activate
 
+WORKDIR /src/web
+COPY web/package.json web/pnpm-lock.yaml web/.npmrc ./
+RUN pnpm config set registry "${NPM_REGISTRY}" && pnpm install --frozen-lockfile
+
+COPY web/ ./
+
 ARG AEGIS_VERSION=0.1.0
 ARG GIT_COMMIT=dev
 ARG BUILD_TIME=unknown
@@ -16,20 +22,15 @@ ENV VITE_APP_VERSION=${AEGIS_VERSION} \
     VITE_GIT_COMMIT=${GIT_COMMIT} \
     VITE_BUILD_TIME=${BUILD_TIME}
 
-WORKDIR /src/web
-COPY web/package.json web/pnpm-lock.yaml web/.npmrc ./
-RUN pnpm config set registry "${NPM_REGISTRY}" && pnpm install --frozen-lockfile
-
-COPY web/ ./
 RUN pnpm build
 
 FROM ${DOCKER_REGISTRY_MIRROR}nginx:1.30-alpine AS runtime
+COPY deploy/nginx/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=builder /src/web/dist /usr/share/nginx/html
+
 ARG AEGIS_VERSION=0.1.0
 LABEL org.opencontainers.image.title="AegisVision Web Nginx" \
       org.opencontainers.image.version="${AEGIS_VERSION}"
-
-COPY deploy/nginx/nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=builder /src/web/dist /usr/share/nginx/html
 
 EXPOSE 80
 CMD ["nginx", "-g", "daemon off;"]

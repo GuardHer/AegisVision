@@ -20,6 +20,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 VERSION="$(tr -d ' \r\n' < "${REPO_ROOT}/VERSION" 2>/dev/null || echo "0.1.0")"
 OUT_DIR="${REPO_ROOT}/dist-upgrade"
 BIN_DIR=""
+WEB_DIST_DIR=""
 GOPROXY_VAL="${GOPROXY:-https://goproxy.cn,direct}"
 NPM_REGISTRY_VAL="${NPM_REGISTRY:-https://registry.npmmirror.com}"
 ALPINE_MIRROR_VAL="${ALPINE_MIRROR:-mirrors.aliyun.com}"
@@ -58,6 +59,10 @@ while [[ $# -gt 0 ]]; do
       BIN_DIR="$2"
       shift 2
       ;;
+    --web-dist-dir)
+      WEB_DIST_DIR="$2"
+      shift 2
+      ;;
     *)
       echo "Unknown argument: $1" >&2
       exit 1
@@ -74,54 +79,95 @@ trap 'rm -rf "${WORK_DIR}"' EXIT
 mkdir -p "${OUT_DIR}"
 
 echo "=== [1/4] Building 5 Go service images (v${VERSION}, commit=${GIT_COMMIT}) ==="
-ensure_image "golang:1.26-alpine"
 ensure_image "alpine:3.23"
 IMAGE_TAGS=()
 for svc in "${SERVICES[@]}"; do
   TAG="aegisvision/${svc}:${VERSION}"
-  EXTRA_ARGS=()
+  INSTALL_FFMPEG="false"
   if [[ "${svc}" == "aegis-dispatcher" ]]; then
-    EXTRA_ARGS+=(--build-arg INSTALL_FFMPEG=true)
+    INSTALL_FFMPEG="true"
   fi
-  echo "  -> Building ${TAG}"
-  docker build \
-    -f "${REPO_ROOT}/deploy/docker/Dockerfile.go" \
-    --build-arg "SERVICE=${svc}" \
-    --build-arg "AEGIS_VERSION=${VERSION}" \
-    --build-arg "GIT_COMMIT=${GIT_COMMIT}" \
-    --build-arg "BUILD_TIME=${BUILD_TIME}" \
-    --build-arg "GOPROXY=${GOPROXY_VAL}" \
-    --build-arg "ALPINE_MIRROR=${ALPINE_MIRROR_VAL}" \
-    "${EXTRA_ARGS[@]}" \
-    -t "${TAG}" \
-    "${REPO_ROOT}"
+  if [[ -n "${BIN_DIR}" && -x "${BIN_DIR}/${svc}" ]]; then
+    echo "  -> Packaging pre-built binary for ${TAG} (fast path)"
+    SVC_CTX="${WORK_DIR}/ctx-${svc}"
+    mkdir -p "${SVC_CTX}"
+    cp -f "${BIN_DIR}/${svc}" "${SVC_CTX}/service"
+    chmod 0755 "${SVC_CTX}/service"
+    cat > "${SVC_CTX}/Dockerfile" <<'EOF'
+ARG DOCKER_REGISTRY_MIRROR=
+FROM ${DOCKER_REGISTRY_MIRROR}alpine:3.23 AS runtime
+ARG INSTALL_FFMPEG=false
+ARG ALPINE_MIRROR=mirrors.aliyun.com
+RUN if [ -n "${ALPINE_MIRROR}" ]; then sed -i "s|dl-cdn.alpinelinux.org|${ALPINE_MIRROR}|g" /etc/apk/repositories; fi && \
+    apk add --no-cache ca-certificates tzdata && \
+    if [ "${INSTALL_FFMPEG}" = "true" ]; then apk add --no-cache ffmpeg; fi && \
+    adduser -D -u 10001 aegis
+ARG AEGIS_VERSION=0.1.0
+LABEL org.opencontainers.image.title="AegisVision" \
+      org.opencontainers.image.version="${AEGIS_VERSION}"
+WORKDIR /app
+COPY service /app/service
+USER aegis
+ENTRYPOINT ["/app/service"]
+EOF
+    docker build \
+      --build-arg "INSTALL_FFMPEG=${INSTALL_FFMPEG}" \
+      --build-arg "ALPINE_MIRROR=${ALPINE_MIRROR_VAL}" \
+      --build-arg "AEGIS_VERSION=${VERSION}" \
+      -t "${TAG}" \
+      "${SVC_CTX}"
+    rm -rf "${SVC_CTX}"
+  else
+    ensure_image "golang:1.26-alpine"
+    echo "  -> Building ${TAG} from source"
+    docker build \
+      -f "${REPO_ROOT}/deploy/docker/Dockerfile.go" \
+      --build-arg "SERVICE=${svc}" \
+      --build-arg "AEGIS_VERSION=${VERSION}" \
+      --build-arg "GIT_COMMIT=${GIT_COMMIT}" \
+      --build-arg "BUILD_TIME=${BUILD_TIME}" \
+      --build-arg "GOPROXY=${GOPROXY_VAL}" \
+      --build-arg "ALPINE_MIRROR=${ALPINE_MIRROR_VAL}" \
+      --build-arg "INSTALL_FFMPEG=${INSTALL_FFMPEG}" \
+      -t "${TAG}" \
+      "${REPO_ROOT}"
+  fi
   IMAGE_TAGS+=("${TAG}")
 done
 
 echo "=== [2/4] Exporting Go service images to images.tar.gz ==="
-docker save "${IMAGE_TAGS[@]}" | gzip -c > "${WORK_DIR}/images.tar.gz"
+if command -v pigz >/dev/null 2>&1; then
+  docker save "${IMAGE_TAGS[@]}" | pigz -c > "${WORK_DIR}/images.tar.gz"
+else
+  docker save "${IMAGE_TAGS[@]}" | gzip -c > "${WORK_DIR}/images.tar.gz"
+fi
 
-echo "=== [3/4] Building frontend dist/ (v${VERSION}) ==="
-ensure_image "node:22-alpine"
-WEB_BUILDER_TAG="aegisvision/web-builder:${VERSION}"
-docker build \
-  -f "${REPO_ROOT}/deploy/docker/Dockerfile.nginx" \
-  --target builder \
-  --build-arg "AEGIS_VERSION=${VERSION}" \
-  --build-arg "GIT_COMMIT=${GIT_COMMIT}" \
-  --build-arg "BUILD_TIME=${BUILD_TIME}" \
-  --build-arg "NPM_REGISTRY=${NPM_REGISTRY_VAL}" \
-  -t "${WEB_BUILDER_TAG}" \
-  "${REPO_ROOT}"
+echo "=== [3/4] Packaging frontend dist/ (v${VERSION}) ==="
+if [[ -n "${WEB_DIST_DIR}" && -f "${WEB_DIST_DIR}/index.html" ]]; then
+  echo "  -> Reusing pre-built frontend dist from ${WEB_DIST_DIR} (fast path)"
+  tar -czf "${WORK_DIR}/web-dist.tar.gz" -C "${WEB_DIST_DIR}" .
+else
+  ensure_image "node:22-alpine"
+  WEB_BUILDER_TAG="aegisvision/web-builder:${VERSION}"
+  docker build \
+    -f "${REPO_ROOT}/deploy/docker/Dockerfile.nginx" \
+    --target builder \
+    --build-arg "AEGIS_VERSION=${VERSION}" \
+    --build-arg "GIT_COMMIT=${GIT_COMMIT}" \
+    --build-arg "BUILD_TIME=${BUILD_TIME}" \
+    --build-arg "NPM_REGISTRY=${NPM_REGISTRY_VAL}" \
+    -t "${WEB_BUILDER_TAG}" \
+    "${REPO_ROOT}"
 
-CID="$(docker create "${WEB_BUILDER_TAG}")"
-mkdir -p "${WORK_DIR}/web-dist"
-docker cp "${CID}:/src/web/dist/." "${WORK_DIR}/web-dist/"
-docker rm -f "${CID}" >/dev/null
-docker rmi -f "${WEB_BUILDER_TAG}" >/dev/null || true
+  CID="$(docker create "${WEB_BUILDER_TAG}")"
+  mkdir -p "${WORK_DIR}/web-dist"
+  docker cp "${CID}:/src/web/dist/." "${WORK_DIR}/web-dist/"
+  docker rm -f "${CID}" >/dev/null
+  docker rmi -f "${WEB_BUILDER_TAG}" >/dev/null || true
 
-tar -czf "${WORK_DIR}/web-dist.tar.gz" -C "${WORK_DIR}/web-dist" .
-rm -rf "${WORK_DIR}/web-dist"
+  tar -czf "${WORK_DIR}/web-dist.tar.gz" -C "${WORK_DIR}/web-dist" .
+  rm -rf "${WORK_DIR}/web-dist"
+fi
 
 echo "=== [4/4] Generating manifest.json & final upgrade archive ==="
 IMAGES_SHA="$(sha256sum "${WORK_DIR}/images.tar.gz" | awk '{print $1}')"

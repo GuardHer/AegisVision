@@ -10,10 +10,6 @@
 ARG DOCKER_REGISTRY_MIRROR=
 FROM ${DOCKER_REGISTRY_MIRROR}golang:1.26-alpine AS builder
 
-ARG SERVICE=aegis-api
-ARG AEGIS_VERSION=0.1.0
-ARG GIT_COMMIT=dev
-ARG BUILD_TIME=unknown
 ARG GOPROXY=https://goproxy.cn,direct
 ENV GOPROXY=${GOPROXY}
 ENV GOTOOLCHAIN=local
@@ -24,6 +20,11 @@ COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 
 COPY backend/ ./
+
+ARG SERVICE=aegis-api
+ARG AEGIS_VERSION=0.1.0
+ARG GIT_COMMIT=dev
+ARG BUILD_TIME=unknown
 RUN go build -trimpath \
     -ldflags="-s -w -X aegisvision/backend/internal/version.Version=${AEGIS_VERSION} -X aegisvision/backend/internal/version.GitCommit=${GIT_COMMIT} -X aegisvision/backend/internal/version.BuildTime=${BUILD_TIME}" \
     -o /out/service ./cmd/${SERVICE}
@@ -31,15 +32,15 @@ RUN go build -trimpath \
 FROM ${DOCKER_REGISTRY_MIRROR}alpine:3.23 AS runtime
 
 ARG INSTALL_FFMPEG=false
-ARG AEGIS_VERSION=0.1.0
 ARG ALPINE_MIRROR=mirrors.aliyun.com
-LABEL org.opencontainers.image.title="AegisVision" \
-      org.opencontainers.image.version="${AEGIS_VERSION}"
-
 RUN if [ -n "${ALPINE_MIRROR}" ]; then sed -i "s|dl-cdn.alpinelinux.org|${ALPINE_MIRROR}|g" /etc/apk/repositories; fi && \
     apk add --no-cache ca-certificates tzdata && \
     if [ "${INSTALL_FFMPEG}" = "true" ]; then apk add --no-cache ffmpeg; fi && \
     adduser -D -u 10001 aegis
+
+ARG AEGIS_VERSION=0.1.0
+LABEL org.opencontainers.image.title="AegisVision" \
+      org.opencontainers.image.version="${AEGIS_VERSION}"
 
 WORKDIR /app
 COPY --from=builder /out/service /app/service

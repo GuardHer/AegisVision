@@ -134,8 +134,10 @@ for svc in aegis-api aegis-scheduler aegis-ingest aegis-ws aegis-dispatcher aegi
   /tmp/${svc} -version
 done
 mkdir -p ../dist-bin
-cp -f /tmp/aegisctl /tmp/aegis-updater ../dist-bin/
-chmod 0755 ../dist-bin/aegisctl ../dist-bin/aegis-updater
+for svc in aegis-api aegis-scheduler aegis-ingest aegis-ws aegis-dispatcher aegis-agent aegisctl aegis-updater; do
+  cp -f /tmp/${svc} ../dist-bin/${svc}
+done
+chmod 0755 ../dist-bin/*
 EOF
 '''
                     }
@@ -246,7 +248,7 @@ GOPROXY="${GOPROXY_URL}" \
 NPM_REGISTRY="${NPM_REGISTRY_URL}" \
 ALPINE_MIRROR="${ALPINE_MIRROR}" \
 DOCKER_REGISTRY_MIRROR="${DOCKER_REGISTRY_MIRROR}" \
-  ./deploy/scripts/pack-upgrade.sh --version "${APP_VERSION}" --out-dir dist-upgrade --bin-dir dist-bin
+  ./deploy/scripts/pack-upgrade.sh --version "${APP_VERSION}" --out-dir dist-upgrade --bin-dir dist-bin --web-dist-dir web/dist
 (cd dist-upgrade && sha256sum *.tar.gz > SHA256SUMS.txt)
 '''
                 archiveArtifacts artifacts: 'dist-upgrade/aegisvision-*-upgrade.tar.gz,dist-upgrade/SHA256SUMS.txt', fingerprint: true
