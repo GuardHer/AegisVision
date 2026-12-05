@@ -71,180 +71,232 @@ func main() {
 	case "uninstall":
 		err = runUninstall(ctx, runner, os.Args[2:])
 	default:
-		fmt.Fprintf(os.Stderr, "Unknown subcommand: %s\n\n", os.Args[1])
+		fmt.Fprintf(os.Stderr, "未知子命令: %s\n\n", os.Args[1])
 		printUsage()
 		os.Exit(1)
 	}
 
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[ERROR] %v\n", err)
+		fmt.Fprintf(os.Stderr, "[错误] %v\n", err)
 		os.Exit(1)
 	}
 }
 
 func printUsage() {
-	fmt.Print(`aegisctl - AegisVision Offline Installer & Cluster Operations CLI
+	fmt.Print(`aegisctl - AegisVision 离线安装与集群运维命令行工具
 
-Usage:
-  aegisctl <command> [flags] [args]
+用法:
+  aegisctl <命令> [选项] [参数]
 
-Installation & Cluster Lifecycle:
-  init            First-time platform installation (single-node or HA primary)
-  deploy          Apply cluster.yaml (split-infra placement) and deploy stacks
-  join            Join a new platform server as a Swarm HA worker + peer updater
-  join-token      Re-print ready-to-copy HA worker join & compute-node install commands
-  agent-install   First-time offline installation on a compute node (CPU / GPU)
-  upgrade         Zero-downtime platform upgrade from an offline upgrade bundle
-  rollback        Roll back platform services & frontend to the previous version
-  uninstall       Remove AegisVision stacks and host aegis-updater
+安装与集群生命周期管理:
+  init            首次安装平台（支持单机模式 single 或高可用主节点 ha-primary）
+  deploy          按 cluster.yaml 应用基座分机编排并部署业务栈
+  join            将新平台服务器加入已有 Swarm 高可用集群并安装对等 updater
+  join-token      重新打印可直接复制的高可用工作节点加入命令与算力节点安装命令
+  agent-install   算力节点（CPU / GPU）离线首次安装
+  upgrade         基于离线升级包执行平台零中断滚动升级
+  rollback        将平台服务与前端回滚至上一版本
+  uninstall       卸载 AegisVision 集群服务与宿主机 aegis-updater
 
-Day-2 Operations & Troubleshooting:
-  status          Show Swarm nodes, service replicas, and host updater status
-  doctor          Run full preflight / cluster health diagnostics ([OK]/[WARN]/[FAIL])
-  logs            View or follow logs for any service alias (api, ingest, mediamtx, updater...)
-  restart         Zero-downtime rolling restart of a service (or systemd updater)
-  scale           Scale stateless Go services (e.g. api=3 ingest=3) and persist to .env
-  backup          Create a compressed PostgreSQL backup in /opt/aegis/backups/
-  restore         Restore PostgreSQL from a .sql.gz backup file
-  diag            Collect a redacted offline diagnostic .tar.gz bundle for support
+日常运维与故障排查:
+  status          查看 Swarm 节点、服务副本及宿主机 updater 状态
+  doctor          执行集群健康体检与配置自检（输出 [OK]/[WARN]/[FAIL]）
+  logs            按服务简称查看或实时跟踪日志（api、ingest、mediamtx、updater 等）
+  restart         对指定服务（或宿主机 updater）执行零中断滚动重启
+  scale           弹性扩缩容无状态 Go 服务（如 api=3 ingest=3）并自动持久化至 .env
+  backup          在线导出压缩的 PostgreSQL 备份（默认保存至 /opt/aegis/backups/）
+  restore         从 .sql.gz 备份文件恢复 PostgreSQL 数据库
+  diag            一键收集脱敏的离线故障诊断包（.tar.gz），用于问题排查
 
-General:
-  help [command]  Show detailed help and examples for a specific command
-  version         Show aegisctl version and build metadata
+通用命令:
+  help [命令]     查看指定子命令的详细参数与使用示例
+  version         查看 aegisctl 版本与构建信息
 
-Run 'aegisctl help <command>' for detailed flags and examples.
+运行 'aegisctl help <命令>' 查看具体参数说明与示例。
 `)
 }
 
 var subcommandHelp = map[string]string{
-	"init": `aegisctl init - First-time platform installation (single-node or HA primary)
+	"init": `aegisctl init - 首次安装 AegisVision 平台（单机模式或高可用主节点）
 
-Usage:
-  aegisctl init [flags]
+用法:
+  aegisctl init [选项]
 
-Flags:
-  --mode single|ha-primary   Deployment mode (default: single)
-  --config PATH              Declarative cluster.yaml path
-  --advertise-ip IP          Host LAN IP address (for WebRTC & Swarm)
-  --http-port PORT           Nginx HTTP listen port (default: 8088)
-  --registry-port PORT       Internal registry:3 port in HA mode (default: 5000)
-  --install-dir DIR          Installation root (default: /opt/aegis)
-  --bundle-dir DIR           Extracted installer directory (auto-detected)
-  --defer-stacks             Bootstrap Swarm & registry:3 only, wait for workers before deploy
-  --non-interactive          Disable interactive prompts
+选项:
+  --mode single|ha-primary   部署模式（默认: single）
+  --config PATH              声明式集群配置文件 cluster.yaml 路径
+  --advertise-ip IP          本机局域网 IP 地址（用于 WebRTC 与 Swarm 通信）
+  --http-port PORT           Nginx HTTP 监听端口（默认: 8088）
+  --registry-port PORT       高可用模式下内置镜像仓库 registry:3 端口（默认: 5000）
+  --install-dir DIR          平台安装根目录（默认: /opt/aegis）
+  --bundle-dir DIR           安装包解压目录（默认自动探测）
+  --defer-stacks             仅初始化 Swarm 与 registry:3，等待工作节点加入后再执行 deploy
+  --non-interactive          关闭交互式提示（适合自动化脚本）
 
-Examples:
+示例:
   sudo aegisctl init --mode single --advertise-ip 192.168.0.114 --non-interactive
   sudo aegisctl init --mode ha-primary --advertise-ip 192.168.0.114 --defer-stacks --non-interactive
 `,
-	"deploy": `aegisctl deploy - Apply cluster.yaml (including split-infra placement) and deploy stacks
+	"deploy": `aegisctl deploy - 应用 cluster.yaml（含基座分机调度约束）并部署平台服务栈
 
-Usage:
-  aegisctl deploy [--config /opt/aegis/deploy/cluster.yaml] [--upgrade-bundle PATH]
+用法:
+  aegisctl deploy [--config /opt/aegis/deploy/cluster.yaml] [--upgrade-bundle 路径]
 
-Example:
+选项:
+  --config PATH              cluster.yaml 配置文件路径（默认: /opt/aegis/deploy/cluster.yaml）
+  --upgrade-bundle PATH      可选，手动指定离线业务升级包路径
+
+示例:
   sudo aegisctl deploy --config /opt/aegis/deploy/cluster.yaml
 `,
-	"join": `aegisctl join - Join a platform server to an existing Swarm HA cluster
+	"join": `aegisctl join - 将新平台服务器作为工作节点加入已有 Swarm 高可用集群
 
-Usage:
+用法:
   aegisctl join --manager-ip IP --join-token TOKEN --updater-token TOKEN [--registry-port 5000] [--updater-port 18090]
 
-Example:
+选项:
+  --manager-ip IP            主节点（Swarm Manager）局域网 IP
+  --join-token TOKEN         Swarm Worker 加入令牌（由主节点 init 或 join-token 输出）
+  --updater-token TOKEN      集群共享的 AEGIS_UPDATER_TOKEN
+  --registry-port PORT       主节点内置 registry:3 端口（默认: 5000）
+  --updater-port PORT        本机对等 aegis-updater 监听端口（默认: 18090）
+  --bundle-dir DIR           安装包解压目录（默认自动探测）
+
+示例:
   sudo aegisctl join --manager-ip 192.168.0.114 --join-token SWMTKN-... --updater-token <TOKEN>
 `,
-	"join-token": `aegisctl join-token - Print ready-to-copy HA worker join & compute-node install commands
+	"join-token": `aegisctl join-token - 重新打印高可用工作节点加入命令与算力节点安装命令
 
-Usage:
+用法:
   aegisctl join-token [--env /opt/aegis/deploy/swarm/.env]
-`,
-	"agent-install": `aegisctl agent-install - First-time offline installation on a compute node
 
-Usage:
+选项:
+  --env PATH                 指定 .env 配置文件路径（默认自动查找）
+`,
+	"agent-install": `aegisctl agent-install - 算力节点离线首次安装（CPU / GPU）
+
+用法:
   aegisctl agent-install --platform-ip IP --agent-token TOKEN [--node-id ID] [--variant cpu|gpu] [--install-dir /opt/aegis/agent]
 
-Example:
+选项:
+  --platform-ip IP           平台服务器 IP 或 VIP 地址
+  --agent-token TOKEN        平台共享的 AEGIS_AGENT_TOKEN
+  --node-id ID               算力节点唯一标识（默认使用主机名）
+  --variant cpu|gpu          推理运行时版本（默认: cpu）
+  --install-dir DIR          算力节点安装目录（默认: /opt/aegis/agent）
+  --bundle-dir DIR           算力节点安装包解压目录（默认自动探测）
+
+示例:
   sudo aegisctl agent-install --platform-ip 192.168.0.114 --agent-token <TOKEN> --node-id gpu-node-01 --variant gpu
 `,
-	"status": `aegisctl status - Show Swarm nodes, service replicas, and host updater status
+	"status": `aegisctl status - 查看 Swarm 节点、服务副本状态及宿主机 updater 状态
 
-Usage:
+用法:
   aegisctl status
 `,
-	"doctor": `aegisctl doctor - Run cluster health & configuration diagnostics
+	"doctor": `aegisctl doctor - 执行集群健康体检与配置自检
 
-Usage:
+用法:
   aegisctl doctor [--env /opt/aegis/deploy/swarm/.env]
 
-Checks:
-  Docker Engine, Swarm nodes, service convergence, daemon.json, aegis-updater,
-  API /healthz, internal registry:3 /v2/, and peer_updaters reachability.
+选项:
+  --env PATH                 指定 .env 配置文件路径（默认自动查找）
+
+检查项:
+  Docker Engine、Swarm 节点在线状态、服务副本收敛、daemon.json 私有仓库配置、
+  宿主机 aegis-updater、API /healthz、内置 registry:3 /v2/ 以及对等节点 updater 连通性。
 `,
-	"logs": `aegisctl logs - View or follow service logs using short aliases
+	"logs": `aegisctl logs - 使用服务简称查看或实时跟踪日志
 
-Usage:
-  aegisctl logs <service> [--tail 100] [-f]
+用法:
+  aegisctl logs <服务名> [--tail 100] [-f]
 
-Aliases:
+选项:
+  --tail N                   显示末尾日志行数（默认: 100）
+  -f                         实时跟踪日志输出
+
+支持的服务简称:
   api, scheduler, ingest, ws, dispatcher, registry, postgres (pg),
   redis, rabbitmq (mq), minio, mediamtx, nginx, updater
 
-Examples:
+示例:
   aegisctl logs api --tail 200
   aegisctl logs mediamtx -f
   aegisctl logs updater --tail 50
 `,
-	"restart": `aegisctl restart - Zero-downtime rolling restart of a service
+	"restart": `aegisctl restart - 对指定服务执行零中断滚动重启
 
-Usage:
-  aegisctl restart <service>
+用法:
+  aegisctl restart <服务名>
 
-Examples:
+示例:
   sudo aegisctl restart api
   sudo aegisctl restart mediamtx
   sudo aegisctl restart updater
 `,
-	"scale": `aegisctl scale - Horizontally scale stateless Go services and persist to .env
+	"scale": `aegisctl scale - 横向扩缩容无状态 Go 服务并自动持久化至 .env
 
-Usage:
-  aegisctl scale [--env PATH] <service>=<replicas> [<service>=<replicas> ...]
+用法:
+  aegisctl scale [--env PATH] <服务名>=<副本数> [<服务名>=<副本数> ...]
 
-Scalable services: api, scheduler, ingest, ws, dispatcher (1..20 replicas)
+选项:
+  --env PATH                 指定 .env 配置文件路径（默认自动查找）
 
-Example:
+支持扩缩容的服务:
+  api, scheduler, ingest, ws, dispatcher（副本数范围: 1~20）
+
+示例:
   sudo aegisctl scale api=3 ingest=3 ws=3
 `,
-	"backup": `aegisctl backup - Create a compressed PostgreSQL backup (.sql.gz)
+	"backup": `aegisctl backup - 在线创建压缩的 PostgreSQL 数据库备份（.sql.gz）
 
-Usage:
+用法:
   aegisctl backup [--env PATH] [--out /opt/aegis/backups/custom.sql.gz]
-`,
-	"restore": `aegisctl restore - Restore PostgreSQL from a .sql.gz backup file
 
-Usage:
-  aegisctl restore [--yes] [--env PATH] <backup.sql.gz>
+选项:
+  --env PATH                 指定 .env 配置文件路径（默认自动查找）
+  --out PATH                 自定义输出 .sql.gz 备份路径（默认保存至 /opt/aegis/backups/）
 `,
-	"diag": `aegisctl diag - Collect a redacted offline diagnostic tarball for troubleshooting
+	"restore": `aegisctl restore - 从 .sql.gz 备份文件恢复 PostgreSQL 数据库
 
-Usage:
+用法:
+  aegisctl restore [--yes] [--env PATH] <备份文件.sql.gz>
+
+选项:
+  --yes                      跳过确认提示直接恢复
+  --env PATH                 指定 .env 配置文件路径（默认自动查找）
+`,
+	"diag": `aegisctl diag - 一键收集脱敏的离线故障诊断包（.tar.gz）
+
+用法:
   aegisctl diag [--out aegisvision-diag.tar.gz] [--tail 300] [--env PATH]
 
-Note: All PASSWORD/SECRET/TOKEN values in .env are automatically masked as ***REDACTED***.
-`,
-	"upgrade": `aegisctl upgrade - Zero-downtime platform upgrade from an offline upgrade bundle
+选项:
+  --out PATH                 输出诊断包路径（默认: ./aegisvision-diag-YYYYMMDD-HHMMSS.tar.gz）
+  --tail N                   每个服务采集的末尾日志行数（默认: 300）
+  --env PATH                 指定 .env 配置文件路径（默认自动查找）
 
-Usage:
+说明:
+  .env 中所有 PASSWORD / SECRET / TOKEN 敏感字段会自动脱敏为 ***REDACTED***。
+`,
+	"upgrade": `aegisctl upgrade - 使用离线升级包执行平台零中断滚动升级
+
+用法:
   sudo aegisctl upgrade <aegisvision-X.Y.Z-upgrade.tar.gz>
 `,
-	"rollback": `aegisctl rollback - Roll back platform services & frontend to previous version
+	"rollback": `aegisctl rollback - 将平台服务与前端回滚至上一版本
 
-Usage:
+用法:
   sudo aegisctl rollback
 `,
-	"uninstall": `aegisctl uninstall - Remove AegisVision stacks and host aegis-updater
+	"uninstall": `aegisctl uninstall - 卸载 AegisVision 服务栈与宿主机 aegis-updater
 
-Usage:
+用法:
   sudo aegisctl uninstall [--yes] [--purge-data]
+
+选项:
+  --yes                      跳过确认提示直接卸载
+  --purge-data               同时删除持久化 Docker 数据卷（高危，数据不可恢复）
 `,
 }
 
@@ -253,7 +305,7 @@ func printSubcommandHelp(cmd string) {
 		fmt.Print(txt)
 		return
 	}
-	fmt.Fprintf(os.Stderr, "No help topic for %q.\n\n", cmd)
+	fmt.Fprintf(os.Stderr, "未找到命令 %q 的帮助信息。\n\n", cmd)
 	printUsage()
 }
 
