@@ -4,9 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import os
+import platform
 import re
+import shutil
 import stat
+import subprocess
+import sys
 import tarfile
+import tempfile
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -115,9 +120,23 @@ class OperatorManifest:
                     seen.append(lbl)
         return tuple(seen)
 
-    def entrypoint_rel_path(self) -> str:
+    def entrypoint_stem(self) -> str:
         mod_path, _ = self.entrypoint.split(":", 1)
-        return mod_path.replace(".", "/") + ".py"
+        return mod_path.replace(".", "/")
+
+    def entrypoint_rel_path(self) -> str:
+        return self.entrypoint_stem() + ".py"
+
+    def has_entrypoint_file(self, file_set: set[str]) -> bool:
+        stem = self.entrypoint_stem()
+        for exact in (f"{stem}.so", f"{stem}.pyd", f"{stem}.pyc", f"{stem}.py"):
+            if exact in file_set:
+                return True
+        cpython_prefix = f"{stem}.cpython-"
+        return any(
+            f.startswith(cpython_prefix) and (f.endswith(".so") or f.endswith(".pyd"))
+            for f in file_set
+        )
 
 
 def _validate_param_spec(p: ParamSpec) -> None:
@@ -319,14 +338,37 @@ def load_manifest(yaml_path: Path) -> OperatorManifest:
     return parse_manifest_dict(raw)
 
 
+def resolve_entrypoint_file(pkg_dir: Path, entrypoint: str) -> Path | None:
+    """Locate the compiled (.cpython-*.so/.so/.pyd/.pyc) or source (.py) module for an entrypoint."""
+    mod_path, _ = entrypoint.split(":", 1)
+    rel_parts = mod_path.split(".")
+    parent_dir = pkg_dir.joinpath(*rel_parts[:-1]) if len(rel_parts) > 1 else pkg_dir
+    mod_name = rel_parts[-1]
+    if not parent_dir.is_dir():
+        return None
+
+    # Prefer compiled native Cython extensions (.cpython-*.so / .so / .pyd), then .pyc, then .py.
+    cpython_so = sorted(parent_dir.glob(f"{mod_name}.cpython-*.so"))
+    if cpython_so:
+        return cpython_so[0]
+    cpython_pyd = sorted(parent_dir.glob(f"{mod_name}.cpython-*.pyd"))
+    if cpython_pyd:
+        return cpython_pyd[0]
+    for suffix in (".so", ".pyd", ".pyc", ".py"):
+        candidate = parent_dir / f"{mod_name}{suffix}"
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def validate_operator_dir(pkg_dir: Path) -> OperatorManifest:
     if not pkg_dir.is_dir():
         raise ValueError(f"operator directory does not exist: {pkg_dir}")
     manifest = load_manifest(pkg_dir / "operator.yaml")
-    entry_file = pkg_dir / manifest.entrypoint_rel_path()
-    if not entry_file.is_file():
+    entry_file = resolve_entrypoint_file(pkg_dir, manifest.entrypoint)
+    if entry_file is None:
         raise ValueError(
-            f"entrypoint file {manifest.entrypoint_rel_path()!r} not found in {pkg_dir}"
+            f"entrypoint module for {manifest.entrypoint!r} (.so/.pyc/.py) not found in {pkg_dir}"
         )
     return manifest
 
@@ -452,41 +494,142 @@ def validate_archive(
     raw = yaml.safe_load(manifest_bytes.decode("utf-8"))
     manifest = parse_manifest_dict(raw)
 
-    entry_rel = manifest.entrypoint_rel_path()
-    if entry_rel not in file_set:
-        raise ValueError(f"archive missing entrypoint file {entry_rel!r}")
+    if not manifest.has_entrypoint_file(file_set):
+        raise ValueError(
+            f"archive missing entrypoint module for {manifest.entrypoint!r} (expected .so, .pyc, or .py)"
+        )
     return manifest
 
 
-def pack_operator(src_dir: Path, out_file: Path) -> tuple[Path, str]:
+def _detect_target_arch() -> str:
+    machine = platform.machine().lower()
+    if machine in ("x86_64", "amd64"):
+        return "amd64"
+    if machine in ("aarch64", "arm64"):
+        return "arm64"
+    return "any"
+
+
+def compile_operator_to_so(src_dir: Path, stage_dir: Path) -> Path:
+    """Copy an operator directory into stage_dir, compile all business .py files via Cython to .so,
+    remove source .py/.c files, and pin arch in operator.yaml if it was 'any'."""
+    validate_operator_dir(src_dir)
+    if stage_dir.exists():
+        shutil.rmtree(stage_dir)
+
+    def _ignore(directory: str, names: list[str]) -> set[str]:
+        ignored: set[str] = set()
+        for n in names:
+            if n in _EXCLUDED_PACK_DIRS or n.endswith(_EXCLUDED_PACK_SUFFIXES):
+                ignored.add(n)
+        return ignored
+
+    shutil.copytree(src_dir, stage_dir, ignore=_ignore, symlinks=False)
+
+    py_files: list[Path] = []
+    for root, dirs, files in os.walk(stage_dir):
+        dirs[:] = sorted(d for d in dirs if d not in _EXCLUDED_PACK_DIRS)
+        for fname in sorted(files):
+            if not fname.endswith(".py"):
+                continue
+            full = Path(root) / fname
+            if fname == "__init__.py":
+                # Keep empty __init__.py only for subpackages; strip any code if empty/comment-only.
+                continue
+            py_files.append(full)
+
+    if py_files:
+        setup_script = stage_dir / "_aegis_cython_setup.py"
+        rel_sources = [p.relative_to(stage_dir).as_posix() for p in py_files]
+        setup_code = (
+            "from setuptools import setup\n"
+            "from Cython.Build import cythonize\n"
+            f"sources = {rel_sources!r}\n"
+            "setup(\n"
+            "    name='aegis_operator_build',\n"
+            "    ext_modules=cythonize(\n"
+            "        sources,\n"
+            "        compiler_directives={\n"
+            "            'language_level': '3',\n"
+            "            'always_allow_keywords': True,\n"
+            "            'annotation_typing': False,\n"
+            "        },\n"
+            "        quiet=True,\n"
+            "    ),\n"
+            ")\n"
+        )
+        setup_script.write_text(setup_code, encoding="utf-8")
+        try:
+            proc = subprocess.run(
+                [sys.executable, str(setup_script), "build_ext", "--inplace"],
+                cwd=str(stage_dir),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if proc.returncode != 0:
+                raise RuntimeError(
+                    f"Cython build failed for {src_dir.name}:\n{proc.stdout}\n{proc.stderr}"
+                )
+        finally:
+            setup_script.unlink(missing_ok=True)
+            build_dir = stage_dir / "build"
+            if build_dir.exists():
+                shutil.rmtree(build_dir, ignore_errors=True)
+
+        for py_path in py_files:
+            py_path.unlink(missing_ok=True)
+            py_path.with_suffix(".c").unlink(missing_ok=True)
+
+    # Pin arch in operator.yaml if it was 'any', since compiled .so binaries are arch-specific.
+    yaml_path = stage_dir / "operator.yaml"
+    raw = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
+    if isinstance(raw, dict) and str(raw.get("arch") or "any").strip() == "any":
+        detected = _detect_target_arch()
+        if detected != "any":
+            raw["arch"] = detected
+            yaml_path.write_text(
+                yaml.safe_dump(raw, sort_keys=False, allow_unicode=True),
+                encoding="utf-8",
+            )
+
+    return stage_dir
+
+
+def pack_operator(src_dir: Path, out_file: Path, *, compile_so: bool = False) -> tuple[Path, str]:
     validate_operator_dir(src_dir)
     out_file.parent.mkdir(parents=True, exist_ok=True)
 
-    is_zip = out_file.suffix.lower() == ".zip"
-    if is_zip:
-        with zipfile.ZipFile(out_file, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-            for root, dirs, files in os.walk(src_dir):
-                dirs[:] = sorted(d for d in dirs if d not in _EXCLUDED_PACK_DIRS)
-                for fname in sorted(files):
-                    if fname.endswith(_EXCLUDED_PACK_SUFFIXES):
-                        continue
-                    full = Path(root) / fname
-                    if full.is_symlink():
-                        raise ValueError(f"cannot pack symlink: {full}")
-                    arcname = full.relative_to(src_dir).as_posix()
-                    zf.write(full, arcname=arcname)
-    else:
-        with tarfile.open(out_file, "w:gz") as tf:
-            for root, dirs, files in os.walk(src_dir):
-                dirs[:] = sorted(d for d in dirs if d not in _EXCLUDED_PACK_DIRS)
-                for fname in sorted(files):
-                    if fname.endswith(_EXCLUDED_PACK_SUFFIXES):
-                        continue
-                    full = Path(root) / fname
-                    if full.is_symlink():
-                        raise ValueError(f"cannot pack symlink: {full}")
-                    arcname = full.relative_to(src_dir).as_posix()
-                    tf.add(full, arcname=arcname, recursive=False)
+    with tempfile.TemporaryDirectory(prefix="aegis_op_pack_") as tmp:
+        pack_root = src_dir
+        if compile_so:
+            pack_root = compile_operator_to_so(src_dir, Path(tmp) / "stage")
+
+        is_zip = out_file.suffix.lower() == ".zip"
+        if is_zip:
+            with zipfile.ZipFile(out_file, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                for root, dirs, files in os.walk(pack_root):
+                    dirs[:] = sorted(d for d in dirs if d not in _EXCLUDED_PACK_DIRS)
+                    for fname in sorted(files):
+                        if fname.endswith(_EXCLUDED_PACK_SUFFIXES):
+                            continue
+                        full = Path(root) / fname
+                        if full.is_symlink():
+                            raise ValueError(f"cannot pack symlink: {full}")
+                        arcname = full.relative_to(pack_root).as_posix()
+                        zf.write(full, arcname=arcname)
+        else:
+            with tarfile.open(out_file, "w:gz") as tf:
+                for root, dirs, files in os.walk(pack_root):
+                    dirs[:] = sorted(d for d in dirs if d not in _EXCLUDED_PACK_DIRS)
+                    for fname in sorted(files):
+                        if fname.endswith(_EXCLUDED_PACK_SUFFIXES):
+                            continue
+                        full = Path(root) / fname
+                        if full.is_symlink():
+                            raise ValueError(f"cannot pack symlink: {full}")
+                        arcname = full.relative_to(pack_root).as_posix()
+                        tf.add(full, arcname=arcname, recursive=False)
 
     h = hashlib.sha256()
     with out_file.open("rb") as fh:

@@ -13,7 +13,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable
 
-from aegis_runtime.contract.manifest import OperatorManifest, validate_operator_dir
+from aegis_runtime.contract.manifest import (
+    OperatorManifest,
+    resolve_entrypoint_file,
+    validate_operator_dir,
+)
 from aegis_runtime.contract.models import OperatorLoadContext
 from aegis_runtime.contract.operator import BaseAIOperator, BaseLogicOperator
 from aegis_runtime.core.gpu_monitor import sample_used_vram_mb
@@ -77,21 +81,23 @@ class OperatorPool:
                 sys.modules[cur_ns] = sub_pkg
 
         full_mod_name = f"{namespace}.{mod_rel}"
-        py_file = package_dir / (mod_rel.replace(".", "/") + ".py")
+        entry_file = resolve_entrypoint_file(package_dir, entrypoint)
+        if entry_file is None:
+            raise ImportError(f"entrypoint module for {entrypoint!r} not found in {package_dir}")
         spec = importlib.util.spec_from_file_location(
             full_mod_name,
-            py_file,
+            entry_file,
             submodule_search_locations=None,
         )
         if spec is None or spec.loader is None:
-            raise ImportError(f"cannot create import spec for {py_file}")
+            raise ImportError(f"cannot create import spec for {entry_file}")
         module = importlib.util.module_from_spec(spec)
         module.__package__ = full_mod_name.rpartition(".")[0]
         sys.modules[full_mod_name] = module
         spec.loader.exec_module(module)
         cls = getattr(module, cls_name, None)
         if cls is None:
-            raise ImportError(f"entrypoint class {cls_name!r} not found in {py_file}")
+            raise ImportError(f"entrypoint class {cls_name!r} not found in {entry_file}")
         return cls
 
     def load_operator(self, operator_version_id: str, package_dir: Path) -> LoadedOperatorEntry:

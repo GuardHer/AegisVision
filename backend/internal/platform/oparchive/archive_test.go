@@ -112,6 +112,20 @@ func TestValidateOperatorArchive_Valid(t *testing.T) {
 	}
 }
 
+func TestValidateOperatorArchive_CompiledCythonSoOnly(t *testing.T) {
+	raw := buildTarGz(t, []tarEntry{
+		{name: "operator.yaml", body: validManifestYAML},
+		{name: "op.cpython-311-x86_64-linux-gnu.so", body: "\x7fELFcompiled-so-placeholder"},
+	})
+	manifest, _, _, err := ValidateOperatorArchive(bytes.NewReader(raw), 10*1024*1024)
+	if err != nil {
+		t.Fatalf("expected compiled .so archive without .py to pass, got error: %v", err)
+	}
+	if manifest.OperatorKey != "person_det" {
+		t.Fatalf("unexpected operator_key: %s", manifest.OperatorKey)
+	}
+}
+
 func TestValidateOperatorArchive_RejectsPathTraversalAndSymlink(t *testing.T) {
 	cases := []struct {
 		name    string

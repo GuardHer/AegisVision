@@ -1,6 +1,6 @@
 # AegisVision Unified Persistent Operator Runtime (NVIDIA CUDA GPU image)
-# Includes PyTorch (CUDA 12.4), Ultralytics YOLO, ONNX Runtime GPU, OpenCV headless, and aegis_runtime.
-# Suitable for air-gapped NVIDIA GPU compute hosts with nvidia-container-toolkit installed.
+# Multi-stage Cython build: production image contains native .so extensions with zero business .py source.
+# Includes PyTorch (CUDA 12.4), Ultralytics YOLO, ONNX Runtime GPU, OpenCV headless, and compiled aegis_runtime.
 #
 # Usage:
 #   docker build -f runtime/unified-runtime/Dockerfile.gpu \
@@ -10,6 +10,33 @@
 
 ARG DOCKER_REGISTRY_MIRROR=
 ARG BASE_IMAGE=${DOCKER_REGISTRY_MIRROR}pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime
+
+# --- Stage 1: Cython native .so compiler (matched Python ABI with GPU base image) ---
+FROM ${BASE_IMAGE} AS builder
+
+ARG APT_MIRROR=mirrors.tuna.tsinghua.edu.cn
+ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+ENV PIP_NO_CACHE_DIR=1 \
+    PIP_INDEX_URL=${PIP_INDEX_URL}
+
+WORKDIR /build
+
+RUN if [ -n "${APT_MIRROR}" ]; then \
+      for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do \
+        [ -f "$f" ] && sed -i -E "s|archive\.ubuntu\.com|${APT_MIRROR}|g; s|security\.ubuntu\.com|${APT_MIRROR}|g; s|deb\.debian\.org|${APT_MIRROR}|g; s|security\.debian\.org|${APT_MIRROR}|g" "$f"; \
+      done; \
+    fi && \
+    apt-get update && apt-get install -y --no-install-recommends \
+    gcc \
+    libc6-dev \
+    && rm -rf /var/lib/apt/lists/* && \
+    pip install --upgrade pip cython setuptools
+
+COPY aegis_runtime ./aegis_runtime
+COPY scripts/build_cython.py ./scripts/build_cython.py
+RUN python scripts/build_cython.py
+
+# --- Stage 2: Clean GPU runtime image (no gcc, no cython, no .py business source) ---
 FROM ${BASE_IMAGE}
 
 ARG APT_MIRROR=mirrors.tuna.tsinghua.edu.cn
@@ -18,6 +45,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_INDEX_URL=${PIP_INDEX_URL} \
+    PYTHONPATH=/app/unified-runtime \
     YOLO_CONFIG_DIR=/tmp/ultralytics \
     AEGIS_RUNTIME_ADDR=0.0.0.0:50051 \
     AEGIS_RUNTIME_DEVICE=cuda:0 \
@@ -35,14 +63,13 @@ RUN if [ -n "${APT_MIRROR}" ]; then \
     libgl1 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements-base.txt pyproject.toml ./
+COPY requirements-base.txt ./
 RUN pip install --upgrade pip && \
     pip install -r requirements-base.txt && \
     pip install --no-deps ultralytics && \
     pip install opencv-python-headless onnxruntime-gpu scipy tqdm matplotlib pillow psutil py-cpuinfo
 
-COPY aegis_runtime ./aegis_runtime
-RUN pip install --no-deps .
+COPY --from=builder /build/aegis_runtime ./aegis_runtime
 
 ARG AEGIS_VERSION=0.1.0
 ENV AEGIS_RUNTIME_VERSION=${AEGIS_VERSION}

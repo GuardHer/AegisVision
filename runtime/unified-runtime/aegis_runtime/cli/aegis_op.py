@@ -16,6 +16,7 @@ from aegis_runtime.contract.manifest import (
     ALLOWED_ROLES,
     OperatorManifest,
     pack_operator,
+    resolve_entrypoint_file,
     validate_archive,
     validate_operator_dir,
 )
@@ -399,14 +400,15 @@ def _cmd_init(args: argparse.Namespace) -> int:
 
 def _load_entrypoint_class(op_dir: Path, entrypoint: str) -> type[Any]:
     mod_rel, cls_name = entrypoint.split(":", 1)
-    py_path = op_dir / (mod_rel.replace(".", "/") + ".py")
-    if not py_path.is_file():
-        raise FileNotFoundError(f"entrypoint module not found: {py_path}")
+    entry_path = resolve_entrypoint_file(op_dir, entrypoint)
+    if entry_path is None:
+        raise FileNotFoundError(f"entrypoint module for {entrypoint!r} not found in {op_dir}")
 
-    mod_name = f"aegis_cli_run_{op_dir.name}_{time.time_ns()}"
-    spec = importlib.util.spec_from_file_location(mod_name, py_path)
+    # Preserve the terminal module name (e.g. ".op") so Cython PyInit_<mod> symbol lookup succeeds.
+    mod_name = f"aegis_cli_run_{op_dir.name}_{time.time_ns()}.{mod_rel}"
+    spec = importlib.util.spec_from_file_location(mod_name, entry_path)
     if spec is None or spec.loader is None:
-        raise RuntimeError(f"failed to load module spec from {py_path}")
+        raise RuntimeError(f"failed to load module spec from {entry_path}")
     module = importlib.util.module_from_spec(spec)
     sys.modules[mod_name] = module
     sys.path.insert(0, str(op_dir))
@@ -419,7 +421,7 @@ def _load_entrypoint_class(op_dir: Path, entrypoint: str) -> type[Any]:
 
     cls = getattr(module, cls_name, None)
     if cls is None:
-        raise AttributeError(f"entrypoint class {cls_name!r} not found in {py_path}")
+        raise AttributeError(f"entrypoint class {cls_name!r} not found in {entry_path}")
     return cls
 
 

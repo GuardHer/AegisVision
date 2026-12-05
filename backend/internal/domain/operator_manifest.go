@@ -154,6 +154,28 @@ func (m *OperatorManifest) EntrypointRelPath() string {
 	return strings.ReplaceAll(parts[0], ".", "/") + ".py"
 }
 
+// HasEntrypointFile checks whether the archive file set contains a valid Python module
+// matching the manifest entrypoint (compiled Cython .cpython-*.so/.so/.pyd, .pyc, or .py).
+func (m *OperatorManifest) HasEntrypointFile(files map[string]struct{}) bool {
+	parts := strings.SplitN(m.Entrypoint, ":", 2)
+	if len(parts) != 2 || parts[0] == "" {
+		return false
+	}
+	stem := strings.ReplaceAll(parts[0], ".", "/")
+	for _, exact := range []string{stem + ".so", stem + ".pyd", stem + ".pyc", stem + ".py"} {
+		if _, ok := files[exact]; ok {
+			return true
+		}
+	}
+	cpythonPrefix := stem + ".cpython-"
+	for f := range files {
+		if strings.HasPrefix(f, cpythonPrefix) && (strings.HasSuffix(f, ".so") || strings.HasSuffix(f, ".pyd")) {
+			return true
+		}
+	}
+	return false
+}
+
 // SupportedLabels aggregates unique labels declared across output ports.
 func (m *OperatorManifest) SupportedLabels() []string {
 	seen := make(map[string]struct{})

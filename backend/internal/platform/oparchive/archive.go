@@ -105,9 +105,8 @@ func ValidateOperatorArchive(r io.Reader, maxExtractBytes int64) (*domain.Operat
 		return nil, "", 0, fmt.Errorf("invalid operator.yaml: %w", err)
 	}
 
-	entryRel := manifest.EntrypointRelPath()
-	if _, ok := files[entryRel]; !ok {
-		return nil, "", 0, fmt.Errorf("archive missing entrypoint file %q", entryRel)
+	if !manifest.HasEntrypointFile(files) {
+		return nil, "", 0, fmt.Errorf("archive missing entrypoint module for %q (expected .so, .pyc, or .py)", manifest.Entrypoint)
 	}
 
 	return &manifest, hex.EncodeToString(hasher.Sum(nil)), counter.n, nil
