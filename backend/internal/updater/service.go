@@ -61,9 +61,11 @@ type Config struct {
 	UpgradeScript      string
 	AgentUpgradesDir   string
 	AgentUpgradeScript string
+	EnvFile            string
 	PeerUpdaterURLs    []string
 	Logger             *slog.Logger
 	Runner             CommandRunner
+	DockerArgsApplier  func(ctx context.Context, serviceName string, args []string) error
 	JobTimeout         time.Duration
 }
 

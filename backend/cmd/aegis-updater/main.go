@@ -63,6 +63,7 @@ func main() {
 		UpgradeScript:      *upgradeScript,
 		AgentUpgradesDir:   *agentUpgradesDir,
 		AgentUpgradeScript: *agentUpgradeScript,
+		EnvFile:            os.Getenv("AEGIS_ENV_FILE"),
 		PeerUpdaterURLs:    peerURLs,
 		Logger:             log,
 	})

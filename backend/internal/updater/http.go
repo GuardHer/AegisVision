@@ -41,6 +41,8 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("GET /internal/updater/status", s.requireAuth(s.handleStatus))
 	mux.HandleFunc("GET /internal/updater/cluster-status", s.requireAuth(s.handleClusterStatus))
 	mux.HandleFunc("GET /internal/updater/host-metrics", s.requireAuth(s.handleHostMetrics))
+	mux.HandleFunc("GET /internal/updater/log-policy", s.requireAuth(s.handleGetLogPolicy))
+	mux.HandleFunc("PUT /internal/updater/log-policy", s.requireAuth(s.handleUpdateLogPolicy))
 	mux.HandleFunc("POST /internal/updater/upload", s.requireAuth(s.handleUpload))
 	mux.HandleFunc("DELETE /internal/updater/bundles/{filename}", s.requireAuth(s.handleDeleteBundle))
 	mux.HandleFunc("POST /internal/updater/apply", s.requireAuth(s.handleApply))
@@ -79,6 +81,28 @@ func (s *Service) handleClusterStatus(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) handleHostMetrics(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.GetHostMetrics())
+}
+
+func (s *Service) handleGetLogPolicy(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.GetLogPolicy())
+}
+
+func (s *Service) handleUpdateLogPolicy(w http.ResponseWriter, r *http.Request) {
+	var req LogPolicy
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, errorBody{Error: "invalid request body"})
+		return
+	}
+	if err := s.UpdateLogPolicy(r.Context(), req); err != nil {
+		if errors.Is(err, ErrInvalidLogPolicy) {
+			writeJSON(w, http.StatusBadRequest, errorBody{Error: err.Error()})
+			return
+		}
+		s.logger.ErrorContext(r.Context(), "update log policy failed", "err", err)
+		writeJSON(w, http.StatusInternalServerError, errorBody{Error: err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.GetLogPolicy())
 }
 
 func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
