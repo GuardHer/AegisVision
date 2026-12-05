@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	agentv1 "aegisvision/backend/gen/go/agent/v1"
+	"aegisvision/backend/internal/platform/logger"
 )
 
 const agentRouteTTL = 30 * time.Second
@@ -84,6 +85,12 @@ func (g *Gateway) authenticateMetadata(ctx context.Context) (string, error) {
 // ControlStream handles bidirectional Agent registration, heartbeats, command ACKs, and downstream commands.
 func (g *Gateway) ControlStream(stream grpc.BidiStreamingServer[agentv1.AgentUpstream, agentv1.PlatformDownstream]) error {
 	ctx := stream.Context()
+	if md, ok := metadata.FromIncomingContext(ctx); ok {
+		if vals := md.Get(logger.MetadataTraceID); len(vals) > 0 {
+			ctx = logger.WithTraceID(ctx, vals[0])
+		}
+	}
+	ctx, _ = logger.EnsureTraceID(ctx)
 	nodeID, err := g.authenticateMetadata(ctx)
 	if err != nil {
 		return err

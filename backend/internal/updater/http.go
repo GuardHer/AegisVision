@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"aegisvision/backend/internal/platform/logger"
 	"aegisvision/backend/internal/version"
 )
 
@@ -59,6 +60,10 @@ func (s *Service) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 		if len(provided) != len(expected) || subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) != 1 {
 			writeJSON(w, http.StatusUnauthorized, errorBody{Error: "unauthorized"})
 			return
+		}
+		if tid := logger.SanitizeTraceID(r.Header.Get(logger.HeaderTraceID)); tid != "" {
+			r = r.WithContext(logger.WithTraceID(r.Context(), tid))
+			w.Header().Set(logger.HeaderTraceID, tid)
 		}
 		next(w, r)
 	}

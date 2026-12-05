@@ -7,6 +7,8 @@ import (
 	"sync"
 
 	amqp "github.com/rabbitmq/amqp091-go"
+
+	"aegisvision/backend/internal/platform/logger"
 )
 
 // Client wraps an AMQP connection and thread-safe publisher channel.
@@ -68,9 +70,15 @@ func (c *Client) publish(ctx context.Context, exchange, routingKey string, persi
 		return errors.New("rabbitmq publish channel is closed")
 	}
 
+	var headers amqp.Table
+	if tid := logger.TraceIDFromContext(ctx); tid != "" {
+		headers = amqp.Table{logger.MetadataTraceID: tid}
+	}
+
 	return c.pubCh.PublishWithContext(ctx, exchange, routingKey, false, false, amqp.Publishing{
 		ContentType:  "application/json",
 		DeliveryMode: mode,
+		Headers:      headers,
 		Body:         body,
 	})
 }
@@ -180,7 +188,14 @@ func (c *Client) Consume(ctx context.Context, queue string, prefetch int, handle
 					<-sem
 					wg.Done()
 				}()
-				if err := handler(ctx, del.Body); err != nil {
+				msgCtx := ctx
+				if del.Headers != nil {
+					if raw, ok := del.Headers[logger.MetadataTraceID].(string); ok {
+						msgCtx = logger.WithTraceID(msgCtx, raw)
+					}
+				}
+				msgCtx, _ = logger.EnsureTraceID(msgCtx)
+				if err := handler(msgCtx, del.Body); err != nil {
 					_ = del.Nack(false, false)
 					return
 				}

@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"aegisvision/backend/internal/domain"
+	"aegisvision/backend/internal/platform/logger"
 	"aegisvision/backend/internal/version"
 )
 
@@ -126,6 +127,9 @@ func (h *UpgradeHandler) proxy(c *gin.Context, client *http.Client, method, path
 	}
 	if h.token != "" {
 		req.Header.Set("X-Updater-Token", h.token)
+	}
+	if tid := logger.TraceIDFromContext(ctx); tid != "" {
+		req.Header.Set(logger.HeaderTraceID, tid)
 	}
 	if ct := c.GetHeader("Content-Type"); forwardBody && ct != "" {
 		req.Header.Set("Content-Type", ct)

@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"aegisvision/backend/internal/domain"
+	"aegisvision/backend/internal/platform/logger"
 	"aegisvision/backend/internal/platform/postgres"
 	"aegisvision/backend/internal/updater"
 )
@@ -222,6 +223,9 @@ func (h *ClusterOpsHandler) fetchUpdaterClusterStatus(ctx context.Context) (upda
 	}
 	if h.updaterToken != "" {
 		req.Header.Set("X-Updater-Token", h.updaterToken)
+	}
+	if tid := logger.TraceIDFromContext(ctx); tid != "" {
+		req.Header.Set(logger.HeaderTraceID, tid)
 	}
 	res, err := h.client.Do(req)
 	if err != nil {

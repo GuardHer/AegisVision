@@ -8,10 +8,10 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 
 	"aegisvision/backend/internal/auth"
 	"aegisvision/backend/internal/domain"
+	"aegisvision/backend/internal/platform/logger"
 	"aegisvision/backend/internal/platform/mediamtx"
 	"aegisvision/backend/internal/platform/postgres"
 	platformredis "aegisvision/backend/internal/platform/redis"
@@ -280,11 +280,16 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 func requestLoggerMiddleware(log *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
-		reqID := c.GetHeader("X-Request-Id")
-		if reqID == "" {
-			reqID = uuid.Must(uuid.NewV7()).String()
+		traceID := logger.SanitizeTraceID(c.GetHeader(logger.HeaderTraceID))
+		if traceID == "" {
+			traceID = logger.SanitizeTraceID(c.GetHeader("X-Request-Id"))
 		}
-		c.Header("X-Request-Id", reqID)
+		if traceID == "" {
+			traceID = logger.NewTraceID()
+		}
+		c.Request = c.Request.WithContext(logger.WithTraceID(c.Request.Context(), traceID))
+		c.Header(logger.HeaderTraceID, traceID)
+		c.Header("X-Request-Id", traceID)
 
 		c.Next()
 
@@ -296,7 +301,8 @@ func requestLoggerMiddleware(log *slog.Logger) gin.HandlerFunc {
 			level = slog.LevelWarn
 		}
 		log.Log(c.Request.Context(), level, "http request",
-			"request_id", reqID,
+			"trace_id", traceID,
+			"request_id", traceID,
 			"method", c.Request.Method,
 			"path", c.FullPath(),
 			"status", status,

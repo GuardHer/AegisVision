@@ -36,7 +36,7 @@ func New(opts Options) *slog.Logger {
 		handler = slog.NewJSONHandler(w, handlerOpts)
 	}
 
-	l := slog.New(handler)
+	l := slog.New(&traceContextHandler{inner: handler})
 	if opts.Service != "" {
 		l = l.With(slog.String("service", opts.Service))
 	}

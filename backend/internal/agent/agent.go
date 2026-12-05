@@ -20,6 +20,7 @@ import (
 
 	agentv1 "aegisvision/backend/gen/go/agent/v1"
 	runtimev1 "aegisvision/backend/gen/go/runtime/v1"
+	"aegisvision/backend/internal/platform/logger"
 	"aegisvision/backend/internal/version"
 )
 
@@ -539,10 +540,17 @@ func (a *NodeAgent) runSession(ctx context.Context) error {
 }
 
 func (a *NodeAgent) outgoingContext(ctx context.Context) context.Context {
-	if a.agentToken == "" {
+	pairs := make([]string, 0, 4)
+	if a.agentToken != "" {
+		pairs = append(pairs, "x-agent-token", a.agentToken)
+	}
+	if tid := logger.TraceIDFromContext(ctx); tid != "" {
+		pairs = append(pairs, logger.MetadataTraceID, tid)
+	}
+	if len(pairs) == 0 {
 		return ctx
 	}
-	return metadata.NewOutgoingContext(ctx, metadata.Pairs("x-agent-token", a.agentToken))
+	return metadata.NewOutgoingContext(ctx, metadata.Pairs(pairs...))
 }
 
 func runtimeResultToAgentFrame(res *runtimev1.PipelineFrameResult) *agentv1.DetectionFrame {
