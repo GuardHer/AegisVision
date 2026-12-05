@@ -93,6 +93,7 @@ menus:
   aegisAuditLogs: Audit Logs
   aegisSettings: Settings & Health
   aegisSystemOps: Server Operations
+  aegisSystemLogs: Log Center
   aegisSystemUpgrade: System Upgrade
 aegis:
   common:
@@ -1013,6 +1014,27 @@ aegis:
     colLatency: Latency
     colStreams: Streams
     colVram: VRAM
+  systemLogs:
+    title: Cluster Log Center
+    subtitle: Centralized full-stack logs powered by VictoriaLogs + Vector (trace across services by trace_id, service, level)
+    badgeRetention: "Retention: {days}d"
+    badgeMaxDisk: "Max Disk: {gb} GiB"
+    badgeMemory: "Max Mem: {pct}%"
+    policyBtn: Log Policy
+    refreshSession: Refresh Session
+    openNewTab: Open in New Tab
+    sessionFailed: Failed to initialize Log Center session
+    policyDialogTitle: VictoriaLogs Operational Policy
+    policyRestartNotice: Saving persists to .env and performs a 1-2s rolling restart of VictoriaLogs (Vector buffers logs without loss; live streams are unaffected).
+    fieldRetentionDays: Retention Period (1-365 days)
+    fieldMaxDiskGB: Max Disk Quota (1-500 GiB)
+    fieldFutureRetentionDays: Future Clock Skew (1-30 days)
+    fieldMemoryPercent: Max Memory Allowed (10-60%)
+    fieldMaxQueryDurationSec: Max Query Duration (5-300 s)
+    fieldMaxConcurrentQueries: Max Concurrent Queries (1-16)
+    fieldLoggerLevel: VictoriaLogs Logger Level
+    policySaved: Log policy saved and applied
+    policySaveFailed: Failed to save log policy
 status:
   pureLoad: Loading...
   pureMessage: Message

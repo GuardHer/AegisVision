@@ -93,6 +93,7 @@ menus:
   aegisAuditLogs: 操作审计日志
   aegisSettings: 系统配置与健康
   aegisSystemOps: 服务器运维监控
+  aegisSystemLogs: 日志中心
   aegisSystemUpgrade: 系统在线升级
 aegis:
   common:
@@ -1013,6 +1014,27 @@ aegis:
     colLatency: 响应延迟
     colStreams: 视频流路数
     colVram: 显存使用
+  systemLogs:
+    title: 集群日志中心
+    subtitle: 基于 VictoriaLogs + Vector 全栈日志集中检索（支持按 trace_id、service、level 跨节点追踪）
+    badgeRetention: "保留: {days} 天"
+    badgeMaxDisk: "磁盘上限: {gb} GiB"
+    badgeMemory: "内存上限: {pct}%"
+    policyBtn: 日志策略配置
+    refreshSession: 刷新会话
+    openNewTab: 新标签页打开
+    sessionFailed: 初始化日志中心会话失败
+    policyDialogTitle: VictoriaLogs 日志运维策略配置
+    policyRestartNotice: 保存后将自动持久化至 .env 并滚动重启 VictoriaLogs（约 1~2 秒，期间 Vector 缓冲不丢日志，不影响视频流与业务服务）。
+    fieldRetentionDays: 日志保留天数 (1~365 天)
+    fieldMaxDiskGB: 最大磁盘配额 (1~500 GiB)
+    fieldFutureRetentionDays: 时钟超前容忍 (1~30 天)
+    fieldMemoryPercent: 最大内存占比 (10~60%)
+    fieldMaxQueryDurationSec: 单次查询超时 (5~300 秒)
+    fieldMaxConcurrentQueries: 最大并发查询数 (1~16)
+    fieldLoggerLevel: VictoriaLogs 自身日志级别
+    policySaved: 日志策略已保存并滚动生效
+    policySaveFailed: 保存日志策略失败
 status:
   pureLoad: 加载中...
   pureMessage: 消息

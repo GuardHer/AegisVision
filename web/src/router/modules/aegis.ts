@@ -225,6 +225,17 @@ export default [
         }
       },
       {
+        path: "/system-logs/index",
+        name: "AegisSystemLogs",
+        component: () => import("@/views/system-logs/index.vue"),
+        meta: {
+          icon: "ep/tickets",
+          title: $t("menus.aegisSystemLogs"),
+          roles: ["admin"],
+          showParent: true
+        }
+      },
+      {
         path: "/system-upgrade/index",
         name: "AegisSystemUpgrade",
         component: () => import("@/views/system-upgrade/index.vue"),

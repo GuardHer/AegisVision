@@ -1253,3 +1253,34 @@ export interface ClusterOpsPayload {
 
 export const getClusterStatus = () =>
   http.request<ApiEnvelope<ClusterOpsPayload>>("get", "/api/v1/system/cluster-status");
+
+export interface OpsSessionPayload {
+  expires_at: string;
+}
+
+export interface LogPolicy {
+  retention_period_days: number;
+  max_disk_gb: number;
+  future_retention_days: number;
+  memory_allowed_percent: number;
+  max_query_duration_sec: number;
+  max_concurrent_queries: number;
+  logger_level: "INFO" | "WARN" | "ERROR";
+}
+
+export interface LogPolicyPayload {
+  updater_connected: boolean;
+  policy: LogPolicy;
+}
+
+export const createOpsSession = () =>
+  http.request<ApiEnvelope<OpsSessionPayload>>("post", "/api/v1/system/ops-session");
+
+export const getLogPolicy = () =>
+  http.request<ApiEnvelope<LogPolicyPayload>>("get", "/api/v1/system/log-policy");
+
+export const updateLogPolicy = (data: LogPolicy) =>
+  http.request<ApiEnvelope<LogPolicyPayload>>("put", "/api/v1/system/log-policy", {
+    data,
+    timeout: 60000
+  });
