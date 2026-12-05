@@ -294,7 +294,7 @@ GOPROXY="${GOPROXY_URL}" \
 NPM_REGISTRY="${NPM_REGISTRY_URL}" \
 ALPINE_MIRROR="${ALPINE_MIRROR}" \
 DOCKER_REGISTRY_MIRROR="${DOCKER_REGISTRY_MIRROR}" \
-  ./deploy/scripts/pack-installer.sh "$@"
+  bash ./deploy/scripts/pack-installer.sh "$@"
 (cd dist-installer && sha256sum *.tar.gz > SHA256SUMS.txt)
 '''
                 archiveArtifacts artifacts: 'dist-installer/aegisvision-*-platform-installer-linux-amd64.tar.gz,dist-installer/SHA256SUMS.txt', fingerprint: true
