@@ -54,10 +54,30 @@ func NewS3(ctx context.Context, cfg config.S3Config) (*S3Storage, error) {
 		o.UsePathStyle = cfg.UsePathStyle
 	})
 
-	return &S3Storage{
+	s := &S3Storage{
 		client: client,
 		bucket: cfg.Bucket,
-	}, nil
+	}
+	// Best-effort ensure the bucket exists at startup (ignore transient network errors if MinIO is still warming up).
+	_ = s.ensureBucket(ctx)
+	return s, nil
+}
+
+// ensureBucket creates the configured S3 bucket if it does not yet exist.
+func (s *S3Storage) ensureBucket(ctx context.Context) error {
+	_, err := s.client.HeadBucket(ctx, &s3.HeadBucketInput{
+		Bucket: aws.String(s.bucket),
+	})
+	if err == nil {
+		return nil
+	}
+	_, createErr := s.client.CreateBucket(ctx, &s3.CreateBucketInput{
+		Bucket: aws.String(s.bucket),
+	})
+	if createErr != nil && !isS3BucketAlreadyExists(createErr) {
+		return createErr
+	}
+	return nil
 }
 
 // PutObject uploads an object to the configured S3 bucket.
@@ -81,6 +101,19 @@ func (s *S3Storage) PutObject(ctx context.Context, key string, r io.Reader, size
 	}
 
 	if _, err := s.client.PutObject(ctx, input); err != nil {
+		if isS3NoSuchBucket(err) {
+			if bErr := s.ensureBucket(ctx); bErr == nil {
+				if seeker, ok := r.(io.ReadSeeker); ok {
+					if _, sErr := seeker.Seek(0, io.SeekStart); sErr == nil {
+						if _, retryErr := s.client.PutObject(ctx, input); retryErr == nil {
+							return nil
+						} else {
+							return fmt.Errorf("s3 put object %q (after bucket creation): %w", cleanKey, retryErr)
+						}
+					}
+				}
+			}
+		}
 		return fmt.Errorf("s3 put object %q: %w", cleanKey, err)
 	}
 	return nil
@@ -144,6 +177,32 @@ func (s *S3Storage) DeleteObject(ctx context.Context, key string) error {
 		return fmt.Errorf("s3 delete object %q: %w", cleanKey, err)
 	}
 	return nil
+}
+
+func isS3NoSuchBucket(err error) bool {
+	var noSuchBucket *types.NoSuchBucket
+	if errors.As(err, &noSuchBucket) {
+		return true
+	}
+	var apiErr smithy.APIError
+	if errors.As(err, &apiErr) {
+		return apiErr.ErrorCode() == "NoSuchBucket"
+	}
+	return false
+}
+
+func isS3BucketAlreadyExists(err error) bool {
+	var owned *types.BucketAlreadyOwnedByYou
+	var exists *types.BucketAlreadyExists
+	if errors.As(err, &owned) || errors.As(err, &exists) {
+		return true
+	}
+	var apiErr smithy.APIError
+	if errors.As(err, &apiErr) {
+		code := apiErr.ErrorCode()
+		return code == "BucketAlreadyOwnedByYou" || code == "BucketAlreadyExists"
+	}
+	return false
 }
 
 func isS3NotFound(err error) bool {
