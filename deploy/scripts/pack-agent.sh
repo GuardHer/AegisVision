@@ -72,7 +72,7 @@ GIT_COMMIT="$(git -C "${REPO_ROOT}" rev-parse --short HEAD 2>/dev/null || echo "
 BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 AGENT_TAG="aegisvision/aegis-agent:${VERSION}"
-VECTOR_AGENT_IMAGE="timberio/vector:0.46.1-alpine"
+VECTOR_AGENT_IMAGE="timberio/vector:0.63.0-alpine"
 if [[ "${VARIANT}" == "gpu" ]]; then
   RUNTIME_DOCKERFILE="${REPO_ROOT}/runtime/unified-runtime/Dockerfile.gpu"
   RUNTIME_TAG="aegisvision/aegis-runtime:${VERSION}-gpu"
@@ -87,7 +87,7 @@ trap 'rm -rf "${WORK_DIR}"' EXIT
 
 echo "=== [1/3] Building ${AGENT_TAG} (commit=${GIT_COMMIT}) ==="
 ensure_image "golang:1.26-alpine"
-ensure_image "alpine:3.21"
+ensure_image "alpine:3.23"
 docker build \
   -f "${REPO_ROOT}/deploy/agent/Dockerfile.agent" \
   --build-arg "AEGIS_VERSION=${VERSION}" \

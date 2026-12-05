@@ -253,7 +253,7 @@ services:
       - aegis-net
 
   rabbitmq:
-    image: rabbitmq:3.13-management-alpine
+    image: rabbitmq:4.4-management-alpine
     restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-aegis}
@@ -320,7 +320,7 @@ services:
       - aegis-net
 
   mediamtx:
-    image: bluenviron/mediamtx:1.12.2
+    image: bluenviron/mediamtx:1.22.1
     restart: unless-stopped
     environment:
       MTX_WEBRTCADDITIONALHOSTS: ${MEDIAMTX_WEBRTC_ADDITIONAL_HOST:-127.0.0.1}

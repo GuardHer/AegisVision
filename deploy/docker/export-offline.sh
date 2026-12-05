@@ -23,10 +23,10 @@ IMAGES=(
   "aegisvision/aegis-agent:latest"
   "postgres:16-alpine"
   "redis:7-alpine"
-  "rabbitmq:3.13-management-alpine"
+  "rabbitmq:4.4-management-alpine"
   "minio/minio:RELEASE.2025-04-22T22-12-26Z"
   "minio/mc:RELEASE.2025-04-16T18-13-26Z"
-  "bluenviron/mediamtx:1.12.2"
+  "bluenviron/mediamtx:1.22.1"
 )
 
 echo "[3/3] Exporting ${#IMAGES[@]} images to ${OUT_FILE}..."

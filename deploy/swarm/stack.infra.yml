@@ -19,7 +19,7 @@ x-logging: &default_logging
 
 services:
   nginx:
-    image: ${AEGIS_INFRA_REGISTRY:-}nginx:1.27-alpine
+    image: ${AEGIS_INFRA_REGISTRY:-}nginx:1.30-alpine
     logging: *default_logging
     command:
       - /bin/sh
@@ -88,7 +88,7 @@ services:
         condition: any
 
   rabbitmq:
-    image: ${AEGIS_INFRA_REGISTRY:-}rabbitmq:3.13-management-alpine
+    image: ${AEGIS_INFRA_REGISTRY:-}rabbitmq:4.4-management-alpine
     logging: *default_logging
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-aegis}
@@ -132,7 +132,7 @@ services:
         condition: any
 
   mediamtx:
-    image: ${AEGIS_INFRA_REGISTRY:-}bluenviron/mediamtx:1.12.2
+    image: ${AEGIS_INFRA_REGISTRY:-}bluenviron/mediamtx:1.22.1
     logging: *default_logging
     environment:
       MTX_WEBRTCADDITIONALHOSTS: ${MEDIAMTX_WEBRTC_ADDITIONAL_HOST:-127.0.0.1}
@@ -189,7 +189,7 @@ services:
 
   # Platform-side Vector collector (Swarm global: 1 instance per platform node)
   vector:
-    image: ${AEGIS_INFRA_REGISTRY:-}timberio/vector:0.46.1-alpine
+    image: ${AEGIS_INFRA_REGISTRY:-}timberio/vector:0.63.0-alpine
     logging: *default_logging
     command: ["--config", "/etc/vector/vector.yaml"]
     environment:

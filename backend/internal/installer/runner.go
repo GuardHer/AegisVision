@@ -18,15 +18,15 @@ import (
 
 // InfraImages lists the base infrastructure images shipped in infra-images.tar.gz.
 var InfraImages = []string{
-	"nginx:1.27-alpine",
+	"nginx:1.30-alpine",
 	"postgres:16-alpine",
 	"redis:7-alpine",
-	"rabbitmq:3.13-management-alpine",
+	"rabbitmq:4.4-management-alpine",
 	"minio/minio:RELEASE.2025-04-22T22-12-26Z",
 	"minio/mc:RELEASE.2025-04-16T18-13-26Z",
-	"bluenviron/mediamtx:1.12.2",
+	"bluenviron/mediamtx:1.22.1",
 	"victoriametrics/victoria-logs:v1.55.0",
-	"timberio/vector:0.46.1-alpine",
+	"timberio/vector:0.63.0-alpine",
 	"registry:3",
 }
 

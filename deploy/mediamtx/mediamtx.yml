@@ -37,7 +37,7 @@ rtspAddress: :8554
 # WebRTC WHEP（前端浏览器低延迟原画预览）
 webrtc: yes
 webrtcAddress: :8889
-webrtcAllowOrigin: "*"
+webrtcAllowOrigins: ['*']
 webrtcLocalUDPAddress: :8189
 webrtcLocalTCPAddress: :8189
 webrtcAdditionalHosts: []
@@ -45,7 +45,7 @@ webrtcAdditionalHosts: []
 # LL-HLS (Low-Latency fMP4，纯内存零转码，用于含 B 帧或 H.265 摄像头的兼容防抖预览)
 hls: yes
 hlsAddress: :8888
-hlsAllowOrigin: "*"
+hlsAllowOrigins: ['*']
 hlsAlwaysRemux: no
 hlsVariant: lowLatency
 hlsSegmentCount: 7

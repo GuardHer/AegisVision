@@ -28,7 +28,7 @@ RUN go build -trimpath \
     -ldflags="-s -w -X aegisvision/backend/internal/version.Version=${AEGIS_VERSION} -X aegisvision/backend/internal/version.GitCommit=${GIT_COMMIT} -X aegisvision/backend/internal/version.BuildTime=${BUILD_TIME}" \
     -o /out/service ./cmd/${SERVICE}
 
-FROM ${DOCKER_REGISTRY_MIRROR}alpine:3.21 AS runtime
+FROM ${DOCKER_REGISTRY_MIRROR}alpine:3.23 AS runtime
 
 ARG INSTALL_FFMPEG=false
 ARG AEGIS_VERSION=0.1.0

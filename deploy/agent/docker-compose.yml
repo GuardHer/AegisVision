@@ -68,7 +68,7 @@ services:
       - ${AEGIS_NODE_UPGRADE_HOST_DIR:-/opt/aegis/agent-upgrades}:/var/lib/aegis/upgrades
 
   vector-agent:
-    image: ${AEGIS_INFRA_REGISTRY:-}timberio/vector:0.46.1-alpine
+    image: ${AEGIS_INFRA_REGISTRY:-}timberio/vector:0.63.0-alpine
     logging: *default_logging
     restart: unless-stopped
     command: ["--config", "/etc/vector/vector.yaml"]

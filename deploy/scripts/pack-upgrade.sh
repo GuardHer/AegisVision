@@ -75,7 +75,7 @@ mkdir -p "${OUT_DIR}"
 
 echo "=== [1/4] Building 5 Go service images (v${VERSION}, commit=${GIT_COMMIT}) ==="
 ensure_image "golang:1.26-alpine"
-ensure_image "alpine:3.21"
+ensure_image "alpine:3.23"
 IMAGE_TAGS=()
 for svc in "${SERVICES[@]}"; do
   TAG="aegisvision/${svc}:${VERSION}"
