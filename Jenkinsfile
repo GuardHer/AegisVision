@@ -279,22 +279,22 @@ DOCKER_REGISTRY_MIRROR="${DOCKER_REGISTRY_MIRROR}" \
                 expression { params.PACK_INSTALLER == true }
             }
             steps {
-                sh '''
+                sh '''#!/usr/bin/env bash
 set -euo pipefail
 rm -rf dist-installer
 mkdir -p dist-installer
-EXTRA_ARGS=(--version "${APP_VERSION}" --out-dir dist-installer --bin-dir dist-bin)
+set -- --version "${APP_VERSION}" --out-dir dist-installer --bin-dir dist-bin
 if [ -f "dist-infra/aegisvision-infra-offline.tar.gz" ]; then
-  EXTRA_ARGS+=(--infra-bundle "dist-infra/aegisvision-infra-offline.tar.gz")
+  set -- "$@" --infra-bundle "dist-infra/aegisvision-infra-offline.tar.gz"
 fi
 if [ -f "dist-upgrade/aegisvision-${APP_VERSION}-upgrade.tar.gz" ]; then
-  EXTRA_ARGS+=(--upgrade-bundle "dist-upgrade/aegisvision-${APP_VERSION}-upgrade.tar.gz")
+  set -- "$@" --upgrade-bundle "dist-upgrade/aegisvision-${APP_VERSION}-upgrade.tar.gz"
 fi
 GOPROXY="${GOPROXY_URL}" \
 NPM_REGISTRY="${NPM_REGISTRY_URL}" \
 ALPINE_MIRROR="${ALPINE_MIRROR}" \
 DOCKER_REGISTRY_MIRROR="${DOCKER_REGISTRY_MIRROR}" \
-  ./deploy/scripts/pack-installer.sh "${EXTRA_ARGS[@]}"
+  ./deploy/scripts/pack-installer.sh "$@"
 (cd dist-installer && sha256sum *.tar.gz > SHA256SUMS.txt)
 '''
                 archiveArtifacts artifacts: 'dist-installer/aegisvision-*-platform-installer-linux-amd64.tar.gz,dist-installer/SHA256SUMS.txt', fingerprint: true
