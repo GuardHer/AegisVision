@@ -19,9 +19,11 @@ const router = useRouter();
 const loading = ref(false);
 const autoRefresh = ref(true);
 const data = ref<ClusterOpsPayload | null>(null);
+const initialLoading = computed(() => loading.value && !data.value);
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 
 async function loadStatus() {
+  if (loading.value) return;
   loading.value = true;
   try {
     const res = await getClusterStatus();
@@ -192,6 +194,8 @@ function goNodesPage() {
       />
     </el-card>
 
+    <!-- KPI Cards & Tables (show smooth loading mask on initial fetch, silent refresh on polling) -->
+    <div v-loading="initialLoading" class="space-y-4 min-h-[320px]">
     <!-- KPI Cards -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       <el-card shadow="never">
@@ -417,7 +421,7 @@ function goNodesPage() {
       </el-table>
 
       <el-empty
-        v-else
+        v-else-if="!initialLoading"
         :image-size="60"
         :description="t('aegis.systemOps.noSwarmNodes')"
       />
@@ -488,7 +492,7 @@ function goNodesPage() {
       </div>
 
       <el-empty
-        v-else
+        v-else-if="!initialLoading"
         :image-size="60"
         :description="t('aegis.systemOps.noServices')"
       />
@@ -569,11 +573,12 @@ function goNodesPage() {
         </el-table>
 
         <el-empty
-          v-else
+          v-else-if="!initialLoading"
           :image-size="60"
           :description="t('aegis.systemOps.noComputeNodes')"
         />
       </el-card>
+    </div>
     </div>
   </div>
 </template>

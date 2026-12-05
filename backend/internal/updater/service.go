@@ -127,6 +127,11 @@ type Service struct {
 	job         *JobState
 	running     bool
 	bundleCache map[string]cachedBundle
+
+	telemetryMu       sync.RWMutex
+	cachedCluster     *ClusterStatus
+	cachedHost        *HostMetrics
+	cachedHostAt      time.Time
 }
 
 // NewService constructs and initializes the updater Service.

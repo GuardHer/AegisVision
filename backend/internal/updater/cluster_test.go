@@ -1,9 +1,11 @@
 package updater
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestParseSwarmNodes(t *testing.T) {
@@ -88,5 +90,55 @@ func TestClusterStatusAndHostMetricsEndpointsRequireAuth(t *testing.T) {
 	handler.ServeHTTP(rec2, req2)
 	if rec2.Code != http.StatusOK {
 		t.Fatalf("expected 200 for host-metrics, got %d body=%s", rec2.Code, rec2.Body.String())
+	}
+}
+
+func TestTelemetryCacheReturnsClonedSnapshotImmediately(t *testing.T) {
+	tmp := t.TempDir()
+	svc, err := NewService(Config{
+		Token:      "secret-token",
+		BundlesDir: tmp + "/bundles",
+		StateDir:   tmp + "/state",
+		WebRoot:    tmp + "/web",
+	})
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+
+	now := time.Now().UTC()
+	svc.telemetryMu.Lock()
+	svc.cachedCluster = &ClusterStatus{
+		CollectedAt: now,
+		Host:        HostMetrics{Hostname: "cached-host", CPUCores: 16},
+		SwarmNodes: []SwarmNodeStatus{
+			{ID: "n1", Hostname: "cached-host", HostMetrics: &HostMetrics{Hostname: "cached-host", CPUCores: 16}},
+		},
+		SwarmServices: []SwarmServiceStatus{
+			{ID: "s1", Name: "aegis-app_aegis-api", Stack: "aegis-app", ReplicasRunning: 2, ReplicasDesired: 2, Healthy: true},
+		},
+	}
+	svc.cachedHost = &HostMetrics{Hostname: "cached-host", CPUCores: 16}
+	svc.cachedHostAt = now
+	svc.telemetryMu.Unlock()
+
+	start := time.Now()
+	got := svc.GetClusterStatus(context.Background())
+	if elapsed := time.Since(start); elapsed > 50*time.Millisecond {
+		t.Fatalf("expected cached GetClusterStatus to return immediately, took %v", elapsed)
+	}
+	if got.Host.Hostname != "cached-host" || len(got.SwarmNodes) != 1 || len(got.SwarmServices) != 1 {
+		t.Fatalf("unexpected cached cluster status: %+v", got)
+	}
+
+	// Mutating returned snapshot must not corrupt the cached copy
+	got.SwarmNodes[0].Hostname = "mutated"
+	got2 := svc.GetClusterStatus(context.Background())
+	if got2.SwarmNodes[0].Hostname != "cached-host" {
+		t.Fatalf("expected cloned snapshot, cache was mutated: %+v", got2.SwarmNodes[0])
+	}
+
+	host := svc.GetHostMetrics()
+	if host.Hostname != "cached-host" || host.CPUCores != 16 {
+		t.Fatalf("unexpected cached host metrics: %+v", host)
 	}
 }

@@ -65,20 +65,143 @@ type ClusterStatus struct {
 	SwarmServices []SwarmServiceStatus `json:"swarm_services"`
 }
 
-// CollectClusterStatus gathers local host metrics, Docker Swarm nodes & services, and optional peer host metrics.
+const defaultTelemetryCacheTTL = 15 * time.Second
+
+// StartTelemetryLoop warms up and periodically refreshes cached host & cluster telemetry in the background.
+// The loop stops cleanly when ctx is canceled.
+func (s *Service) StartTelemetryLoop(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		interval = 3 * time.Second
+	}
+	go func() {
+		s.refreshTelemetrySnapshot(ctx)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				s.refreshTelemetrySnapshot(ctx)
+			}
+		}
+	}()
+}
+
+func (s *Service) refreshTelemetrySnapshot(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
+	cs := s.CollectClusterStatus(ctx)
+	now := time.Now()
+	hostCopy := cs.Host
+
+	s.telemetryMu.Lock()
+	s.cachedCluster = &cs
+	s.cachedHost = &hostCopy
+	s.cachedHostAt = now
+	s.telemetryMu.Unlock()
+}
+
+// GetClusterStatus returns the latest cached cluster telemetry snapshot when fresh,
+// falling back to an on-demand collection on cold start.
+func (s *Service) GetClusterStatus(ctx context.Context) ClusterStatus {
+	s.telemetryMu.RLock()
+	if s.cachedCluster != nil && time.Since(s.cachedCluster.CollectedAt) < defaultTelemetryCacheTTL {
+		snap := cloneClusterStatus(*s.cachedCluster)
+		s.telemetryMu.RUnlock()
+		return snap
+	}
+	s.telemetryMu.RUnlock()
+
+	cs := s.CollectClusterStatus(ctx)
+	now := time.Now()
+	hostCopy := cs.Host
+	s.telemetryMu.Lock()
+	s.cachedCluster = &cs
+	s.cachedHost = &hostCopy
+	s.cachedHostAt = now
+	s.telemetryMu.Unlock()
+	return cloneClusterStatus(cs)
+}
+
+// GetHostMetrics returns the latest cached host metrics when fresh,
+// falling back to an on-demand collection on cold start.
+func (s *Service) GetHostMetrics() HostMetrics {
+	s.telemetryMu.RLock()
+	if s.cachedHost != nil && time.Since(s.cachedHostAt) < defaultTelemetryCacheTTL {
+		m := *s.cachedHost
+		s.telemetryMu.RUnlock()
+		return m
+	}
+	s.telemetryMu.RUnlock()
+
+	m := collectHostMetrics()
+	now := time.Now()
+	s.telemetryMu.Lock()
+	copyM := m
+	s.cachedHost = &copyM
+	s.cachedHostAt = now
+	s.telemetryMu.Unlock()
+	return m
+}
+
+func cloneClusterStatus(in ClusterStatus) ClusterStatus {
+	out := in
+	if in.SwarmNodes != nil {
+		out.SwarmNodes = make([]SwarmNodeStatus, len(in.SwarmNodes))
+		for i, n := range in.SwarmNodes {
+			if n.HostMetrics != nil {
+				m := *n.HostMetrics
+				n.HostMetrics = &m
+			}
+			out.SwarmNodes[i] = n
+		}
+	}
+	if in.SwarmServices != nil {
+		out.SwarmServices = make([]SwarmServiceStatus, len(in.SwarmServices))
+		copy(out.SwarmServices, in.SwarmServices)
+	}
+	return out
+}
+
+// CollectClusterStatus gathers local host metrics, Docker Swarm nodes & services, and optional peer host metrics concurrently.
 func (s *Service) CollectClusterStatus(ctx context.Context) ClusterStatus {
 	probeCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 
-	host := collectHostMetrics()
-	nodes := s.inspectSwarmNodes(probeCtx)
-	services := s.listSwarmServices(probeCtx)
+	var (
+		host     HostMetrics
+		nodes    []SwarmNodeStatus
+		services []SwarmServiceStatus
+		peers    []HostMetrics
+		wg       sync.WaitGroup
+	)
+
+	wg.Add(4)
+	go func() {
+		defer wg.Done()
+		host = collectHostMetrics()
+	}()
+	go func() {
+		defer wg.Done()
+		nodes = s.inspectSwarmNodes(probeCtx)
+	}()
+	go func() {
+		defer wg.Done()
+		services = s.listSwarmServices(probeCtx)
+	}()
+	go func() {
+		defer wg.Done()
+		peers = s.collectPeerHostMetrics(probeCtx)
+	}()
+	wg.Wait()
 
 	metricsByHost := map[string]HostMetrics{}
 	if host.Hostname != "" {
 		metricsByHost[strings.ToLower(host.Hostname)] = host
 	}
-	for _, peer := range s.collectPeerHostMetrics(probeCtx) {
+	for _, peer := range peers {
 		if peer.Hostname != "" {
 			metricsByHost[strings.ToLower(peer.Hostname)] = peer
 		}

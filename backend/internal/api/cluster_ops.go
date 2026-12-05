@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -95,33 +96,42 @@ func (h *ClusterOpsHandler) Status(c *gin.Context) {
 		ComputeNodes:  []ComputeNodeBrief{},
 	}
 
+	var (
+		wg         sync.WaitGroup
+		components []SystemComponentHealth
+		updaterCS  updater.ClusterStatus
+		updaterErr error
+		hasUpdater = h.updaterURL != ""
+	)
+
 	if h.governance != nil {
-		resp.Components = h.governance.ProbeComponents(ctx)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			components = h.governance.ProbeComponents(ctx)
+		}()
 	}
 
-	// 1. Fetch host & Swarm telemetry from host-side aegis-updater (graceful degrade if unavailable)
-	if h.updaterURL != "" {
-		cs, err := h.fetchUpdaterClusterStatus(ctx)
-		if err != nil {
-			resp.UpdaterConnected = false
-			resp.UpdaterError = err.Error()
-			h.logger.Warn("fetch updater cluster status failed", "err", err)
-		} else {
-			resp.UpdaterConnected = true
-			hostCopy := cs.Host
-			resp.Host = &hostCopy
-			if cs.SwarmNodes != nil {
-				resp.SwarmNodes = cs.SwarmNodes
-			}
-			if cs.SwarmServices != nil {
-				resp.SwarmServices = cs.SwarmServices
-			}
-		}
+	if hasUpdater {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			updaterCS, updaterErr = h.fetchUpdaterClusterStatus(ctx)
+		}()
 	}
 
-	// 2. Summarize compute nodes from PostgreSQL
+	var (
+		computeNodes   []ComputeNodeBrief
+		computeSummary ComputeClusterSummary
+	)
 	if h.store != nil {
-		if nodes, err := h.store.Queries().ListAgentNodes(ctx); err == nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			nodes, err := h.store.Queries().ListAgentNodes(ctx)
+			if err != nil {
+				return
+			}
 			for _, n := range nodes {
 				var meta struct {
 					AgentVersion    string  `json:"agent_version"`
@@ -160,20 +170,47 @@ func (h *ClusterOpsHandler) Status(c *gin.Context) {
 				if brief.VRAMUsedMB < 0 {
 					brief.VRAMUsedMB = 0
 				}
-				resp.ComputeNodes = append(resp.ComputeNodes, brief)
-				resp.ComputeSummary.TotalNodes++
+				computeNodes = append(computeNodes, brief)
+				computeSummary.TotalNodes++
 				if n.Status == domain.NodeStatusOnline {
-					resp.ComputeSummary.OnlineNodes++
+					computeSummary.OnlineNodes++
 				} else {
-					resp.ComputeSummary.OfflineNodes++
+					computeSummary.OfflineNodes++
 				}
-				resp.ComputeSummary.RunningStreams += n.RunningStreams
-				resp.ComputeSummary.MaxVideoStreams += n.MaxVideoStreams
-				resp.ComputeSummary.VRAMTotalMB += int64(n.VramTotalMb)
-				resp.ComputeSummary.VRAMUsedMB += int64(brief.VRAMUsedMB)
+				computeSummary.RunningStreams += n.RunningStreams
+				computeSummary.MaxVideoStreams += n.MaxVideoStreams
+				computeSummary.VRAMTotalMB += int64(n.VramTotalMb)
+				computeSummary.VRAMUsedMB += int64(brief.VRAMUsedMB)
+			}
+		}()
+	}
+
+	wg.Wait()
+
+	if components != nil {
+		resp.Components = components
+	}
+	if hasUpdater {
+		if updaterErr != nil {
+			resp.UpdaterConnected = false
+			resp.UpdaterError = updaterErr.Error()
+			h.logger.Warn("fetch updater cluster status failed", "err", updaterErr)
+		} else {
+			resp.UpdaterConnected = true
+			hostCopy := updaterCS.Host
+			resp.Host = &hostCopy
+			if updaterCS.SwarmNodes != nil {
+				resp.SwarmNodes = updaterCS.SwarmNodes
+			}
+			if updaterCS.SwarmServices != nil {
+				resp.SwarmServices = updaterCS.SwarmServices
 			}
 		}
 	}
+	if computeNodes != nil {
+		resp.ComputeNodes = computeNodes
+	}
+	resp.ComputeSummary = computeSummary
 
 	respondOK(c, resp)
 }

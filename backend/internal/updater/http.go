@@ -69,11 +69,11 @@ func (s *Service) handleStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleClusterStatus(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.CollectClusterStatus(r.Context()))
+	writeJSON(w, http.StatusOK, s.GetClusterStatus(r.Context()))
 }
 
 func (s *Service) handleHostMetrics(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, collectHostMetrics())
+	writeJSON(w, http.StatusOK, s.GetHostMetrics())
 }
 
 func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {

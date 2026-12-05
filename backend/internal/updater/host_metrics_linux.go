@@ -9,8 +9,18 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
+)
+
+var (
+	cpuSampleMu   sync.Mutex
+	lastCPUIdle   uint64
+	lastCPUTotal  uint64
+	lastCPUAt     time.Time
+	lastCPUPct    float64
+	hasLastCPUVal bool
 )
 
 func collectHostMetrics() HostMetrics {
@@ -63,13 +73,44 @@ func readLinuxCPUStat() (idle, total uint64, ok bool) {
 }
 
 func sampleLinuxCPUPercent() float64 {
-	idle1, total1, ok1 := readLinuxCPUStat()
-	if !ok1 {
-		return 0
+	cpuSampleMu.Lock()
+	defer cpuSampleMu.Unlock()
+
+	now := time.Now()
+	// Avoid redundant /proc/stat reads if sampled within the last 50ms.
+	if hasLastCPUVal && now.Sub(lastCPUAt) < 50*time.Millisecond {
+		return lastCPUPct
 	}
-	time.Sleep(120 * time.Millisecond)
-	idle2, total2, ok2 := readLinuxCPUStat()
-	if !ok2 || total2 <= total1 {
+
+	idle, total, ok := readLinuxCPUStat()
+	if !ok {
+		return lastCPUPct
+	}
+
+	if !hasLastCPUVal {
+		// Cold start: perform one brief 120ms delta sample, then all subsequent calls are non-blocking.
+		time.Sleep(120 * time.Millisecond)
+		idle2, total2, ok2 := readLinuxCPUStat()
+		if !ok2 || total2 <= total {
+			lastCPUIdle, lastCPUTotal, lastCPUAt, hasLastCPUVal = idle, total, time.Now(), true
+			return 0
+		}
+		pct := computeCPUPercent(idle, total, idle2, total2)
+		lastCPUIdle, lastCPUTotal, lastCPUAt, lastCPUPct, hasLastCPUVal = idle2, total2, time.Now(), pct, true
+		return pct
+	}
+
+	if total <= lastCPUTotal {
+		lastCPUAt = now
+		return lastCPUPct
+	}
+	pct := computeCPUPercent(lastCPUIdle, lastCPUTotal, idle, total)
+	lastCPUIdle, lastCPUTotal, lastCPUAt, lastCPUPct = idle, total, now, pct
+	return pct
+}
+
+func computeCPUPercent(idle1, total1, idle2, total2 uint64) float64 {
+	if total2 <= total1 {
 		return 0
 	}
 	totalDelta := float64(total2 - total1)

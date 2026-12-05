@@ -80,6 +80,10 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	// Warm up and continuously refresh host/Swarm telemetry snapshots in the background
+	// so API queries return in <5ms without blocking on CLI calls or CPU delta sleeps.
+	svc.StartTelemetryLoop(ctx, 3*time.Second)
+
 	log.Info("aegis-updater starting",
 		"version", ver.Version,
 		"git_commit", ver.GitCommit,
