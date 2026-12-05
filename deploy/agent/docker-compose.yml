@@ -1,7 +1,17 @@
 name: aegisvision-agent
 
+x-logging: &default_logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+    compress: "true"
+    mode: "non-blocking"
+    max-buffer-size: "4m"
+
 services:
   aegis-runtime:
+    logging: *default_logging
     build:
       context: ../../runtime/unified-runtime
       dockerfile: Dockerfile
@@ -29,6 +39,7 @@ services:
     #           capabilities: [gpu]
 
   aegis-agent:
+    logging: *default_logging
     build:
       context: ../..
       dockerfile: deploy/agent/Dockerfile.agent
@@ -56,7 +67,22 @@ services:
       - aegis_operators_cache:/var/lib/aegis/operators
       - ${AEGIS_NODE_UPGRADE_HOST_DIR:-/opt/aegis/agent-upgrades}:/var/lib/aegis/upgrades
 
+  vector-agent:
+    image: ${AEGIS_INFRA_REGISTRY:-}timberio/vector:0.46.1-alpine
+    logging: *default_logging
+    restart: unless-stopped
+    command: ["--config", "/etc/vector/vector.yaml"]
+    environment:
+      AEGIS_NODE_ID: ${AEGIS_NODE_ID:-gpu-node-01}
+      AEGIS_AGENT_TOKEN: ${AEGIS_AGENT_TOKEN:-aegis-agent-cluster-token-change-me}
+      AEGIS_PLATFORM_LOG_ENDPOINT: ${AEGIS_PLATFORM_LOG_ENDPOINT:-http://127.0.0.1:8088/internal/logs/insert/jsonline}
+    volumes:
+      - ../vector/vector-agent.yaml:/etc/vector/vector.yaml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - aegis_vector_agent_data:/var/lib/vector
+
 volumes:
   aegis_agent_data:
   aegis_operators_cache:
   aegis_runtime_work:
+  aegis_vector_agent_data:

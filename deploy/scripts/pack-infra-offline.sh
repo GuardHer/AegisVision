@@ -44,6 +44,8 @@ INFRA_IMAGES=(
   "minio/minio:RELEASE.2025-04-22T22-12-26Z"
   "minio/mc:RELEASE.2025-04-16T18-13-26Z"
   "bluenviron/mediamtx:1.12.2"
+  "victoriametrics/victoria-logs:v1.23.0-victorialogs"
+  "timberio/vector:0.46.1-alpine"
   "registry:3"
 )
 
@@ -88,6 +90,8 @@ cat > "${WORK_DIR}/manifest.json" <<EOF
     "minio/minio:RELEASE.2025-04-22T22-12-26Z",
     "minio/mc:RELEASE.2025-04-16T18-13-26Z",
     "bluenviron/mediamtx:1.12.2",
+    "victoriametrics/victoria-logs:v1.23.0-victorialogs",
+    "timberio/vector:0.46.1-alpine",
     "registry:3"
   ],
   "sha256": {

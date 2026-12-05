@@ -173,6 +173,13 @@ func GenerateEnv(cfg ClusterConfig, existing map[string]string) (map[string]stri
 	setDefault("INGEST_GRPC_PORT", "9090")
 	setDefault("MEDIAMTX_RTSP_PORT", "8554")
 	setDefault("MEDIAMTX_WEBRTC_MUX_PORT", "8189")
+	setDefault("VICTORIALOGS_RETENTION_PERIOD", "30d")
+	setDefault("VICTORIALOGS_MAX_DISK", "10GiB")
+	setDefault("VICTORIALOGS_FUTURE_RETENTION", "2d")
+	setDefault("VICTORIALOGS_MEMORY_PERCENT", "30")
+	setDefault("VICTORIALOGS_MAX_QUERY_DURATION", "30s")
+	setDefault("VICTORIALOGS_MAX_CONCURRENT_QUERIES", "4")
+	setDefault("VICTORIALOGS_LOG_LEVEL", "INFO")
 	env["AEGIS_PUBLIC_BASE_URL"] = fmt.Sprintf("http://%s:%d", ip, cfg.HTTPPort)
 	env["MEDIAMTX_WEBRTC_ADDITIONAL_HOST"] = ip
 	env["AEGIS_UPDATER_URL"] = fmt.Sprintf("http://%s:%d", ip, cfg.UpdaterPort)

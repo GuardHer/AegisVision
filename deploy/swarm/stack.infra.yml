@@ -8,9 +8,19 @@
 #   set -a && source .env && set +a
 #   docker stack deploy -c stack.infra.yml aegis-infra
 
+x-logging: &default_logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+    compress: "true"
+    mode: "non-blocking"
+    max-buffer-size: "4m"
+
 services:
   nginx:
     image: ${AEGIS_INFRA_REGISTRY:-}nginx:1.27-alpine
+    logging: *default_logging
     command:
       - /bin/sh
       - -c
@@ -34,6 +44,7 @@ services:
 
   postgres:
     image: ${AEGIS_INFRA_REGISTRY:-}postgres:16-alpine
+    logging: *default_logging
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-aegisvision}
       POSTGRES_USER: ${POSTGRES_USER:-aegis}
@@ -55,6 +66,7 @@ services:
 
   redis:
     image: ${AEGIS_INFRA_REGISTRY:-}redis:7-alpine
+    logging: *default_logging
     command:
       - redis-server
       - --appendonly
@@ -77,6 +89,7 @@ services:
 
   rabbitmq:
     image: ${AEGIS_INFRA_REGISTRY:-}rabbitmq:3.13-management-alpine
+    logging: *default_logging
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-aegis}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-aegis_mq_change_me}
@@ -98,6 +111,7 @@ services:
 
   minio:
     image: ${AEGIS_INFRA_REGISTRY:-}minio/minio:RELEASE.2025-04-22T22-12-26Z
+    logging: *default_logging
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-aegis}
@@ -119,6 +133,7 @@ services:
 
   mediamtx:
     image: ${AEGIS_INFRA_REGISTRY:-}bluenviron/mediamtx:1.12.2
+    logging: *default_logging
     environment:
       MTX_WEBRTCADDITIONALHOSTS: ${MEDIAMTX_WEBRTC_ADDITIONAL_HOST:-127.0.0.1}
       MTX_AUTHMETHOD: ${MEDIAMTX_AUTH_METHOD:-http}
@@ -147,6 +162,52 @@ services:
       restart_policy:
         condition: any
 
+  # Internal-only VictoriaLogs engine + built-in vmui (NEVER publishes host port 9428;
+  # browser access goes through Nginx /ops-logs/ with admin auth_request cookie).
+  victorialogs:
+    image: ${AEGIS_INFRA_REGISTRY:-}victoriametrics/victoria-logs:v1.23.0-victorialogs
+    logging: *default_logging
+    command:
+      - "-storageDataPath=/victoria-logs-data"
+      - "-httpListenAddr=:9428"
+      - "-http.pathPrefix=/ops-logs"
+      - "-retentionPeriod=${VICTORIALOGS_RETENTION_PERIOD:-30d}"
+      - "-retention.maxDiskSpaceUsageBytes=${VICTORIALOGS_MAX_DISK:-10GiB}"
+      - "-futureRetention=${VICTORIALOGS_FUTURE_RETENTION:-2d}"
+      - "-memory.allowedPercent=${VICTORIALOGS_MEMORY_PERCENT:-30}"
+      - "-search.maxQueryDuration=${VICTORIALOGS_MAX_QUERY_DURATION:-30s}"
+      - "-search.maxConcurrentRequests=${VICTORIALOGS_MAX_CONCURRENT_QUERIES:-4}"
+      - "-loggerLevel=${VICTORIALOGS_LOG_LEVEL:-INFO}"
+    volumes:
+      - aegis_victorialogs_data:/victoria-logs-data
+    networks:
+      - aegis-net
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+
+  # Platform-side Vector collector (Swarm global: 1 instance per platform node)
+  vector:
+    image: ${AEGIS_INFRA_REGISTRY:-}timberio/vector:0.46.1-alpine
+    logging: *default_logging
+    command: ["--config", "/etc/vector/vector.yaml"]
+    environment:
+      NODE_HOSTNAME: "{{.Node.Hostname}}"
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - ../vector/vector-platform.yaml:/etc/vector/vector.yaml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/log/journal:/var/log/journal:ro
+      - /run/log/journal:/run/log/journal:ro
+      - /etc/machine-id:/etc/machine-id:ro
+    networks:
+      - aegis-net
+    deploy:
+      mode: global
+      restart_policy:
+        condition: any
+
 volumes:
   aegis_postgres_data:
     name: aegis_postgres_data
@@ -158,6 +219,8 @@ volumes:
     name: aegis_minio_data
   aegis_mediamtx_recordings:
     name: aegis_mediamtx_recordings
+  aegis_victorialogs_data:
+    name: aegis_victorialogs_data
 
 networks:
   aegis-net:

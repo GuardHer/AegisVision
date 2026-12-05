@@ -50,6 +50,11 @@ var serviceAliases = map[string]struct {
 	"aegis-infra_mediamtx":       {"aegis-infra_mediamtx", false, "", false},
 	"nginx":                      {"aegis-infra_nginx", false, "", false},
 	"aegis-infra_nginx":          {"aegis-infra_nginx", false, "", false},
+	"victorialogs":               {"aegis-infra_victorialogs", false, "", false},
+	"vlogs":                      {"aegis-infra_victorialogs", false, "", false},
+	"aegis-infra_victorialogs":   {"aegis-infra_victorialogs", false, "", false},
+	"vector":                     {"aegis-infra_vector", false, "", false},
+	"aegis-infra_vector":         {"aegis-infra_vector", false, "", false},
 	"updater":                    {"aegis-updater", true, "", false},
 	"aegis-updater":              {"aegis-updater", true, "", false},
 }

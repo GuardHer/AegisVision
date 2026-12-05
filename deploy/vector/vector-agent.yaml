@@ -1,0 +1,77 @@
+# Vector Compute-Node Log Collector (runs alongside aegis-agent and aegis-runtime)
+# Ships structured JSON logs (with trace_id and node_id) back to the platform via Nginx
+# `/internal/logs/insert/jsonline` authenticated with X-Agent-Token (no extra port exposed).
+
+data_dir: /var/lib/vector
+
+sources:
+  docker_logs:
+    type: docker_logs
+    include_containers:
+      - aegis-agent
+      - aegis-runtime
+    exclude_containers:
+      - vector-agent
+
+transforms:
+  normalize_agent:
+    type: remap
+    inputs:
+      - docker_logs
+    source: |
+      .node_id = get_env_var("AEGIS_NODE_ID") ?? "compute-node"
+      .node_host = .node_id
+      .stack = "compute-node"
+      .container_name = string!(.container_name)
+      raw_msg = string!(.message)
+
+      parsed, err = parse_json(raw_msg)
+      if err == null && is_object(parsed) {
+        . = merge(., parsed)
+        ._msg = string(.msg) ?? raw_msg
+        if exists(.time) {
+          ._time = string!(.time)
+        }
+      } else {
+        ._msg = raw_msg
+      }
+      if !exists(.service) || .service == "" {
+        if contains(.container_name, "runtime") {
+          .service = "aegis-runtime"
+        } else {
+          .service = "aegis-agent"
+        }
+      }
+      if !exists(._time) {
+        ._time = format_timestamp!(.timestamp, "%+")
+      }
+      if !exists(.level) || .level == "" {
+        .level = "INFO"
+      } else {
+        .level = upcase(string!(.level))
+      }
+      del(.message)
+      del(.label)
+
+sinks:
+  platform_victorialogs:
+    type: http
+    inputs:
+      - normalize_agent
+    uri: "${AEGIS_PLATFORM_LOG_ENDPOINT:-http://127.0.0.1:8088/internal/logs/insert/jsonline}?_stream_fields=service,node_host&_msg_field=_msg&_time_field=_time"
+    method: post
+    compression: gzip
+    request:
+      headers:
+        X-Agent-Token: "${AEGIS_AGENT_TOKEN:-}"
+    encoding:
+      codec: json
+    framing:
+      method: newline_delimited
+    batch:
+      max_bytes: 524288
+      timeout_secs: 3
+    buffer:
+      type: disk
+      max_size: 268435456
+      when_full: drop_newest

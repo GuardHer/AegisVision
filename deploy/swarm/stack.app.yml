@@ -27,9 +27,19 @@ x-rolling-deploy: &rolling_deploy
     condition: any
     delay: 5s
 
+x-logging: &default_logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+    compress: "true"
+    mode: "non-blocking"
+    max-buffer-size: "4m"
+
 services:
   aegis-api:
     image: ${AEGIS_REGISTRY:-}aegisvision/aegis-api:${AEGIS_VERSION:-0.1.0}
+    logging: *default_logging
     stop_grace_period: 15s
     environment:
       AEGIS_SERVICE_NAME: aegis-api
@@ -71,6 +81,7 @@ services:
 
   aegis-scheduler:
     image: ${AEGIS_REGISTRY:-}aegisvision/aegis-scheduler:${AEGIS_VERSION:-0.1.0}
+    logging: *default_logging
     stop_grace_period: 15s
     environment:
       AEGIS_SERVICE_NAME: aegis-scheduler
@@ -101,6 +112,7 @@ services:
 
   aegis-ingest:
     image: ${AEGIS_REGISTRY:-}aegisvision/aegis-ingest:${AEGIS_VERSION:-0.1.0}
+    logging: *default_logging
     stop_grace_period: 15s
     ports:
       - target: 9090
@@ -137,6 +149,7 @@ services:
 
   aegis-ws:
     image: ${AEGIS_REGISTRY:-}aegisvision/aegis-ws:${AEGIS_VERSION:-0.1.0}
+    logging: *default_logging
     stop_grace_period: 15s
     environment:
       AEGIS_SERVICE_NAME: aegis-ws
@@ -164,6 +177,7 @@ services:
 
   aegis-dispatcher:
     image: ${AEGIS_REGISTRY:-}aegisvision/aegis-dispatcher:${AEGIS_VERSION:-0.1.0}
+    logging: *default_logging
     stop_grace_period: 15s
     environment:
       AEGIS_SERVICE_NAME: aegis-dispatcher

@@ -120,8 +120,9 @@ func TestRenderInfraOverrideYAML_SplitPlacement(t *testing.T) {
 		"postgres": "node.role==manager",
 		"redis":    "node.role==manager",
 		"rabbitmq": "node.role==manager",
-		"minio":    "node.hostname==ubuntu-server",
-		"mediamtx": "node.hostname==ubuntu-server",
+		"minio":        "node.hostname==ubuntu-server",
+		"mediamtx":     "node.hostname==ubuntu-server",
+		"victorialogs": "node.role==manager",
 	}
 	out, err := RenderInfraOverrideYAML(placement)
 	if err != nil {

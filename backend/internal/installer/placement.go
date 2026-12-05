@@ -9,12 +9,13 @@ import (
 )
 
 var allowedInfraServices = map[string]bool{
-	"nginx":    true,
-	"postgres": true,
-	"redis":    true,
-	"rabbitmq": true,
-	"minio":    true,
-	"mediamtx": true,
+	"nginx":        true,
+	"postgres":     true,
+	"redis":        true,
+	"rabbitmq":     true,
+	"minio":        true,
+	"mediamtx":     true,
+	"victorialogs": true,
 }
 
 type composePlacementOverlay struct {
@@ -51,7 +52,7 @@ func RenderInfraOverrideYAML(placement map[string]string) (string, error) {
 	for _, svc := range keys {
 		name := strings.TrimSpace(svc)
 		if !allowedInfraServices[name] {
-			return "", fmt.Errorf("unknown infra service %q in placement (allowed: nginx, postgres, redis, rabbitmq, minio, mediamtx)", name)
+			return "", fmt.Errorf("unknown infra service %q in placement (allowed: nginx, postgres, redis, rabbitmq, minio, mediamtx, victorialogs)", name)
 		}
 		expr := strings.TrimSpace(placement[svc])
 		if expr == "" {

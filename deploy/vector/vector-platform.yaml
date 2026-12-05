@@ -1,0 +1,107 @@
+# Vector Platform Log Collector (deployed in Docker Swarm `mode: global` on every platform node)
+# Collects all local Docker container logs (excluding Vector itself) and host aegis-updater journald logs,
+# parses Go/Python JSON payloads (preserving trace_id, level, service, etc.), and ships NDJSON to internal VictoriaLogs.
+
+data_dir: /var/lib/vector
+
+sources:
+  docker_logs:
+    type: docker_logs
+    exclude_containers:
+      - aegis-infra_vector
+
+  journald_updater:
+    type: journald
+    include_units:
+      - aegis-updater.service
+
+transforms:
+  normalize_docker:
+    type: remap
+    inputs:
+      - docker_logs
+    source: |
+      .node_host = get_env_var("NODE_HOSTNAME") ?? .host ?? "unknown"
+      .container_name = string!(.container_name)
+      svc = string(.label."com.docker.swarm.service.name") ?? .container_name
+      .stack = string(.label."com.docker.stack.namespace") ?? "other"
+      raw_msg = string!(.message)
+
+      parsed, err = parse_json(raw_msg)
+      if err == null && is_object(parsed) {
+        . = merge(., parsed)
+        if exists(.msg) {
+          ._msg = string!(.msg)
+        } else {
+          ._msg = raw_msg
+        }
+        if !exists(.service) || .service == "" {
+          .service = svc
+        }
+        if exists(.time) {
+          ._time = string!(.time)
+        }
+      } else {
+        ._msg = raw_msg
+        .service = svc
+      }
+      if !exists(._time) {
+        ._time = format_timestamp!(.timestamp, "%+")
+      }
+      if !exists(.level) || .level == "" {
+        .level = "INFO"
+      } else {
+        .level = upcase(string!(.level))
+      }
+      del(.message)
+      del(.label)
+
+  normalize_updater:
+    type: remap
+    inputs:
+      - journald_updater
+    source: |
+      .node_host = get_env_var("NODE_HOSTNAME") ?? .host ?? "unknown"
+      .stack = "host"
+      raw_msg = string!(.message)
+      parsed, err = parse_json(raw_msg)
+      if err == null && is_object(parsed) {
+        . = merge(., parsed)
+        ._msg = string(.msg) ?? raw_msg
+        if exists(.time) {
+          ._time = string!(.time)
+        }
+      } else {
+        ._msg = raw_msg
+      }
+      .service = "aegis-updater"
+      if !exists(._time) {
+        ._time = format_timestamp!(.timestamp, "%+")
+      }
+      if !exists(.level) || .level == "" {
+        .level = "INFO"
+      } else {
+        .level = upcase(string!(.level))
+      }
+      del(.message)
+
+sinks:
+  victorialogs:
+    type: http
+    inputs:
+      - normalize_docker
+      - normalize_updater
+    uri: "http://victorialogs:9428/ops-logs/insert/jsonline?_stream_fields=service,node_host&_msg_field=_msg&_time_field=_time"
+    method: post
+    compression: gzip
+    encoding:
+      codec: json
+    framing:
+      method: newline_delimited
+    batch:
+      max_bytes: 1048576
+      timeout_secs: 2
+    buffer:
+      type: memory
+      max_events: 5000
+      when_full: drop_newest

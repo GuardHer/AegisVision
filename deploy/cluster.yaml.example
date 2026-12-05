@@ -27,3 +27,4 @@ infra:
     nginx: node.role==manager
     minio: node.hostname==ubuntu-server
     mediamtx: node.hostname==ubuntu-server
+    victorialogs: node.role==manager
