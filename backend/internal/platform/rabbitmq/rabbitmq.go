@@ -131,8 +131,9 @@ func (c *Client) DeclareExclusiveBinding(ctx context.Context, exchange, routingK
 	}
 	defer func() { _ = ch.Close() }()
 
-	// Auto-delete non-exclusive queue so Consume can open its own dedicated channel against it.
-	q, err := ch.QueueDeclare("", false, true, false, false, nil)
+	// Auto-delete connection-exclusive queue (required by RabbitMQ 4.x which forbids transient non-exclusive queues).
+	// Exclusive queues are scoped to the AMQP connection (c.conn), so Consume's channel on c.conn can read from it.
+	q, err := ch.QueueDeclare("", false, true, true, false, nil)
 	if err != nil {
 		return "", fmt.Errorf("declare temp queue: %w", err)
 	}
