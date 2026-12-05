@@ -170,7 +170,7 @@ x-logging: &default_logging
    - `Placement` 结构新增 `VictoriaLogs string` 字段，支持在多机 HA 部署时自由指定 `victorialogs` 调度到 VM1 或 VM2；
    - `GenerateEnv` 新增 7 个 `VICTORIALOGS_*` 默认环境变量，且保留已有 `.env` 值不被覆盖。
 2. **离线打包脚本**：
-   - `deploy/scripts/pack-infra-offline.sh` 与 `aegisctl init` 将 `victoriametrics/victoria-logs:v1.55.0`（或当前稳定版本）与 `timberio/vector:0.63.0-alpine` 纳入基座镜像列表；
+   - `deploy/scripts/pack-infra-offline.sh` 与 `aegisctl init` 将 `victoriametrics/victoria-logs:v1.55.0`（或当前稳定版本）与 `timberio/vector:0.63.0-debian` 纳入基座镜像列表；
    - `deploy/scripts/pack-agent.sh` 将 `timberio/vector:0.63.0-alpine` 纳入算力节点离线包（仅增 ~35MB）。
 
 ---
